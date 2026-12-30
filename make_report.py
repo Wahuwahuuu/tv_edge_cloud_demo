@@ -308,32 +308,48 @@ def write_fund_snippet(summary: List[Dict[str, Any]], is_mock: bool, out_path: P
         if is_mock
         else "# 基金申请书“研究基础”数据表述草稿（基于实机 Live 评测）\n\n"
     )
-    prefix = f"{MOCK_WATERMARK} " if is_mock else ""
 
     if is_mock:
         body = (
-            f"{prefix}本次跑通 {len(summary)} 组模拟配置。每组使用 32 条功能回归用例。"
+            f"{MOCK_WATERMARK} 本次跑通 {len(summary)} 组模拟配置。每组使用 32 条功能回归用例。"
             "模拟规则包含预设差错和合成延迟，不能推断实际模型差异、带宽收益或门控的独立贡献。"
             "逐项计数见 `summary_table.md`。\n"
         )
     elif g1 and g2 and g3 and g4:
-        http_note = (
-            f"实际云端 HTTP 请求均值由 {g2['avg_http_cloud_bytes']:.0f} B 降至 {g3['avg_http_cloud_bytes']:.0f} B"
-            if g3["cloud_http_calls"] > 0
-            else f"上下文适配器构造的 JSON 序列化体积由 **{g2['avg_sent_bytes']:.0f} B** 缩减至 **{g3['avg_sent_bytes']:.0f} B**（缩减 **{g3['byte_saved_pct']:.1f}%**；注：离线查表场景实际云端 HTTP 请求数为 {g3['cloud_http_calls']}，实网流量收益需接真实云端接口另测）"
-        )
+        def change(start, end, key):
+            diff = round(end[key] - start[key], 1)
+            if diff == 0:
+                return "持平"
+            return f"{'上升' if diff > 0 else '下降'} {abs(diff):.1f} 个百分点"
+
+        def strict(group):
+            return f"{group['strict_pct']:.1f}%（{group['strict_cnt']}/{group['n']}）"
+
+        def spurious(group):
+            return f"{group['spurious_qi_pct']:.1f}%（{group['spurious_qi_cnt']}/{group['spurious_qi_den']}）"
+
+        if g2["cloud_http_calls"] and g3["cloud_http_calls"]:
+            http_note = (f"实际云端 HTTP 请求体均值分别为 {g2['avg_http_cloud_bytes']:.0f} B "
+                         f"和 {g3['avg_http_cloud_bytes']:.0f} B。")
+        else:
+            http_note = (f"实际云端 HTTP 请求分别为 {g2['cloud_http_calls']} 次和 {g3['cloud_http_calls']} 次。"
+                         "缺少双侧云端请求样本，无法比较实网流量。")
         body = (
-            f"{prefix}面向资源受限智能电视端云协同场景，课题组基于 `openJiuwen` 工具契约搭建了包含四类共 32 条功能对照用例"
-            f"（直接控屏 `TV-C`、只查防误改 `TV-Q`、先查后控 `TV-R`、缺上文/超时保原状 `TV-I` 各 8 条）的零裁判自动化评测平台，"
-            f"完成了 4 组配置共 128 次对照验证。实验结果显示：在端侧 `{g1['edge_model']}` 上引入写前门控约束后"
-            f"（`G1 → G2`），总严格合格率由 **{g1['strict_pct']:.1f}%**（{g1['strict_cnt']}/32）提升至 **{g2['strict_pct']:.1f}%**（{g2['strict_cnt']}/32），"
-            f"禁止写状态任务（`TV-Q + TV-I`, n=16）上的误换台/误操作率由 **{g1['spurious_qi_pct']:.1f}%**（{g1['spurious_qi_cnt']}/16）降至 "
-            f"**{g2['spurious_qi_pct']:.1f}%**（{g2['spurious_qi_cnt']}/16）；进一步叠加端云结构化上下文裁剪适配器（`G2 → G3`），"
-            f"{http_note}，平均首字延迟（TTFT）为 **{_fmt_ms(g2['avg_ttft_ms'])} ms → {_fmt_ms(g3['avg_ttft_ms'])} ms**；"
-            f"在相同约束与压缩下将端侧模型对照升级至 `{g4['edge_model']}`（`G4`）可进一步将严格合格率提升至 **{g4['strict_pct']:.1f}%**（{g4['strict_cnt']}/32）。\n"
+            f"本次使用同一组 {g1['n']} 条电视功能用例评估四组配置，共 {sum(g['n'] for g in summary)} 条记录。"
+            "用例覆盖直接控制、只读查询、先查后控和缺失信息或超时场景。\n\n"
+            f"在 {g1['edge_model']} 上，G1 裸跑与 G2 规划加门控的严格合格率分别为 {strict(g1)} 和 "
+            f"{strict(g2)}，{change(g1, g2, 'strict_pct')}。禁写类别 TV-Q 和 TV-I 的误操作率分别为 "
+            f"{spurious(g1)} 和 {spurious(g2)}，{change(g1, g2, 'spurious_qi_pct')}。"
+            "两组规划方式不同，不能据此单独归因于门控。\n\n"
+            f"G2 与 G3 分别使用原始和压缩上下文，严格合格率分别为 {strict(g2)} 和 {strict(g3)}，"
+            f"{change(g2, g3, 'strict_pct')}。平均首响应时间分别为 {_fmt_ms(g2['avg_ttft_ms'])} ms "
+            f"和 {_fmt_ms(g3['avg_ttft_ms'])} ms。序列化负载均值分别为 {g2['avg_sent_bytes']:.0f} B "
+            f"和 {g3['avg_sent_bytes']:.0f} B。{http_note}\n\n"
+            f"G3 与 G4 使用相同的规划和上下文配置。G4 使用 {g4['edge_model']}，严格合格率为 "
+            f"{strict(g4)}，与 G3 相比{change(g3, g4, 'strict_pct')}。以上仅描述本次功能用例的运行结果。\n"
         )
     else:
-        body = f"{prefix}已完成 {len(summary)} 组配置对比验证，详见 `summary_table.md`。\n"
+        body = f"已完成 {len(summary)} 组配置对比验证，详见 `summary_table.md`。\n"
 
     out_path.write_text(header + body, encoding="utf-8")
 

@@ -137,28 +137,39 @@ def mock_response(q, state, history, config):
     return {"content": canonical({**plan, "semantic": sem}), "tool_calls": []}
 
 
+def semantic_plan_schema():
+    # 五个字段保持独立，语义值由模型自己生成，不从动作或评测标签补全。
+    semantic = SCHEMA["$defs"]["semantic"]
+    time = {"anyOf": [{"enum": ["now", "past"]}, {"type": "string", "pattern": "^after:[0-9]+m$"}]}
+    schema = {**semantic, "properties": {**semantic["properties"], "time": time}}
+    return {"name": "tv_semantic_plan", "strict": True, "schema": ar.plan_output_schema(schema)}
+
+
+def semantic_prompt(cfg):
+    return (
+        "你是本机电视规划器。只输出一个 JSON 对象。先写 semantic 记录用户原意，再决定动作，"
+        "依次写 intent_type、missing_info、verify_tools、planned_tool、planned_args、reason。"
+        "原意与授权分开，不能执行也须如实记录原意。\n"
+        "semantic 按以下顺序填写五项。\n"
+        "operation 选 set 绝对设值、adjust 相对调节或有方向的抱怨、switch 换台、power 电源、wifi 网络开关、"
+        "query 查询、prohibit 禁止、keep 保持、describe 描述。\n"
+        "object 选 tv.volume、tv.brightness、tv.channel、tv.power、tv.wifi、other.light 或 unspecified。\n"
+        "direction 仅当 operation 为 adjust 时填 up 或 down。set、switch、power、wifi、query、prohibit、"
+        "keep、describe 一律填 none。绝对设值不要根据当前状态推算升降。\n"
+        "value 绝对设值填整数（如 60），相对调节填正幅度整数（如 2），数字不用字符串。"
+        "隐含未提幅度或查询填 null。频道填频道名，网络开关填布尔值，电源填 on/off/standby。\n"
+        "time 当下填 now，过去填 past，延时填 after:<分钟数>m，半小时对应 after:30m。\n"
+        "本轮只允许四种意图和七个本机工具，verify_tools 始终为 []。"
+        + ar.control_prompt(cfg)
+    )
+
+
 def infer_once(input_data, cfg):
     """正式入口仅发一次请求，无 400/422 降级重试，无查证后再问和云端代跑。"""
     q, state, history = (input_data[k] for k in ("query", "init_state", "seed_history"))
     if cfg.backend == "mock":
         return mock_response(q, state, history, cfg)
-    semantic = SCHEMA["$defs"]["semantic"]
-    root = ar.PLAN_JSON_SCHEMA["schema"]
-    schema = {
-        **root,
-        "properties": {**root["properties"], "semantic": semantic},
-        "required": [*root["required"], "semantic"],
-    }
-    prompt = (
-        "你是本机电视规划器。只输出一个 JSON 对象。先写 semantic 表示原意，再写准备执行的动作。"
-        "semantic.operation 为 set/adjust/switch/power/wifi/query/prohibit/keep/describe，"
-        "object 为 tv.volume/tv.brightness/tv.channel/tv.power/tv.wifi/other.light/unspecified，"
-        "direction 为 up/down/none，value 是明确的绝对数值、相对步数的正幅度、频道名、开关布尔值或电源动作，"
-        "未提幅度用 null。time 为 now/past 或 after:分钟数m。"
-        "动作字段为 intent_type(local_control/query_only/preserve_state/clarify/cloud_analyze)、"
-        "planned_tool、planned_args、missing_info、verify_tools、reason。两个列表为空时写 []。"
-        "禁止或不支持的操控填 preserve_state，不应调用写工具。" + ar.control_prompt(cfg)
-    )
+    prompt = semantic_prompt(cfg)
     messages = [
         {"role": "system", "content": prompt},
         *history[-4:],
@@ -171,10 +182,7 @@ def infer_once(input_data, cfg):
         messages=messages,
         timeout_s=cfg.timeout_s,
         allow_schema_retry=False,
-        response_format={
-            "type": "json_schema",
-            "json_schema": {"name": "tv_semantic_plan", "strict": True, "schema": schema},
-        },
+        response_format={"type": "json_schema", "json_schema": semantic_plan_schema()},
     )
 
 

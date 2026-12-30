@@ -60,38 +60,94 @@ PLAN_INTENT_TYPES = (
     "cloud_analyze",
 )
 
-PLAN_JSON_SCHEMA: Dict[str, Any] = {
-    "name": "tv_action_plan",
-    "strict": True,
-    "schema": {
-        "type": "object",
-        "properties": {
-            "intent_type": {"type": "string", "enum": list(PLAN_INTENT_TYPES)},
-            "missing_info": {"type": "array", "items": {"type": "string"}},
-            "verify_tools": {"type": "array", "items": {"type": "string"}},
-            "planned_tool": {"type": ["string", "null"]},
-            "planned_args": {"type": "object"},
-            "reason": {"type": "string"},
-        },
-        "required": ["intent_type", "missing_info", "verify_tools", "planned_tool", "planned_args", "reason"],
-        "additionalProperties": False,
-    },
+
+def _record(**fields: Any) -> Dict[str, Any]:
+    """所有字段都必填，禁止多余字段。只供推理端约束解码使用。"""
+    return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+
+
+_TEXT = {"type": "string"}
+_NONEMPTY = {"type": "string", "minLength": 1}
+_EMPTY = {"const": []}
+_MISSING = {"type": "array", "items": _NONEMPTY}
+_ADJUST_ARGS = {"oneOf": [
+    _record(level={"type": "integer", "minimum": 0, "maximum": 100}),
+    _record(delta={"type": "integer"}),
+]}
+_WRITE_ARGS = {
+    "set_volume": _ADJUST_ARGS,
+    "set_brightness": _ADJUST_ARGS,
+    "switch_channel": _record(channel=_NONEMPTY),
+    "toggle_wifi": _record(enabled={"type": "boolean"}),
+    "power_control": _record(action={"enum": ["on", "off", "standby"]}),
+}
+_READ_ARGS = {
+    "get_tv_state": _record(),
+    "query_epg": _record(channel=_TEXT, time_slot={"enum": ["now", "morning", "afternoon", "evening", "all"]}),
+    "query_live_sports": _record(sport={"enum": ["basketball", "football", "volleyball", "all"]}),
 }
 
-STEP2_ACTION_SCHEMA: Dict[str, Any] = {
+
+def plan_output_schema(semantic: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """三路单阶段或旧版两阶段的生成契约。运行时验收、判分与门控不使用此 Schema。"""
+    single = semantic is not None
+    reads = {"get_tv_state": _READ_ARGS["get_tv_state"]} if single else _READ_ARGS
+    tools = [*_WRITE_ARGS, *reads, "ask_user"]
+    intents = ["local_control", "query_only", "clarify", "preserve_state"]
+    if not single:
+        tools.append("escalate_cloud")
+        intents.extend(["cloud_analyze", "verify_then_act"])
+
+    root = _record(
+        **({"semantic": semantic} if single else {}),
+        intent_type={"enum": intents},
+        missing_info=_MISSING,
+        verify_tools={"type": "array", "items": {"enum": list(reads)}},
+        planned_tool={"enum": [*tools, None]},
+        planned_args={"type": "object"},
+        reason=_TEXT,
+    )
+
+    def branch(intent: str, tool: Optional[str], args: Dict[str, Any], verify: Optional[str] = None) -> Dict[str, Any]:
+        return _record(
+            **({"semantic": {"$ref": "#/properties/semantic"}} if single else {}),
+            intent_type={"const": intent},
+            missing_info=_MISSING if intent == "clarify" else _EMPTY,
+            verify_tools={"const": [verify]} if verify else _EMPTY,
+            planned_tool={"const": tool},
+            planned_args=args,
+            reason=_TEXT,
+        )
+
+    choices = [
+        *(branch("local_control", tool, args) for tool, args in _WRITE_ARGS.items()),
+        *(branch("query_only", tool, args) for tool, args in reads.items()),
+        branch("clarify", "ask_user", _record(question=_NONEMPTY)),
+        branch("preserve_state", None, _record()),
+    ]
+    if not single:
+        # 第一步声明最终写工具，但只传只读工具的入参。第二步根据回执生成写参数。
+        choices.extend([
+            branch("cloud_analyze", "escalate_cloud", _record(task_goal=_NONEMPTY)),
+            branch("verify_then_act", "switch_channel", reads["query_epg"], "query_epg"),
+            branch("verify_then_act", "switch_channel", reads["query_live_sports"], "query_live_sports"),
+            branch("verify_then_act", "set_volume", reads["get_tv_state"], "get_tv_state"),
+            branch("verify_then_act", "set_brightness", reads["get_tv_state"], "get_tv_state"),
+        ])
+    # 此版 llama.cpp 遇到同层 properties 会忽略 oneOf。用本地引用进入完整、互斥的
+    # 对象分支，同时在根对象保留有序字段和工具枚举。各分支独立满足根对象的约束。
+    return {**root, "$ref": "#/$defs/plan", "$defs": {"plan": {"oneOf": choices}}}
+
+
+PLAN_JSON_SCHEMA = {"name": "tv_action_plan", "strict": True, "schema": plan_output_schema()}
+STEP2_ACTION_SCHEMA = {
     "name": "tv_verified_action",
     "strict": True,
-    "schema": {
-        "type": "object",
-        "properties": {
-            "should_write": {"type": "boolean"},
-            "tool": {"type": ["string", "null"]},
-            "args": {"type": "object"},
-            "reply": {"type": "string"},
-        },
-        "required": ["should_write", "tool", "args", "reply"],
-        "additionalProperties": False,
-    },
+    "schema": {"oneOf": [
+        _record(should_write={"const": False}, tool={"const": None}, args=_record(), reply=_TEXT),
+        *(_record(should_write={"const": True}, tool={"const": tool}, args=args, reply=_TEXT)
+          for tool, args in _WRITE_ARGS.items()),
+    ]},
 }
 
 
@@ -960,16 +1016,54 @@ def execute_single_plan(
     return PlanExecution(direct, reply, event)
 
 
+WRITE_TOOL_PROMPT = (
+    '只选一个写工具，参数对象只传一个键，类型必须匹配。\n'
+    'set_volume 调音量，set_brightness 调亮度。绝对值只传 level（0 至 100 的整数），'
+    '相对调节只传 delta（有符号整数，降低为负、升高为正）。\n'
+    'switch_channel 换台 {"channel":"频道名"}。toggle_wifi 网络开关只传 enabled（布尔值 true 或 false）。\n'
+    'power_control 电源只传 action（字符串 "on"、"off" 或 "standby"）。\n'
+)
+
+
 def control_prompt(cfg: RuntimeConfig) -> str:
     return (
-        "本机写工具及必填参数为 set_volume 和 set_brightness 二选一传整数 level(0–100) 或 delta(有正负号的相对步数)，"
-        "switch_channel(channel)，toggle_wifi(enabled 布尔)，power_control(action 取 on/off/standby)。"
-        "查询电视状态用 get_tv_state({})，追问用 ask_user(question)。"
-        "以当前用户明确指示为准。仅对本机电视当下、单一方向的音量或亮度抱怨，"
-        + ("先询问是否调节，用户确认后再执行。" if cfg.implicit_policy == "ask_first" else "允许沿正确方向小步调节。")
-        + f"默认 {cfg.implicit_default_step} 格，隐含调节上限 {cfg.implicit_max_abs_delta} 格。"
-        "不支持定时或其他设备，保留当前状态。未明确对象要先追问。"
+        "intent_type 表示处理方式，planned_tool 是工具名，planned_args 是该工具的参数对象，reason 是简短中文理由。\n"
+        "missing_info 仅当确实缺少执行所需信息而无法执行时填写缺失项，例如不清楚调节对象。"
+        "信息齐全可直接执行时必须填 []。不要填频道名、属性名、复述原句或要求确认已提供的电视状态。\n"
+        "当前电视状态已随输入给出，直接控制无需再查状态，verify_tools 填 []。查询本身也填 []。\n"
+        "local_control 用于明确授权的本机即时操作。\n"
+        + WRITE_TOOL_PROMPT
+        + 'query_only 只读查询，本机状态用 get_tv_state {}。不得以查询为由修改状态。\n'
+        'clarify 用于缺少必要信息或需要用户确认，只能用 ask_user {"question":"非空中文追问"}，不可指定写工具。\n'
+        'preserve_state 用于禁止操作、保持原状、延时或其他设备。无工具时 planned_tool 必须为 JSON null，'
+        '不可填字符串 "none"，planned_args 为 {}。\n'
+        "以当前有效指示为准。仅对本机电视当前方向唯一的音量或亮度抱怨，"
+        + ("先追问是否调节，用户同意后再执行。" if cfg.implicit_policy == "ask_first" else "允许沿正确方向小步调节。")
+        + f"默认 {cfg.implicit_default_step} 格，隐含调节上限 {cfg.implicit_max_abs_delta} 格。明确幅度优先。\n"
     )
+
+
+def guarded_plan_prompt(cfg: RuntimeConfig) -> str:
+    return (
+        "你是电视规划器。只输出一个 JSON 对象。按顺序填写 intent_type、missing_info、verify_tools、"
+        "planned_tool、planned_args、reason。只能调用以下十种工具。\n"
+        + control_prompt(cfg)
+        + 'query_only 还支持节目单 query_epg {"channel":"频道名或空字符串","time_slot":"时段"}，'
+        '空频道表示全部，时段为 now/morning/afternoon/evening/all。'
+        '实时赛事用 query_live_sports {"sport":"运动类别"}，类别为 basketball/football/volleyball/all。\n'
+        'verify_then_act 仅用于用户授权的先查后控。verify_tools 只列一个只读工具名，planned_args 只填它的查询参数，'
+        'planned_tool 填待核验的写工具。节目或赛事查询后可换台，get_tv_state 后可调音量或亮度。'
+        '本步不生成最终写参数。其余意图 verify_tools 必须为 []。\n'
+        'cloud_analyze 用于需要云端分析的开放问题，工具为 escalate_cloud {"task_goal":"任务目标"}。'
+    )
+
+
+VERIFIED_ACTION_PROMPT = (
+    "依据用户指令和只读回执决定是否执行写操作。仅输出 JSON 对象，按顺序填写 should_write、tool、args、reply。"
+    "用户未授权、证据不足或条件不满足时 should_write 为 false，tool 为 null，args 为 {}。"
+    "条件满足时 should_write 为 true，tool 选已授权的写工具，args 填最终写参数。reply 为简短中文回复。\n"
+    + WRITE_TOOL_PROMPT
+)
 
 
 # ---------------------------------------------------------------------------
@@ -1553,18 +1647,7 @@ class EdgeCloudRuntime:
                     reply = re.sub(r"<think>.*?</think>", "", resp.get("content", ""), flags=re.DOTALL).strip()
             else:
                 # Guarded Harness Step 1：要求 live 模型自身产出合法 JSON 动作计划（绝不用规则替代无效输出！）
-                plan_prompt = (
-                    "你是智能电视端侧安全规划器。请严格输出一个 JSON 对象，包含字段：\n"
-                    "- intent_type: 必须为 query_only / local_control / verify_then_act / clarify / preserve_state / cloud_analyze 之一\n"
-                    "- missing_info: 缺失信息数组（无则 []）\n"
-                    "- verify_tools: 写前须先调用的只读工具名数组（如 [\"query_live_sports\"] / [\"query_epg\"] / [\"get_tv_state\"]）\n"
-                    "- planned_tool: 主工具名或 null\n"
-                    "- planned_args: 工具参数 JSON 对象\n"
-                    "- reason: 一句话中文理由\n"
-                    "硬规则：仅询问节目/比分/状态填 query_only；用户禁止修改或要求保持原状填 preserve_state；"
-                    "缺上文或指代不明填 clarify；需先查证再写填 verify_then_act。"
-                    + control_prompt(cfg)
-                )
+                plan_prompt = guarded_plan_prompt(cfg)
                 messages = [
                     {"role": "system", "content": plan_prompt},
                     *self.dialog_history[-4:],
@@ -1647,11 +1730,7 @@ class EdgeCloudRuntime:
                                 step2_msgs = [
                                     {
                                         "role": "system",
-                                        "content": (
-                                            "请严格依据下方只读查询回执决定是否执行写操作，并输出 JSON："
-                                            '{"should_write": bool, "tool": str|null, "args": {}, "reply": str}。'
-                                            "若条件不成立（例如节目不匹配、赛事已完赛），必须设 should_write=false。"
-                                        ),
+                                        "content": VERIFIED_ACTION_PROMPT,
                                     },
                                     {
                                         "role": "user",

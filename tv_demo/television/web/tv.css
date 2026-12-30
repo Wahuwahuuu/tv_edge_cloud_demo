@@ -34,9 +34,9 @@ svg.icon{width:var(--icon);height:var(--icon);display:block;flex:none;fill:none;
 #display{transition:filter .15s;position:relative}
 #backdrop{position:absolute;inset:0;background:radial-gradient(ellipse at 25% -10%,#173038,transparent 58%),var(--night)}
 header{height:var(--bar);padding:0 var(--edge);display:flex;align-items:center;position:absolute;inset:0 0 auto;z-index:4;justify-content:space-between}
-.brand{font-size:1.48rem;font-weight:700;letter-spacing:.05em;gap:.3em}
+.brand{font:700 1.42rem/1 system-ui,sans-serif;letter-spacing:-.035em;gap:.36em;white-space:nowrap}
 .brand img{width:1.3em;height:1.3em}
-.brand span{font-size:.75em;font-weight:700;letter-spacing:-.04em;margin-left:-.16em}
+.brand b{color:var(--ice);font-weight:750}
 nav{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:clamp(16px,3vw,80px);align-items:center}
 nav button{position:relative;min-height:2.5rem;padding:0 .15em;color:#e6e9eebf;font-weight:500;letter-spacing:.08em;font-size:1.14rem}
 nav button.current{color:#fff;font-weight:650}

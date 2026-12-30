@@ -3,6 +3,8 @@ import WebKit
 import AVFoundation
 import Speech
 
+private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "SparkLabTV"
+
 // A desktop window for the same local TV. A browser or another window can
 // already own the service, so only terminate a process that we launched.
 final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
@@ -12,13 +14,13 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
     private var process: Process?
     private var launching = false
     private let speech = LocalSpeech()
-    private let label = NSTextField(labelWithString: "正在打开光屿电视…")
+    private let label = NSTextField(labelWithString: "正在打开 \(appName)…")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = NSAppearance(named: .darkAqua)
         let menu = NSMenu()
         for (name, commands) in [
-            ("光屿电视", [("退出光屿电视", "terminate:", "q")]),
+            (appName, [("退出 \(appName)", "terminate:", "q")]),
             ("文件", [("关闭窗口","performClose:","w")]),
             ("编辑", [("撤销","undo:","z"), ("剪切","cut:","x"), ("复制","copy:","c"),
                       ("粘贴","paste:","v"), ("全选","selectAll:","a")]),
@@ -37,7 +39,7 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: w, height: w * 9 / 16),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "光屿电视"
+        window.title = appName
         window.isReleasedWhenClosed = false
         window.backgroundColor = NSColor(calibratedRed: 0.03, green: 0.05, blue: 0.07, alpha: 1)
         window.contentMinSize = NSSize(width: 800, height: 500)

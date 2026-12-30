@@ -446,7 +446,7 @@ function remoteUI() {
     [['方向键 / 回车','移动焦点 / 确认'],['播放时 ↑ ↓','换台'],['播放时 ← →','快退 / 快进'],['输入数字','按台号选台'],['空格 / M','播放暂停 / 静音'],['+ / −','音量'],['/','输入电视指令'],['F / Esc','全屏 / 返回']].map(k=>`<div class="keys"><b>${k[0]}</b>${k[1]}</div>`).join('');
 }
 function credits() {
-  return `<h3>光屿 TV</h3><p class="fine">本机智能电视模拟器 · 所有频道均由本地影片轮播，不接收真实电视信号。节目名使用片库内的中文译名。</p>
+  return `<h3>SparkLabTV</h3><p class="fine">本机智能电视模拟器 · 所有频道均由本地影片轮播，不接收真实电视信号。节目名使用片库内的中文译名。</p>
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
     <div class="divider"></div><h3>影片与音乐</h3>` +
     [...new Set(library.map(i=>i.credit))].map(c=>`<p class="fine">${esc(c)}</p>`).join('') +
@@ -479,7 +479,7 @@ function closeDrawer() {
   wakeControls();
 }
 async function showDrawer(key) {
-  const titles = {settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于光屿 TV',import:'添加影片'};
+  const titles = {settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
@@ -758,7 +758,7 @@ async function voice() {
       return;
     }
   } catch { /* Never try a network-based recognizer. */ }
-  speechUpdate('error', '此浏览器没有本地中文听写，请用键盘输入或在光屿电视应用中尝试语音。');
+  speechUpdate('error', '此浏览器没有本地中文听写，请用键盘输入或在 SparkLabTV 应用中尝试语音。');
 }
 
 async function refreshModel() {

@@ -7,7 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tv_demo" / "television"
-APP = ROOT / "outputs" / "television" / "光屿电视.app"
+NAME = "SparkLabTV"
+APP = ROOT / "outputs" / "television" / f"{NAME}.app"
 
 
 def run(*argv):
@@ -42,11 +43,11 @@ def main():
         d.mkdir(parents=True, exist_ok=True)
     run("xcrun", "swiftc", "-swift-version", "5", "-target", platform.machine()+"-apple-macosx13.0",
         "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift",
-        "-o", bin_dir / "Television")
+        "-o", bin_dir / NAME)
     info = {
-        "CFBundleName": "光屿电视", "CFBundleDisplayName": "光屿电视",
+        "CFBundleName": NAME, "CFBundleDisplayName": NAME,
         "CFBundleIdentifier": "local.tv-edge-cloud-demo.television",
-        "CFBundlePackageType": "APPL", "CFBundleExecutable": "Television",
+        "CFBundlePackageType": "APPL", "CFBundleExecutable": NAME,
         "CFBundleIconFile": "Television.icns", "CFBundleShortVersionString": "1.0",
         "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
         "NSHighResolutionCapable": True,

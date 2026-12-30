@@ -13,11 +13,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
-import agent_runtime as ar
-import make_report
-import semantic_eval as bench
-import web_app
-from semantic_contract import (
+from tv_demo.runtime import agent_runtime as ar
+from tv_demo.evaluation import make_report
+from tv_demo.evaluation import semantic_eval as bench
+from tv_demo.apps import web_app
+from tv_demo.evaluation.semantic_contract import (
     DEV_CASES,
     SLOTS,
     TRACKS,
@@ -28,7 +28,7 @@ from semantic_contract import (
     score,
     semantic_match,
 )
-from tv_policy import inspect_request
+from tv_demo.runtime.tv_policy import inspect_request
 
 
 def read_rows(path):

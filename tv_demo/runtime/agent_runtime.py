@@ -14,7 +14,7 @@
        `cloud_http_called`（实际发往 `CLOUD_API_BASE` 的 HTTP 请求）、`cloud_fallback_edge`（未配云端时本机代跑）、
        `http_cloud_request_bytes`（实际 HTTP 请求体字节）与 `context_stats`（上下文序列化体积）。
      * **服务失败绝不静默通过**：HTTP 503 / 连接失败时 `ttft_ms=None`（不记 0 ms 污染均值），
-       `agent_runtime.py --backend live` 烟测遇到任何调用错误均以非零码退出。
+       `python3 -m tv_demo smoke --backend live` 烟测遇到任何调用错误均以非零码退出。
 2. 独立写前权限与证据门控（支持 `gate_enabled=True|False` 消融对照）：
    - `query_only` / `clarify` / `preserve_state` / `cloud_analyze` 强禁止一切 `WRITE_TOOL_NAMES`；
    - 若计划同时声明了 `missing_info` 或 `verify_tools`，即使模型错填 `intent_type="local_control"`，
@@ -38,13 +38,13 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from context_adapter import build_cloud_payload
-from tv_policy import (
+from tv_demo.context.context_adapter import build_cloud_payload
+from tv_demo.runtime.tv_policy import (
     ADJUSTMENTS, CHANNEL, VOLUME, Scope, candidate_matches,
     extract_number as _extract_number, inspect_request, valid_write_args,
 )
-from tv_state import MockTVState, build_full_screen_context, normalize_channel_name
-from tools import (
+from tv_demo.simulator.tv_state import MockTVState, build_full_screen_context, normalize_channel_name
+from tv_demo.simulator.tools import (
     READ_TOOL_NAMES,
     WRITE_TOOL_NAMES,
     AuditedToolExecutor,

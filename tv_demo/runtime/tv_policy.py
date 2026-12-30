@@ -7,7 +7,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Sequence
 
-from tv_state import OFFLINE_EPG, normalize_channel_name
+from tv_demo.simulator.tv_state import OFFLINE_EPG, normalize_channel_name
 
 VOLUME = "set_volume"
 BRIGHTNESS = "set_brightness"

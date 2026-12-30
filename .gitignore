@@ -18,9 +18,17 @@ uv.lock
 .env.*
 !.env.example
 .env.local
+/configs/**/*.local.*
 *.gguf
 *.safetensors
 *.bin
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.om
+/experiments/**/checkpoints/
+/experiments/**/runs/
 
 # No meeting material or recordings
 *.pptx

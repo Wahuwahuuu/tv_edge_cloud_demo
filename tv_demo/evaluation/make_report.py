@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-BASE_DIR = Path(__file__).resolve().parent
+from tv_demo import PROJECT_ROOT as BASE_DIR
+
 RUNS_DIR = BASE_DIR / "outputs" / "runs"
 LATEST_DIR = BASE_DIR / "outputs" / "latest_report"
 
@@ -40,7 +41,7 @@ COLOR_GRID = "#E2E8F0"
 
 def find_latest_results() -> Path:
     if not RUNS_DIR.exists():
-        raise FileNotFoundError(f"未找到批跑目录：{RUNS_DIR}，请先运行 python3 eval_runner.py")
+        raise FileNotFoundError(f"未找到批跑目录：{RUNS_DIR}，请先运行 python3 -m tv_demo eval")
     candidates = sorted(RUNS_DIR.glob("*/results.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
     if not candidates:
         raise FileNotFoundError(f"目录 {RUNS_DIR} 下未找到任何 results.jsonl")
@@ -539,7 +540,7 @@ def _write_fallback_svg_charts(summary: List[Dict[str, Any]], is_mock: bool, out
 
 
 def _semantic_report(records: List[Dict[str, Any]], target_dir: Path, is_mock: bool) -> Tuple[Path, bool]:
-    from semantic_contract import TRACKS, aggregate, require
+    from tv_demo.evaluation.semantic_contract import TRACKS, aggregate, require
 
     summary = aggregate(records)
     config = records[0]["run_config"]
@@ -652,7 +653,7 @@ def generate_report(jsonl_path: Path, out_dir: Optional[Path] = None) -> Tuple[P
     if not has_mpl:
         _write_fallback_svg_charts(summary, is_mock, target_dir)
         print("[提示] 当前 Python 环境未安装 matplotlib，已生成 SVG 矢量图；如需导出高清 PNG，请运行：")
-        print(f"       uv run --offline --with matplotlib --with pillow python make_report.py --input {jsonl_path}")
+        print(f"       uv run --offline --with matplotlib --with pillow python -m tv_demo report --input {jsonl_path}")
 
     if out_dir is None and target_dir.resolve() != LATEST_DIR.resolve():
         LATEST_DIR.mkdir(parents=True, exist_ok=True)

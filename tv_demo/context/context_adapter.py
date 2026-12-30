@@ -21,7 +21,7 @@
            # 返回 (可 JSON 序列化的 dict 或 JSON 字符串, 策略标签字符串)
            return {"q": user_query, "tv": {"ch": tv_state.get("channel")}}, "student_custom_v1"
 2. 调用 register_custom_compressor(my_compress) 或直接将 CUSTOM_COMPRESSOR = my_compress。
-3. 直接运行 `python3 eval_runner.py --backend mock`（或 `--backend live`）与 `python3 make_report.py`，
+3. 直接运行 `python3 -m tv_demo eval --backend mock`（或 `--backend live`）与 `python3 -m tv_demo report`，
    即可自动对比 raw vs 你的自定义压缩算法在字节数、压缩率与延迟上的变化。
 ================================================================================
 """
@@ -32,7 +32,7 @@ import json
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
-from tv_state import MockTVState, build_full_screen_context, normalize_channel_name
+from tv_demo.simulator.tv_state import MockTVState, build_full_screen_context, normalize_channel_name
 
 CompressorReturn = Tuple[Union[Dict[str, Any], str], str]
 CompressorFn = Callable[

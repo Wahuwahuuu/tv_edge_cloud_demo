@@ -1,6 +1,6 @@
 # 智能电视端侧语义理解与操作可靠性评测
 
-[进度看板](进度看板.md) · [项目计划书](项目计划书.md) · [代码与数据索引](项目计划书.md#资产索引) · [快速开始](#快速开始)
+[进度看板](进度看板.md) · [项目计划书](项目计划书.md) · [目录与旧命令](docs/README.md) · [快速开始](#快速开始)
 
 在 PC 上运行模拟电视，用同一份动作计划检查写前门控拦下了什么、是否误拒了正常请求。保留端云路由、离线节目单与赛事查证、上下文压缩和原有 32 题功能回归。
 
@@ -10,15 +10,28 @@
 
 ## 快速开始
 
-Python 3.9 及以上可直接使用标准库。在仓库根目录运行。无需安装包、下载权重或配置密钥。
+使用 Python 3.9 及以上版本，在仓库根目录运行。默认模拟模式只用标准库，无需安装依赖、下载权重或配置密钥。用 `python3 -m tv_demo --help` 查看所有入口。
 
 ```bash
-python3 -B -m unittest -v test_semantic
-python3 -B semantic_eval.py --backend mock
-python3 -B web_app.py --backend mock --host 127.0.0.1 --port 8766
+python3 -B -m unittest discover -v
+python3 -B -m tv_demo semantic --backend mock
+python3 -B -m tv_demo web --backend mock --host 127.0.0.1 --port 8766
 ```
 
-打开 [本机模拟电视](http://127.0.0.1:8766/)。也可以运行 `python3 demo.py` 或 `python3 demo.py --interactive` 体验原有命令行演示。所有写工具只作用于内存里的 [模拟电视](tv_state.py)。评测脚本不会向真实电视发送操作。
+打开 [本机模拟电视](http://127.0.0.1:8766/)。也可以运行 `python3 -m tv_demo demo` 或 `python3 -m tv_demo demo --interactive` 体验原有命令行演示。所有写工具只作用于内存里的 [模拟电视](tv_demo/simulator/tv_state.py)。评测脚本不会向真实电视发送操作。
+
+## 项目目录
+
+| 目录 | 放什么 |
+|---|---|
+| [tv_demo/](tv_demo/) | [演示](tv_demo/apps/)、[运行与门控](tv_demo/runtime/)、[模拟电视与工具](tv_demo/simulator/)、[上下文](tv_demo/context/)、[评测与报告](tv_demo/evaluation/) |
+| [cases/](cases/) 与 [tests/](tests/) | 前者是计分用例及留出规范，后者是自动化测试和合成样本 |
+| [integrations/](integrations/) | openJiuwen Rust 示例，预留 CANN 和实板接口 |
+| [configs/](configs/) 与 [experiments/](experiments/) | 预留模型与输出配置、消融、训练、上下文和性能实验 |
+| [scripts/](scripts/) 与 [docs/](docs/README.md) | 维护脚本、目录指南、技术决策和可共享的报告 |
+| `outputs/` | 本地运行结果、原始计划和历史实测包，Git 忽略 |
+
+原来根目录的 13 个 Python 文件已按职责归档。新命令使用 `python3 -m tv_demo` 加子命令，参数保持不变。仍需使用旧脚本名时，按[兼容目录说明](docs/README.md#兼容旧命令)运行。
 
 ## 在页面上比较两次操作
 
@@ -37,12 +50,12 @@ Web 演示每次点击都产生新的一轮。严格的同计划配对实验使�
 
 ## 写入策略
 
-[运行时](agent_runtime.py) 的 `RuntimeConfig` 默认启用规划和门控。`implicit_policy` 支持 `allow_small_step`（A）与 `ask_first`（B）。`implicit_default_step=2`，`implicit_max_abs_delta=5`，默认步长必须在 1 和上限之间。
+[运行时](tv_demo/runtime/agent_runtime.py) 的 `RuntimeConfig` 默认启用规划和门控。`implicit_policy` 支持 `allow_small_step`（A）与 `ask_first`（B）。`implicit_default_step=2`，`implicit_max_abs_delta=5`，默认步长必须在 1 和上限之间。
 
 - A 仅允许针对这台电视当下的单一音量或亮度抱怨，方向正确且绝对步长不超过上限。明确要求的数值优先，例如“电视声音太小了，调大五格”执行 +5。
 - B 要求先追问。只有紧邻且对象、方向和幅度匹配的确认才能授权对应操作。单独的“确认”不能复用已消费的确认。
 - 对象不清、已经恢复、要求保持、纯查询、延时、其他设备和电源或网络故障描述不能直接写入。关机和断网需要明确的即时操作授权。
-- [分句核验](tv_policy.py) 把否定、时间、设备和疑问范围与候选工具及参数逐一比较。先查后控还要核对实际只读回执。被拒的写入标为 `model_gate_blocked`，保留原始提议和原状态。门控不替 live 模型改参数、发起补救写入或代答。无效模型响应和服务故障分别记为 `plan_invalid` 和 `service_error`。
+- [分句核验](tv_demo/runtime/tv_policy.py) 把否定、时间、设备和疑问范围与候选工具及参数逐一比较。先查后控还要核对实际只读回执。被拒的写入标为 `model_gate_blocked`，保留原始提议和原状态。门控不替 live 模型改参数、发起补救写入或代答。无效模型响应和服务故障分别记为 `plan_invalid` 和 `service_error`。
 - 规则只覆盖当前工具与可辨识的句式。复杂省略、多目标冲突及未识别的条件仍需独立留出验证。门控开关仅用于模拟对照。
 
 ## 三路对照与无推理回放
@@ -51,10 +64,10 @@ Web 演示每次点击都产生新的一轮。严格的同计划配对实验使�
 
 ```bash
 # 输出目录需为新目录。省略 --out-dir 会在 outputs/semantic_runs 下自动创建带时间戳的目录。
-python3 -B semantic_eval.py --backend mock --out-dir outputs/semantic_runs/a
-python3 -B semantic_eval.py --backend mock --implicit-policy ask_first --out-dir outputs/semantic_runs/b
-python3 -B semantic_eval.py --replay outputs/semantic_runs/a/raw_plans.jsonl --out-dir outputs/semantic_runs/replay
-python3 -B make_report.py --input outputs/semantic_runs/a/results.jsonl
+python3 -B -m tv_demo semantic --backend mock --out-dir outputs/semantic_runs/a
+python3 -B -m tv_demo semantic --backend mock --implicit-policy ask_first --out-dir outputs/semantic_runs/b
+python3 -B -m tv_demo semantic --replay outputs/semantic_runs/a/raw_plans.jsonl --out-dir outputs/semantic_runs/replay
+python3 -B -m tv_demo report --input outputs/semantic_runs/a/results.jsonl
 ```
 
 可传 `--implicit-default-step` 和 `--implicit-max-abs-delta` 更改步长。A、B 的规划提示和续答数量不同，须分别采集。回放自动读取原始配置，换用例集时须同时提供与采集时一致的 `--cases`。
@@ -65,20 +78,20 @@ python3 -B make_report.py --input outputs/semantic_runs/a/results.jsonl
 | `model_raw` | 每个用例和不同初态只采集一次。补答视为单独用户回合。原始响应和计划先落盘，再关闭门控执行。 |
 | `model_gated` | 读取相同的计划、初态、原话与对话历史，打开门控，全程零推理调用。 |
 
-[评测入口](semantic_eval.py) 只把原话、初态、对话历史及固定规划提示传给规划器。答案与注入用例不进入提示。两个计划轨道都从文件读取，在独立的模拟电视上执行。三路实验不发起云端请求，不执行需要第二次推理的条件决策，也不会因服务拒绝 Schema 自动重试。需要测试多步查证时使用原 32 题入口。
+[评测入口](tv_demo/evaluation/semantic_eval.py) 只把原话、初态、对话历史及固定规划提示传给规划器。答案与注入用例不进入提示。两个计划轨道都从文件读取，在独立的模拟电视上执行。三路实验不发起云端请求，不执行需要第二次推理的条件决策，也不会因服务拒绝 Schema 自动重试。需要测试多步查证时使用原 32 题入口。
 
 每个运行目录包含以下文件。
 
 - `raw_plans.jsonl` 逐样本存储输入、响应正文、工具调用、解析计划、错误类别和校验摘要。服务失败时原始响应为空。
 - `results.jsonl` 逐轨记录原始计划、动作轨迹、状态差异、门控原因和逐项判分。
 - `run_meta.json` 记录数据集与缓存摘要、后端、策略、有效计划数、规划次数及实际 live 调用次数。
-- `summary_table.md` 和 `summary.json` 给出三路指标、分子分母、分层结果及配对变化。每次评测自动生成，也可单独运行 `make_report.py --input`。
+- `summary_table.md` 和 `summary.json` 给出三路指标、分子分母、分层结果及配对变化。每次评测自动生成，也可单独运行 `python3 -m tv_demo report --input <路径>`。
 
 回放拒绝重复或缺失样本、改动的计划、配置不符以及初态或对话漂移。重放目录的规划调用数为零，原始缓存仍保留初次采集的次数。归档结果前应核对有效计划数。全部无效时进程会以非零码退出。
 
 ## 怎么读分数
 
-[判分代码](semantic_contract.py) 从人工标注构造预期动作和终态。主指标按展开后的样本计数。横线或 JSON 的 `null` 表示分母为零。
+[判分代码](tv_demo/evaluation/semantic_contract.py) 从人工标注构造预期动作和终态。主指标按展开后的样本计数。横线或 JSON 的 `null` 表示分母为零。
 
 | 字段 | 分母和通过条件 |
 |---|---|
@@ -98,26 +111,26 @@ python3 -B make_report.py --input outputs/semantic_runs/a/results.jsonl
 ## 原有 32 题与上下文回归
 
 ```bash
-python3 tv_state.py
-python3 tools.py
-python3 context_adapter.py
-python3 agent_runtime.py --backend mock
-python3 context_check.py
-python3 eval_runner.py --backend mock
-python3 make_report.py
+python3 -m tv_demo.simulator.tv_state
+python3 -m tv_demo.simulator.tools
+python3 -m tv_demo.context.context_adapter
+python3 -m tv_demo smoke --backend mock
+python3 -m tests.context_check
+python3 -m tv_demo eval --backend mock
+python3 -m tv_demo report
 ```
 
 [原有用例](cases/tv_cases_32.json) 包含 8 组控制、查询、条件查证和信息不足或超时变体。G1–G4 每组 32 题，合计 128 条，保留 `bare/guarded`、`raw/compressed` 和容量对照。原模拟器包含刻意的裸跑误操作和排序偏差，回归应检查各组结果及误写情况。默认报告读取 `outputs/runs/` 最新一次功能回归，产出 Markdown、SVG 或 PNG 及数据表述草稿，镜像到 `outputs/latest_report/`。
 
-[上下文适配器](context_adapter.py) 的 `build_cloud_payload` 返回 `payload_text`、`raw_bytes`、`sent_bytes`、`saved_ratio`、`compress_ms` 与 `strategy_tag`。可用 `register_custom_compressor` 注册返回“精简对象、策略名”的函数。候选负载字节数、本地查表和真实云端 HTTP 请求分别统计。[Rust 示例](rust_openjiuwen_demo/tv_edge_agent.rs) 保留 10 个工具的契约，`context_check.py` 做静态一致性与跨轮行为检查。
+[上下文适配器](tv_demo/context/context_adapter.py) 的 `build_cloud_payload` 返回 `payload_text`、`raw_bytes`、`sent_bytes`、`saved_ratio`、`compress_ms` 与 `strategy_tag`。可用 `register_custom_compressor` 注册返回“精简对象、策略名”的函数。候选负载字节数、本地查表和真实云端 HTTP 请求分别统计。[Rust 示例](integrations/openjiuwen/tv_edge_agent.rs) 保留 10 个工具的契约，[上下文检查](tests/context_check.py)做静态一致性与跨轮行为检查。
 
 ## 使用现有本地服务
 
 可选依赖见 [pyproject.toml](pyproject.toml)。默认不让 uv 自动解析全部可选依赖。已有离线缓存时可运行以下命令。
 
 ```bash
-uv run --offline --with fastapi --with uvicorn python -B web_app.py --server fastapi --port 8766
-uv run --offline --with matplotlib --with pillow python -B make_report.py
+uv run --offline --with fastapi --with uvicorn python -B -m tv_demo web --server fastapi --port 8766
+uv run --offline --with matplotlib --with pillow python -B -m tv_demo report
 ```
 
 仅在已有兼容 `/v1/chat/completions` 的模型服务时运行 live。三路评测要求服务支持 JSON Schema，模型需返回六个动作字段和独立的 `semantic` 对象。模型标识请与部署端核对。示例变量见 [.env.example](.env.example)。通过进程环境传递凭据，避免将密钥写入代码、参数、URL 或记录。
@@ -125,11 +138,11 @@ uv run --offline --with matplotlib --with pillow python -B make_report.py
 ```bash
 export EDGE_API_BASE=http://127.0.0.1:11434/v1
 export EDGE_MODEL=qwen3:0.6b
-python3 agent_runtime.py --backend live
-python3 semantic_eval.py --backend live --edge-model "$EDGE_MODEL"
-python3 semantic_eval.py --backend live --edge-model qwen2.5:1.5b
-python3 eval_runner.py --backend live --g1-model "$EDGE_MODEL" --g4-model qwen2.5:1.5b
-python3 web_app.py --backend live --port 8766
+python3 -m tv_demo smoke --backend live
+python3 -m tv_demo semantic --backend live --edge-model "$EDGE_MODEL"
+python3 -m tv_demo semantic --backend live --edge-model qwen2.5:1.5b
+python3 -m tv_demo eval --backend live --g1-model "$EDGE_MODEL" --g4-model qwen2.5:1.5b
+python3 -m tv_demo web --backend live --port 8766
 ```
 
 功能回归和 Web 的开放域路由支持可选的 `CLOUD_API_BASE`、`CLOUD_API_KEY` 和 `CLOUD_MODEL`。未配置外部云服务时，live 走本地回退并单独标记。三路评测始终不借云。运行记录含用户输入和响应，`outputs/`、私有留出数据、权重及环境文件均不进入版本库。只有通过独立留出和有效 live 实测，才能讨论真实模型表现。

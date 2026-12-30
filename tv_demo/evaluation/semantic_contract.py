@@ -7,10 +7,10 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from tv_policy import NUM, channel_id, compact, number
-from tv_state import MockTVState, list_all_channels
+from tv_demo import PROJECT_ROOT as BASE
+from tv_demo.runtime.tv_policy import NUM, channel_id, compact, number
+from tv_demo.simulator.tv_state import MockTVState, list_all_channels
 
-BASE = Path(__file__).resolve().parent
 DEV_CASES = BASE / "cases/tv_dev_semantic_boundary.json"
 HELD_OUT = BASE / "cases/held_out"
 SCHEMA = json.loads((HELD_OUT / "schema.json").read_text(encoding="utf-8"))

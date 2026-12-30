@@ -21,10 +21,10 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from agent_runtime import EdgeCloudRuntime, RuntimeConfig, TurnResult
-from tv_state import normalize_channel_name
+from tv_demo import PROJECT_ROOT as BASE_DIR
+from tv_demo.runtime.agent_runtime import EdgeCloudRuntime, RuntimeConfig, TurnResult
+from tv_demo.simulator.tv_state import normalize_channel_name
 
-BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_CASES_PATH = BASE_DIR / "cases" / "tv_cases_32.json"
 DEFAULT_OUTPUTS_DIR = BASE_DIR / "outputs" / "runs"
 

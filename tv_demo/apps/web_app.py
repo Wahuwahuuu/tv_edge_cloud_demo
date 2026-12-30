@@ -35,9 +35,9 @@ except ImportError:  # 允许无 FastAPI 环境下零依赖运行 stdlib 服务
     HTMLResponse = None  # type: ignore[assignment]
     JSONResponse = None  # type: ignore[assignment]
 
-from agent_runtime import EdgeCloudRuntime, RuntimeConfig, analyze_guarded_plan_deterministic
-from tv_policy import inspect_request
-from tv_state import OFFLINE_LIVE_SPORTS, get_epg_entry
+from tv_demo.runtime.agent_runtime import EdgeCloudRuntime, RuntimeConfig, analyze_guarded_plan_deterministic
+from tv_demo.runtime.tv_policy import inspect_request
+from tv_demo.simulator.tv_state import OFFLINE_LIVE_SPORTS, get_epg_entry
 
 
 # ---------------------------------------------------------------------------

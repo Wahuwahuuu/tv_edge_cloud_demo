@@ -1,0 +1,38 @@
+"""用 python3 -m tv_demo 启动指定入口，保留各模块原有的参数和退出码。"""
+
+import argparse
+import sys
+from importlib import import_module
+
+
+COMMANDS = {
+    "web": ("tv_demo.apps.web_app", "启动 Web 模拟电视"),
+    "demo": ("tv_demo.apps.demo", "运行命令行演示"),
+    "semantic": ("tv_demo.evaluation.semantic_eval", "三路语义评测与计划回放"),
+    "eval": ("tv_demo.evaluation.eval_runner", "运行原 32 题功能回归"),
+    "report": ("tv_demo.evaluation.make_report", "从评测记录生成报告"),
+    "smoke": ("tv_demo.runtime.agent_runtime", "检查运行时与工具调用"),
+}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="python3 -m tv_demo",
+        description="智能电视 Demo。运行 python3 -m tv_demo <子命令> --help 查看参数。",
+        formatter_class=argparse.RawTextHelpFormatter,
+    )
+    parser.add_argument(
+        "command",
+        choices=COMMANDS,
+        metavar="子命令",
+        help="\n".join(f"{name:10}{label}" for name, (_, label) in COMMANDS.items()),
+    )
+    # 只解析命令名。子命令的 --help 和其他选项由原来的解析器处理。
+    command = parser.parse_args(sys.argv[1:2] or ["--help"]).command
+    module, _ = COMMANDS[command]
+    sys.argv[:2] = [f"{parser.prog} {command}"]
+    import_module(module).main()
+
+
+if __name__ == "__main__":
+    main()

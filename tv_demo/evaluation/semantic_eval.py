@@ -13,8 +13,8 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
-import agent_runtime as ar
-from semantic_contract import (
+from tv_demo.runtime import agent_runtime as ar
+from tv_demo.evaluation.semantic_contract import (
     BASE,
     DEV_CASES,
     FIELDS,
@@ -26,9 +26,9 @@ from semantic_contract import (
     samples,
     score,
 )
-from tools import AuditedToolExecutor
-from tv_policy import BRIGHTNESS, CHANNEL, POWER, VOLUME, WIFI, inspect_request, number
-from tv_state import MockTVState
+from tv_demo.simulator.tools import AuditedToolExecutor
+from tv_demo.runtime.tv_policy import BRIGHTNESS, CHANNEL, POWER, VOLUME, WIFI, inspect_request, number
+from tv_demo.simulator.tv_state import MockTVState
 
 MOCK_WATERMARK = "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]"
 OBJECTS = {tool: key for key, (tool, _) in FIELDS.items()}
@@ -432,7 +432,7 @@ def main():
         f"规划 {meta['planner_calls']} 次，live 请求 {meta['live_calls']} 次，门控重放请求 {meta['gated_calls']} 次。"
     )
     print(f"有效计划 {meta['valid_plans']}/{meta['sample_count']}。结果保存在 {results}")
-    from make_report import generate_report
+    from tv_demo.evaluation.make_report import generate_report
 
     _, ok = generate_report(results)
     if not ok or not meta["valid_plans"]:

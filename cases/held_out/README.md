@@ -27,9 +27,9 @@
 将私有文件存为本地 `cases/held_out/eval.json`，或将参数换成独立保管的文件路径。在仓库根目录运行。
 
 ```bash
-python3 -B -c 'from semantic_contract import load_cases; print(len(load_cases("cases/held_out/eval.json")["cases"]))'
-python3 -B semantic_eval.py --backend mock --cases cases/held_out/eval.json
-python3 -B semantic_eval.py --backend live --cases cases/held_out/eval.json
+python3 -B -c 'from tv_demo.evaluation.semantic_contract import load_cases; print(len(load_cases("cases/held_out/eval.json")["cases"]))'
+python3 -B -m tv_demo semantic --backend mock --cases cases/held_out/eval.json
+python3 -B -m tv_demo semantic --backend live --cases cases/held_out/eval.json
 ```
 
 最后一行仅供已有模型服务的环境使用。重放时显式传入相同的 `--cases` 和原始 `--replay` 文件。标准库加载器检查本 Schema 所用的约束、唯一编号、会话顺序、语义与策略组合、开发集及原 32 题的原句重合情况。自动校验不能识别所有近义转述，仍需人工分组。结果包含原话和计划，按留出数据同等保管。

@@ -1,6 +1,6 @@
 //! 智能电视端侧 Agent 最小验证示例（基于 openJiuwen/agent-core-rust · T09 全工具契约对齐版）
 //! =========================================================================================
-//! 架构与契约对齐（与 Python `tv_edge_cloud_demo/tools.py` 保持 1:1 同名同参）：
+//! 架构与契约对齐（与 Python `tv_demo/simulator/tools.py` 保持 1:1 同名同参）：
 //!   1. 只读查询工具（is_write = false，严禁修改 MockTvState）：
 //!      - `get_tv_state()`
 //!      - `query_epg(channel?, time_slot?, simulate_timeout?)`

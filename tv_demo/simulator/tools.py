@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set
 
-from tv_state import (
+from tv_demo.simulator.tv_state import (
     OFFLINE_EPG,
     OFFLINE_LIVE_SPORTS,
     MockTVState,

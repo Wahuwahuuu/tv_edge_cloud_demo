@@ -6,14 +6,14 @@
 
 支持两种运行模式：
   1. 默认离线演示模式（零外部依赖，组会演示防翻车）：
-     python3 demo.py
-     python3 demo.py --interactive
+     python3 -m tv_demo demo
+     python3 -m tv_demo demo --interactive
 
   2. 真实模型模式（连接本机 Ollama / llama.cpp Qwen-0.6B + 云端 OpenAI 兼容 API）：
      EDGE_API_BASE=http://127.0.0.1:11434/v1 EDGE_MODEL=qwen3:0.6b \\
      CLOUD_API_BASE=https://dashscope.aliyuncs.com/compatible-mode/v1 \\
      CLOUD_API_KEY=your_key CLOUD_MODEL=qwen-plus \\
-     python3 demo.py --mode live
+     python3 -m tv_demo demo --mode live
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-from tv_state import MockTVState
-from tools import execute_tv_tool, get_openai_tool_schemas
+from tv_demo.simulator.tv_state import MockTVState
+from tv_demo.simulator.tools import execute_tv_tool, get_openai_tool_schemas
 
 
 # ---------------------------------------------------------------------------

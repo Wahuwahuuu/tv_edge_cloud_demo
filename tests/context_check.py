@@ -12,18 +12,18 @@
      (a) 未设改口门控的旧计划直接执行（发生违规换台 `CCTV-13 新闻 -> 体育二台`）；
      (b) 改口门控（PlanFence 思路）：复用在途 `query_live_sports` 结果（零重复上云查询），
          执行前取消 `switch_channel` 写动作（零状态变更、零短暂切台闪烁），并准确报告“体育二台”。
-3. 附加 Python `tools.py` 与 Rust `rust_openjiuwen_demo/tv_edge_agent.rs` 10 工具名及必填参数 1:1 契约核对。
+3. 附加 Python `tools.py` 与 Rust `integrations/openjiuwen/tv_edge_agent.rs` 10 工具名及必填参数 1:1 契约核对。
 """
 
 from __future__ import annotations
 
 import re
-from pathlib import Path
 from typing import Any, Dict, List
 
-from demo import EdgeCloudTVAgentDemo, execute_tv_tool
-from tools import TOOL_SPECS, AuditedToolExecutor
-from tv_state import MockTVState
+from tv_demo import PROJECT_ROOT
+from tv_demo.apps.demo import EdgeCloudTVAgentDemo, execute_tv_tool
+from tv_demo.simulator.tools import TOOL_SPECS, AuditedToolExecutor
+from tv_demo.simulator.tv_state import MockTVState
 
 FOLLOW_UP = "再调低两格"
 
@@ -169,7 +169,7 @@ def run_midflight_revision_check() -> None:
 # ---------------------------------------------------------------------------
 def run_rust_contract_parity_check() -> None:
     print("\n=== [单测 3] Python tools.py 与 Rust tv_edge_agent.rs 契约 1:1 校验 ===")
-    rs_path = Path(__file__).resolve().parent / "rust_openjiuwen_demo" / "tv_edge_agent.rs"
+    rs_path = PROJECT_ROOT / "integrations" / "openjiuwen" / "tv_edge_agent.rs"
     rs_src = rs_path.read_text(encoding="utf-8")
 
     rs_tool_names = re.findall(r'ToolCard::new\(\s*"[^"]+",\s*"([^"]+)"', rs_src)
@@ -201,8 +201,8 @@ def run_rust_contract_parity_check() -> None:
 # ---------------------------------------------------------------------------
 def run_adversarial_regression_checks() -> None:
     print("\n=== [单测 4] 复核反例回归测试（覆盖疑问句/否定/假条件/追问续答/回切/超时告警） ===")
-    from agent_runtime import RuntimeConfig
-    import web_app
+    from tv_demo.runtime.agent_runtime import RuntimeConfig
+    from tv_demo.apps import web_app
 
     session = web_app.DemoSessionManager(RuntimeConfig(backend="mock", harness="guarded"))
 

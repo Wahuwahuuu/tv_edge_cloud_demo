@@ -258,6 +258,25 @@ class PolicyTests(unittest.TestCase):
                 self.assertNotIn("已切换", turn.reply)
 
 
+class PromptContractTests(unittest.TestCase):
+    SEMANTIC_INTENTS = "intent_type(local_control/query_only/clarify/preserve_state)"
+
+    def test_frozen_a4_prompt(self):
+        prompt = bench.semantic_prompt(ar.RuntimeConfig())
+        self.assertEqual(len(prompt), 1519)
+        self.assertIn(self.SEMANTIC_INTENTS, prompt)
+
+    def test_ask_first_uses_semantic_intents(self):
+        prompt = bench.semantic_prompt(ar.RuntimeConfig(implicit_policy="ask_first"))
+        self.assertIn(self.SEMANTIC_INTENTS, prompt)
+
+    def test_legacy_guarded_prompt_keeps_six_intents(self):
+        prompt = ar.guarded_plan_prompt(ar.RuntimeConfig())
+        self.assertNotIn(self.SEMANTIC_INTENTS, prompt)
+        for intent in ("local_control", "query_only", "clarify", "preserve_state", "verify_then_act", "cloud_analyze"):
+            self.assertIn(intent, prompt)
+
+
 class EvaluationTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

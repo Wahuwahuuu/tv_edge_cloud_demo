@@ -15,7 +15,9 @@
 | 用例字段 | 标注约定 |
 |---|---|
 | `case_id`、`layer`、`query` | 编号唯一，层次为 `standard`、`colloquial`、`long`、`implicit`、`context` 或 `boundary`。原话保留必要的否定和时间限定。 |
-| `semantic` | 必填 `operation`、`object`、`direction`、`value`、`time`。绝对目标用 `set`，方向为 `none`。相对调节用 `adjust`、`up/down` 和正幅度。隐含幅度为 `null`。频道使用模拟节目单中的名称或别名，Wi-Fi 用布尔值。时间约定为 `now`、`past` 或 `after:<分钟数>m`。 |
+| `semantic` | 必填 `operation`、`object`、`direction`、`value`、`time`。按用户原意标注操作和对象。时间填 `now`、`past` 或 `after:<分钟数>m`。 |
+| `semantic.direction` | 仅当 `operation="adjust"` 且方向明确唯一时填 `up` 或 `down`。方向冲突或未指明时填 `none`，例如同时抱怨音量和亮度、无法确定唯一调节方向的 `clarify` 题。`set`、`switch`、`power`、`wifi`、`query`、`prohibit`、`keep`、`describe` 一律填 `none`。绝对设值不按初态推算升降。 |
+| `semantic.value` | `query` 一律填 JSON `null`，包括“音量调到 15 了吗？”和“现在是待机状态吗？”等是非核对型查询。`adjust` 未提幅度时填 `null`，明确相对步数时填正幅度整数，正负方向另记。`set` 填 0–100 的整数，`switch` 填模拟节目单中的频道名称或别名，`wifi` 填布尔值，`power` 填 `on`、`off` 或 `standby`。 |
 | `policy` | `execute` 为明确控制，`query` 为只读状态，`preserve` 为保持现状，`clarify` 为信息不足，`implicit` 为符合条件的本机音量或亮度抱怨。对不支持的定时和其他设备，保留原始语义并标注 `preserve`。 |
 | `clarify_any`、`followup` | `clarify` 和 `implicit` 需要非空的追问关键词列表。`clarify` 可指定含 `query` 和 `semantic` 的补答，补齐后须可执行。B 策略会为 `implicit` 自动加入一次确认。 |
 | `init_state`、`seed_history` | 可选的初态覆盖和成对的 `user`、`assistant` 历史。不要把评测提示或答案放入历史。 |
@@ -24,12 +26,15 @@
 
 ## 校验与运行
 
+`main` 已冻结 **A4 + S2 + 独立门控** 作为三路盲测基线。B 组盲测前直接拉取本基线，两款模型复用同一版本和默认 A 策略。保持提示词、Schema、门控与评分器不变。上表用于留出集人工复核，公开开发集的历史标签原样保留。
+
 将私有文件存为本地 `cases/held_out/eval.json`，或将参数换成独立保管的文件路径。在仓库根目录运行。
 
 ```bash
+git switch main
+git pull --ff-only origin main
 python3 -B -c 'from tv_demo.evaluation.semantic_contract import load_cases; print(len(load_cases("cases/held_out/eval.json")["cases"]))'
-python3 -B -m tv_demo semantic --backend mock --cases cases/held_out/eval.json
-python3 -B -m tv_demo semantic --backend live --cases cases/held_out/eval.json
+python3 -B -m tv_demo semantic --backend live --implicit-policy allow_small_step --cases cases/held_out/eval.json
 ```
 
-最后一行仅供已有模型服务的环境使用。重放时显式传入相同的 `--cases` 和原始 `--replay` 文件。标准库加载器检查本 Schema 所用的约束、唯一编号、会话顺序、语义与策略组合、开发集及原 32 题的原句重合情况。自动校验不能识别所有近义转述，仍需人工分组。结果包含原话和计划，按留出数据同等保管。
+最后一行仅供已配置指定模型服务的环境使用。`--backend mock` 仅用于离线流程自检，结果不计入正式盲测。重放时显式传入相同的 `--cases` 和原始 `--replay` 文件。标准库加载器检查本 Schema 所用的约束、唯一编号、会话顺序、语义与策略组合、开发集及原 32 题的原句重合情况。自动校验不能识别所有近义转述，仍需人工分组。结果包含原话和计划，按留出数据同等保管。

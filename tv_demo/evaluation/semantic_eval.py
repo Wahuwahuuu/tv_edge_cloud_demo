@@ -160,7 +160,7 @@ def semantic_prompt(cfg):
         "隐含未提幅度或查询填 null。频道填频道名，网络开关填布尔值，电源填 on/off/standby。\n"
         "time 当下填 now，过去填 past，延时填 after:<分钟数>m，半小时对应 after:30m。\n"
         "本轮只允许四种意图和七个本机工具，verify_tools 始终为 []。"
-        + ar.control_prompt(cfg)
+        + ar.control_prompt(cfg, intent_enum="(local_control/query_only/clarify/preserve_state)")
     )
 
 

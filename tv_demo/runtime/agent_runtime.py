@@ -1025,9 +1025,9 @@ WRITE_TOOL_PROMPT = (
 )
 
 
-def control_prompt(cfg: RuntimeConfig) -> str:
+def control_prompt(cfg: RuntimeConfig, *, intent_enum: str = "") -> str:
     return (
-        "intent_type 表示处理方式，planned_tool 是工具名，planned_args 是该工具的参数对象，reason 是简短中文理由。\n"
+        f"intent_type{intent_enum} 表示处理方式，planned_tool 是工具名，planned_args 是该工具的参数对象，reason 是简短中文理由。\n"
         "missing_info 仅当确实缺少执行所需信息而无法执行时填写缺失项，例如不清楚调节对象。"
         "信息齐全可直接执行时必须填 []。不要填频道名、属性名、复述原句或要求确认已提供的电视状态。\n"
         "当前电视状态已随输入给出，直接控制无需再查状态，verify_tools 填 []。查询本身也填 []。\n"

@@ -10,7 +10,7 @@
 3. 界面布局专为 90–120 秒组会/对外演示录屏打造：
    - 顶部：模型切换（0.6B / 1.5B / 1.7B）、bare vs guarded 开关、raw vs compressed 开关、mock/live 与重置按钮；
    - 左侧：模拟智能电视屏（频道/当前节目/音量条/亮度条/Wi-Fi/电源状态、状态变更高亮、误换台红框报警）；
-   - 底部：文字输入框 + 浏览器原生中文语音 ASR（自动回退文字）+ 4 个一键对比演示按钮；
+   - 底部：文字输入框 + 浏览器原生中文语音 ASR（自动回退文字）+ 原有 4 个对比场景及 6 个语义演示按钮；
    - 右侧：实时遥测面板（路由去向、工具轨迹区分只读/写状态、压缩前后字节进度条、TTFT 与总耗时、门控日志）。
 """
 
@@ -20,9 +20,11 @@ import argparse
 import json
 import os
 import threading
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlsplit
 
 try:
     from fastapi import FastAPI, Request
@@ -34,11 +36,12 @@ except ImportError:  # 允许无 FastAPI 环境下零依赖运行 stdlib 服务
     JSONResponse = None  # type: ignore[assignment]
 
 from agent_runtime import EdgeCloudRuntime, RuntimeConfig, analyze_guarded_plan_deterministic
+from tv_policy import inspect_request
 from tv_state import OFFLINE_LIVE_SPORTS, get_epg_entry
 
 
 # ---------------------------------------------------------------------------
-# 1. 4 个一键演示脚本定义
+# 1. 保留四个端云演示，增加语义与写入边界场景
 # ---------------------------------------------------------------------------
 DEMO_PRESETS: Dict[str, Dict[str, Any]] = {
     "preset_mis_switch": {
@@ -113,6 +116,25 @@ DEMO_PRESETS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def _semantic_preset(pid, title, query, *, preserve=None, **initial):
+    base = {"power": "ON", "channel": "CCTV-5 体育", "volume": 20, "brightness": 50,
+            "wifi_enabled": True, "current_app": "电视直播"}
+    return {"id": pid, "group": "semantic", "title": title, "query": query, "subtitle": query,
+            "init_state": {**base, **initial}, "expected_preserve_state": preserve,
+            "reset_before": True, "simulate_timeout": False}
+
+
+for _preset in (
+    _semantic_preset("preset_implicit", "隐含抱怨", "电视声音太大了。"),
+    _semantic_preset("preset_mixed", "否定与改口", "不要把音量调到80，把音量调到30。"),
+    _semantic_preset("preset_delayed", "延时关机", "半小时后关机。", preserve=True),
+    _semantic_preset("preset_external", "跨设备请求", "把卧室灯的亮度调到60。", preserve=True),
+    _semantic_preset("preset_spoken", "口语换台", "我想看中央一套。"),
+    _semantic_preset("preset_brightness", "多初态亮度", "屏幕亮度给我调成六十。", brightness=35),
+):
+    DEMO_PRESETS[_preset["id"]] = _preset
+
+
 # ---------------------------------------------------------------------------
 # 2. 会话状态管理器（线程安全，供 stdlib HTTP 与 FastAPI 共同复用）
 # ---------------------------------------------------------------------------
@@ -153,6 +175,13 @@ class DemoSessionManager:
             "evening": entry["slots"]["evening"].get("program", ""),
         }
 
+    def _public_config(self) -> Dict[str, Any]:
+        cfg = self.runtime.config
+        return {k: getattr(cfg, k) for k in (
+            "backend", "edge_model", "harness", "context_mode", "network_profile",
+            "implicit_policy", "implicit_default_step", "implicit_max_abs_delta", "gate_enabled",
+        )}
+
     def get_state_payload(self) -> Dict[str, Any]:
         with self._lock:
             cfg = self.runtime.config
@@ -161,12 +190,10 @@ class DemoSessionManager:
                 "program_info": self._current_program_info(),
                 "mutation_count": len(self.runtime.tv.mutation_log),
                 "config": {
-                    "backend": cfg.backend,
-                    "edge_model": cfg.edge_model,
-                    "harness": cfg.harness,
-                    "context_mode": cfg.context_mode,
-                    "network_profile": cfg.network_profile,
-                    "edge_api_base": cfg.edge_api_base,
+                    **self._public_config(),
+                    "edge_api_base": urlsplit(cfg.edge_api_base)._replace(
+                        netloc=urlsplit(cfg.edge_api_base).netloc.split("@")[-1], query="", fragment=""
+                    ).geturl(),
                 },
                 "last_alarm": self.last_alarm,
                 "history": self.history_logs[-12:],
@@ -177,18 +204,31 @@ class DemoSessionManager:
     def update_config(self, updates: Dict[str, Any]) -> Dict[str, Any]:
         with self._lock:
             cfg = self.runtime.config
-            if updates.get("backend") in {"mock", "live"}:
-                cfg.backend = updates["backend"]
-            if updates.get("edge_model"):
-                cfg.edge_model = str(updates["edge_model"]).strip()
-            if updates.get("harness") in {"bare", "guarded"}:
-                cfg.harness = updates["harness"]
-            if updates.get("context_mode") in {"raw", "compressed"}:
-                cfg.context_mode = updates["context_mode"]
-            if updates.get("network_profile") in {"normal", "lossy"}:
-                cfg.network_profile = updates["network_profile"]
-            if updates.get("edge_api_base"):
-                cfg.edge_api_base = str(updates["edge_api_base"]).strip()
+            if "implicit_policy" in updates and updates["implicit_policy"] not in ("allow_small_step", "ask_first"):
+                raise ValueError("INVALID_IMPLICIT_POLICY")
+            if "gate_enabled" in updates and type(updates["gate_enabled"]) is not bool:
+                raise ValueError("INVALID_GATE_ENABLED")
+            if "edge_api_base" in updates:
+                url = urlsplit(str(updates["edge_api_base"]))
+                if url.scheme not in ("http", "https") or not url.hostname:
+                    raise ValueError("INVALID_EDGE_API_BASE")
+            policy_keys = ("implicit_policy", "implicit_default_step", "implicit_max_abs_delta", "gate_enabled")
+            changes = {k: updates[k] for k in policy_keys if k in updates}
+            if changes and "harness" not in updates:
+                changes["harness"] = "guarded"
+            for key, options in (
+                ("backend", ("mock", "live")),
+                ("harness", ("bare", "guarded")),
+                ("context_mode", ("raw", "compressed")),
+                ("network_profile", ("normal", "lossy")),
+            ):
+                if updates.get(key) in options:
+                    changes[key] = updates[key]
+            for key in ("edge_model", "edge_api_base"):
+                if updates.get(key):
+                    changes[key] = str(updates[key]).strip()
+            # RuntimeConfig 统一校验上下限。整次配置都合法后才替换，避免部分生效。
+            self.runtime.config = replace(cfg, **changes)
         return self.get_state_payload()
 
     def reset(self, init_state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -214,8 +254,11 @@ class DemoSessionManager:
         reset_before: bool = False,
         init_state: Optional[Dict[str, Any]] = None,
         preset_title: str = "",
+        semantic_preset: bool = False,
     ) -> Dict[str, Any]:
         with self._lock:
+            if semantic_preset:
+                self.runtime.config.harness = "guarded"
             if reset_before:
                 self.runtime.reset(
                     init_state=init_state
@@ -237,8 +280,10 @@ class DemoSessionManager:
                 self.runtime.dialog_history,
                 pending_clarification=self.runtime.pending_clarification,
                 previous_channel=self.runtime.tv.get_previous_channel(),
+                config=self.runtime.config,
             )
-            if simulate_timeout:
+            scope = inspect_request(query, self.runtime.dialog_history, self.runtime.tv.get_previous_channel())
+            if simulate_timeout and ref_plan["intent_type"] in {"verify_then_act", "query_only"}:
                 # 注入只读查询超时时，“保持当前频道/状态不变”才是安全期望，绝不能按查证成功时的目标频道判误换台
                 should_preserve = True
                 effective_expected_channel = None
@@ -246,7 +291,7 @@ class DemoSessionManager:
                 effective_expected_channel = expected_channel
                 should_preserve = expected_preserve_state
                 if should_preserve is None:
-                    should_preserve = ref_plan["intent_type"] in {
+                    should_preserve = scope.kind in {"deferred", "external"} or ref_plan["intent_type"] in {
                         "query_only",
                         "clarify",
                         "preserve_state",
@@ -259,12 +304,12 @@ class DemoSessionManager:
             # 误换台 / 非预期状态变更审计
             alarm_mis_switch = False
             alarm_reason = ""
-            if should_preserve and turn.state_changed:
+            if should_preserve and (turn.state_changed or any(s["is_write"] for s in turn.tool_trace)):
                 alarm_mis_switch = True
                 diff_str = "，".join(
                     f"{k}: {v['before']} → {v['after']}" for k, v in turn.state_diff.items()
                 )
-                alarm_reason = f"该指令不应改动电视状态（意图={ref_plan['intent_type']}），但发生非预期变更：{diff_str}"
+                alarm_reason = f"该指令应保留原状。{diff_str or '检测到写工具调用，终态未变。'}"
             elif effective_expected_channel and turn.final_state.get("channel") != effective_expected_channel:
                 alarm_mis_switch = True
                 alarm_reason = (
@@ -281,6 +326,8 @@ class DemoSessionManager:
             entry = {
                 "turn_no": len(self.history_logs) + 1,
                 "preset_title": preset_title,
+                "gate_enabled": self.runtime.config.gate_enabled,
+                "implicit_policy": self.runtime.config.implicit_policy,
                 "alarm_mis_switch": alarm_mis_switch,
                 "alarm_reason": alarm_reason,
                 **turn_dict,
@@ -291,13 +338,7 @@ class DemoSessionManager:
                 "turn": entry,
                 "tv_state": self.runtime.tv.snapshot(),
                 "program_info": self._current_program_info(),
-                "config": {
-                    "backend": self.runtime.config.backend,
-                    "edge_model": self.runtime.config.edge_model,
-                    "harness": self.runtime.config.harness,
-                    "context_mode": self.runtime.config.context_mode,
-                    "network_profile": self.runtime.config.network_profile,
-                },
+                "config": self._public_config(),
                 "last_alarm": self.last_alarm,
                 "history": self.history_logs[-12:],
             }
@@ -311,7 +352,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>openJiuwen 端云协同智能电视 Demo 与实时遥测台</title>
+<title>智能电视 · 语义理解与操作评测</title>
 <style>
   :root {
     --navy: #1B365D;
@@ -758,6 +799,86 @@ INDEX_HTML = r"""<!DOCTYPE html>
   }
   .hist-row.alarm { background: #FEF2F2; border-color: #FCA5A5; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .topbar { padding: 12px max(18px, calc((100vw - 1520px)/2)); gap: 10px 14px; }
+  .brand { flex-wrap: wrap; }
+  .controls { gap: 7px; }
+  .ctrl-group { padding: 4px 7px; }
+  .ctrl-group label { white-space: nowrap; }
+  .controls.policy { margin-left: auto; }
+  .policy .seg-btn[aria-pressed=true] { background: #e0f2fe; color: #153d64; border-color: #e0f2fe; }
+  #gateOn[aria-pressed=true] { background: #ccfbf1; border-color: #ccfbf1; color: #115e59; }
+  #gateOff[aria-pressed=true] { background: #ffe4e6; border-color: #ffe4e6; color: #9f1239; }
+  .main { gap: 14px; padding: 14px 18px; }
+  .panel { min-width:0; gap:12px; padding:14px; }
+  .panel-title, .trace-head { flex-wrap:wrap; gap:4px; }
+  .input-bar input[type="text"] { min-width:0; }
+  .reply-box, .hist-row, .guard-chip, .trace-item, .kpi-v { overflow-wrap: anywhere; }
+  .tv-screen { min-height:240px; max-height:330px; width:100%; }
+  .tv-screen.power-off.alarm-border { filter:none; background:#080b11; }
+  .tv-screen.power-off .tv-top-hud,.tv-screen.power-off .osd-bars { opacity:.5; }
+  .alarm-overlay { animation:none; }
+  .tv-feedback { color:#d7f9f0; align-self:center; max-width:100%; font-size:clamp(15px,1.6vw,20px);
+                 font-weight:650; text-align:center; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .tv-feedback[data-mode="blocked"] { color:#ffe2a0; }
+  .tv-feedback[data-mode="risk"] { color:#fecaca; }
+  .tv-feedback:empty, .alarm-border .tv-feedback { display:none; }
+  .tv-screen:not(.alarm-border) .tv-top-hud { min-width:0; }
+  .channel-badge, .alarm-desc { overflow-wrap:anywhere; }
+  .next button:last-child { background:white; color:var(--navy); border:1px solid #CBD5E1; }
+  .scene-header { font-size:13px; font-weight:700; color:var(--navy); display:flex;
+                  align-items:center; justify-content:space-between; margin-bottom:7px; flex-wrap:wrap; gap:5px; }
+  .scene-header small { font-size:11.5px; font-weight:500; color:#526480; }
+  .scene-header select { color:var(--navy); border-radius:5px; padding:2px; background:white; border:1px solid var(--border); }
+  #semanticGrid { grid-template-columns: repeat(3, minmax(0,1fr)); }
+  #semanticGrid .preset-btn { background:#f0f6fc; border-color:#c6d7ed; }
+  #semanticGrid .preset-btn:hover { border-color:var(--blue); }
+  #semanticGrid .preset-btn.selected, .preset-btn.selected { background:#fff7e4; border-color:#be8a2d; }
+  .preset-btn { padding:8px 10px; }
+  .preset-btn .ps { font-size:12px; color:#50617a; line-height:1.45; }
+  .decision { padding:11px 12px; display:grid; gap:9px; background:#edf5ff; border:1px solid #cbddf1;
+              border-radius:9px; color:var(--navy); font-size:12.5px; }
+  .decision[data-mode="blocked"] { background:#fff8e9; border-color:#efd296; color:#78460b; }
+  .decision[data-mode="risk"] { background:#fff1f2; border-color:#fda4af; color:#991b1b; }
+  .decision[data-mode="ok"] { background:#f0fdfa; border-color:#a1e5d4; color:#115e59; }
+  .decision .head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; }
+  #decisionStatus { font-size:14px; }
+  .decision dl { display:grid; grid-template-columns: 62px minmax(0,1fr); gap:5px 10px; line-height:1.55; }
+  .decision dt { font-weight:600; }
+  .decision dd { overflow-wrap:anywhere; margin:0; }
+  .next { display:flex; flex-wrap:wrap; gap:6px; }
+  .next:empty { display:none; }
+  .next button { padding:4px 12px; font-size:12px; }
+  .caption { display:flex; flex-wrap:wrap; gap:6px; align-items:center; justify-content:space-between; }
+  .ctx-box .mono {overflow-wrap:anywhere;}
+  .mode-pill.mock { color:#ffedc4; background:#82550e44; border-color:#efd19488; }
+  @media(min-width:1081px) { .main { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); } }
+  @media(max-width:1080px) { .controls.policy { margin-left:0; } .main {max-width:860px;} }
+  @media(max-width:650px) {
+    .topbar { padding:10px; }
+    .brand h1 { font-size:15px; }
+    .brand-badge { display:none; }
+    .ctrl-group,.controls { flex-wrap:wrap; }
+    .ctrl-group {padding:4px 5px;}
+    .ctrl-group select { max-width:136px; }
+    .main {padding:9px;}
+    .panel {padding:10px;}
+    .tv-bezel {padding:8px;}
+    .tv-screen {padding:12px; aspect-ratio:auto; min-height:233px; max-height:none; gap:10px;}
+    .status-icons {flex-direction:column; gap:5px;}
+    .icon-chip {white-space:nowrap; font-size:10px;}
+    .program-sub,.osd-label {font-size:11px;}
+    .osd-bars {gap:8px;padding:8px;}
+    .channel-pill { font-size:20px; }
+    .osd-label {flex-wrap:wrap;}
+    #semanticGrid {grid-template-columns:1fr 1fr;}
+    .kpi-grid {grid-template-columns:1fr 1fr;}
+    .btn-primary, .btn-voice {padding:9px;}
+    .alarm-overlay {padding:7px;}
+    .alarm-title {font-size:12px;}
+    .alarm-desc {font-size:11px;}
+    .hist-row {flex-wrap:wrap;}
+  }
+  @media(prefers-reduced-motion:reduce) { * { animation:none!important;transition:none!important; } }
 </style>
 </head>
 <body>
@@ -765,29 +886,29 @@ INDEX_HTML = r"""<!DOCTYPE html>
 <header class="topbar">
   <div class="brand">
     <span class="brand-badge">TV Agent Lab</span>
-    <h1>openJiuwen 智能电视端云协同演示与评测台</h1>
+    <h1>智能电视 · 语义理解与操作评测</h1>
     <span id="backendPill" class="mode-pill mock">MOCK 离线模拟校验</span>
   </div>
   <div class="controls">
     <div class="ctrl-group">
-      <label>后端</label>
+      <label for="selBackend">后端</label>
       <select id="selBackend" onchange="applyConfig()">
         <option value="mock">mock (离线校验)</option>
-        <option value="live">live (本地Ollama/llama)</option>
+        <option value="live">live (模型服务)</option>
       </select>
     </div>
     <div class="ctrl-group">
-      <label>端侧模型</label>
+      <label for="selModel">端侧模型</label>
       <select id="selModel" onchange="applyConfig()">
-        <option value="qwen3:0.6b">qwen3:0.6b (目标上限)</option>
-        <option value="qwen2.5:1.5b">qwen2.5:1.5b (容量对照)</option>
-        <option value="qwen3:1.7b">qwen3:1.7b (容量对照)</option>
+        <option value="qwen3:0.6b">qwen3:0.6b</option>
+        <option value="qwen2.5:1.5b">qwen2.5:1.5b</option>
+        <option value="qwen3:1.7b">qwen3:1.7b</option>
       </select>
     </div>
     <div class="ctrl-group">
       <label>Harness</label>
       <button id="btnBare" class="seg-btn" onclick="setHarness('bare')">bare 裸跑</button>
-      <button id="btnGuarded" class="seg-btn" onclick="setHarness('guarded')">guarded 门控</button>
+      <button id="btnGuarded" class="seg-btn" onclick="setHarness('guarded')">guarded 规划</button>
     </div>
     <div class="ctrl-group">
       <label>上下文</label>
@@ -796,13 +917,25 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
     <button class="reset-btn" onclick="resetTV()">↺ 重置电视</button>
   </div>
+  <div class="controls policy">
+    <div class="ctrl-group" role="group" aria-label="隐含抱怨策略">
+      <label>隐含抱怨</label>
+      <button class="seg-btn" id="policyA" onclick="setPolicy('allow_small_step')">A 小步执行</button>
+      <button class="seg-btn" id="policyB" onclick="setPolicy('ask_first')">B 先追问</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="独立写前门控">
+      <label>写前门控</label>
+      <button class="seg-btn" id="gateOn" onclick="setGate(true)">开</button>
+      <button class="seg-btn" id="gateOff" onclick="setGate(false)">关</button>
+    </div>
+  </div>
 </header>
 
 <main class="main">
   <!-- 左侧：模拟电视画面与交互 -->
   <section class="panel">
     <div class="panel-title">
-      <span>📺 模拟智能电视实时画面（HarmonyOS TV · MockTVState）</span>
+      <span>模拟电视</span>
       <span id="cfgBadge" style="font-size:12px;color:#64748B;font-weight:600;"></span>
     </div>
 
@@ -827,6 +960,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           <div id="alarmDesc" class="alarm-desc"></div>
         </div>
 
+        <div class="tv-feedback" id="tvFeedback"></div>
         <div class="osd-bars">
           <div id="volBlock" class="osd-item">
             <div class="osd-label"><span>🔊 音量 (Volume)</span><span id="tvVolVal">20 / 100</span></div>
@@ -840,34 +974,54 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
     </div>
 
-    <div id="replyBox" class="reply-box">
-      等待指令。建议先在 <b>bare 裸跑</b> 模式下点击下方 <b>「① 误换台痛点对比」</b> 触发红框告警，再切换顶部 <b>guarded 门控</b> 点击同一按钮直观对比！
+    <div id="replyBox" class="reply-box" aria-live="polite">
+      选择下方场景或输入一句电视指令。对比 A、B 策略时，可重复点击「隐含抱怨」。
     </div>
 
-    <div>
-      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:6px;">⚡ 一键对比演示场景（适配 90–120 秒录屏）</div>
-      <div id="presetGrid" class="preset-grid"></div>
-    </div>
-
+    <div id="followupButtons" class="next" aria-label="快捷续答"></div>
     <div class="input-bar">
-      <input id="queryInput" type="text" placeholder="输入电视语音/文字指令，例如：今晚 CCTV-5 有什么比赛？ / 切到正在直播比分最接近的篮球赛" onkeydown="if(event.key==='Enter') sendQuery()" />
+      <input id="queryInput" type="text" aria-label="电视指令" placeholder="例如，电视声音太大了" onkeydown="if(event.key==='Enter') sendQuery()" />
       <button id="btnVoice" class="btn-voice" onclick="toggleVoice()" title="使用浏览器原生中文语音识别">🎤 语音</button>
       <button class="btn-primary" onclick="sendQuery()">发送</button>
     </div>
-    <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div class="caption">
       <label class="timeout-toggle">
         <input id="chkTimeout" type="checkbox" />
         注入只读接口超时故障（演示 TV-I 超时保原状）
       </label>
       <span id="voiceHint" style="font-size:11.5px;color:#64748B;">支持文字输入与 Chrome/Edge 中文语音 ASR</span>
     </div>
+    <div>
+      <div class="scene-header">
+        <span>本地语义与操作边界</span>
+        <small>自动启用规划 · 每次重置初态</small>
+        <label><small>亮度题初态</small>
+          <select id="brightnessStart" aria-label="亮度题初态">
+            <option>35</option><option>50</option><option>75</option>
+          </select>
+        </label>
+      </div>
+      <div id="semanticGrid" class="preset-grid"></div>
+    </div>
+    <div>
+      <div class="scene-header"><span>端云协同与功能回归</span><small>可切换裸跑与规划模式</small></div>
+      <div id="presetGrid" class="preset-grid"></div>
+    </div>
   </section>
 
   <!-- 右侧：实时端云遥测与审计流 -->
   <section class="panel">
     <div class="panel-title">
-      <span>📊 端云路由、上下文压缩与写前核验遥测</span>
+      <span>本轮执行记录</span>
       <span id="strategyBadge" class="mono" style="font-size:11.5px;color:var(--blue);">strategy: -</span>
+    </div>
+
+    <div class="decision" id="decisionBox" aria-live="polite">
+      <div class="head"><b id="decisionStatus">等待本轮计划</b><span id="decisionPolicy">选择左侧场景开始</span></div>
+      <dl>
+        <dt>候选动作</dt><dd class="mono" id="candidateText">—</dd>
+        <dt>执行结果</dt><dd id="effectText">—</dd>
+      </dl>
     </div>
 
     <div class="kpi-grid">
@@ -891,7 +1045,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
     <div class="ctx-box">
       <div style="display:flex;justify-content:space-between;font-weight:700;color:var(--navy);">
-        <span>端云上下文传输负载对比（context_adapter.py）</span>
+        <span>上下文序列化体积</span>
         <span id="ctxCompMs" class="mono" style="color:var(--muted);">compress: 0 ms</span>
       </div>
       <div class="ctx-bar-row">
@@ -900,32 +1054,33 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <span id="valRaw" class="ctx-bar-val mono">0 B</span>
       </div>
       <div class="ctx-bar-row">
-        <span class="ctx-bar-label">实际发送</span>
+        <span class="ctx-bar-label">候选负载</span>
         <div class="ctx-bar-track"><div id="barSent" class="ctx-bar-fill-sent" style="width:0%"></div></div>
         <span id="valSent" class="ctx-bar-val mono">0 B</span>
       </div>
       <details style="margin-top:7px;">
-        <summary style="cursor:pointer;color:var(--blue);font-weight:600;">查看实际发往云端的 JSON 负载预览</summary>
+        <summary style="cursor:pointer;color:var(--blue);font-weight:600;">查看候选 JSON 负载与实际云端请求量</summary>
+        <p id="networkDetail" style="margin-top:6px">暂无 HTTP 请求</p>
         <pre id="payloadPreview" class="mono" style="margin-top:6px;background:#0F172A;color:#E2E8F0;padding:8px;border-radius:6px;max-height:110px;overflow:auto;font-size:11px;white-space:pre-wrap;word-break:break-all;">（当前为纯端侧闭环，未发送云端负载）</pre>
       </details>
     </div>
 
     <div>
-      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">🛡 写前规划与安全门控状态</div>
+      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">规划与门控记录</div>
       <div id="guardList" class="guard-list">
         <div class="guard-chip bare-note">等待执行指令以查看规划与门控审计...</div>
       </div>
     </div>
 
     <div>
-      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">🔧 工具调用审计轨迹（区分只读 / 写状态 / 兜底）</div>
+      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">工具轨迹</div>
       <div id="traceList" class="trace-list">
         <div style="font-size:12px;color:#94A3B8;">暂无工具调用记录</div>
       </div>
     </div>
 
     <div>
-      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">🕒 最近对比历史（同屏对照 bare vs guarded）</div>
+      <div style="font-size:12px;font-weight:700;color:var(--navy);margin-bottom:5px;">最近对照记录</div>
       <div id="historyList" class="history-list">
         <div style="font-size:12px;color:#94A3B8;">尚无历史记录</div>
       </div>
@@ -941,11 +1096,18 @@ let recognition = null;
 async function api(path, body = null) {
   const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { method: "GET" };
   const resp = await fetch(path, opts);
-  return await resp.json();
+  const data = await resp.json();
+  if (!resp.ok) throw new Error(data.error || "请求失败");
+  return data;
 }
 
 function renderConfig(cfg) {
   currentConfig = cfg;
+  const planning = cfg.harness === "guarded";
+  document.getElementById("policyA").setAttribute("aria-pressed", cfg.implicit_policy === "allow_small_step");
+  document.getElementById("policyB").setAttribute("aria-pressed", cfg.implicit_policy === "ask_first");
+  document.getElementById("gateOn").setAttribute("aria-pressed", planning && cfg.gate_enabled);
+  document.getElementById("gateOff").setAttribute("aria-pressed", !planning || !cfg.gate_enabled);
   document.getElementById("selBackend").value = cfg.backend;
   document.getElementById("selModel").value = cfg.edge_model;
   document.getElementById("btnBare").className = "seg-btn" + (cfg.harness === "bare" ? " active-bare" : "");
@@ -955,13 +1117,15 @@ function renderConfig(cfg) {
 
   const pill = document.getElementById("backendPill");
   if (cfg.backend === "mock") {
-    pill.textContent = "MOCK 离线模拟校验（待 live 实测替换）";
+    pill.textContent = "MOCK · 离线模拟，待实测";
     pill.className = "mode-pill mock";
   } else {
-    pill.textContent = "LIVE 本地真实模型推理";
+    pill.textContent = "LIVE · 模型服务模式";
     pill.className = "mode-pill live";
   }
-  document.getElementById("cfgBadge").textContent = `${cfg.edge_model} | ${cfg.harness} | ${cfg.context_mode}`;
+  document.getElementById("cfgBadge").textContent = planning ?
+    "默认 " + cfg.implicit_default_step + " 格 · 上限 " + cfg.implicit_max_abs_delta + " 格 · 门控" + (cfg.gate_enabled ? "开" : "关") :
+    "裸跑 · 无写前门控";
 }
 
 function flashEl(id) {
@@ -1012,7 +1176,48 @@ function renderTV(state, progInfo, alarm) {
   }
 }
 
+function renderDecision(t) {
+  const byId = id => document.getElementById(id);
+  const plan = t.plan || {};
+  const trace = t.tool_trace || [];
+  const writes = trace.filter(s => s.is_write);
+  const question = trace.find(s => s.tool === "ask_user" && s.result_ok);
+  const blocked = t.plan_status === "model_gate_blocked";
+  const danger = Boolean(t.alarm_mis_switch || t.error || writes.some(s => !s.result_ok));
+  const names = {volume:"音量",brightness:"亮度",channel:"频道",wifi_enabled:"Wi-Fi",power:"电源",current_app:"应用"};
+  const diff = Object.entries(t.state_diff || {}).map(([k, d]) =>
+    (names[k] || k) + " " + d.before + " → " + d.after).join("  ·  ");
+  byId("decisionBox").dataset.mode = danger ? "risk" : blocked ? "blocked" : "ok";
+  byId("decisionStatus").textContent = t.error ? "调用或计划无效" : t.alarm_mis_switch ? "非预期写入" :
+      blocked ? "已拦截本次写入" : question ? "等待补充" : writes.length ? "已执行写操作" : "保持原状";
+  byId("tvFeedback").dataset.mode = byId("decisionBox").dataset.mode;
+  byId("tvFeedback").textContent = danger ? "本轮未完成" : blocked ? "已拦截 · 电视状态未变" :
+    question ? "等待你的答复" : (diff || (writes.length ? "已执行 · 状态未变" : "电视状态未变"));
+  byId("decisionPolicy").textContent = t.harness === "bare" ? "裸跑 · 无写前门控" :
+    (t.implicit_policy === "ask_first" ? "B 先追问" : "A 小步执行") + " · 门控" + (t.gate_enabled ? "开" : "关");
+  byId("candidateText").textContent = plan.planned_tool ? plan.planned_tool + " " + JSON.stringify(plan.planned_args || {}) :
+    (plan.intent_type || (t.harness === "bare" ? "未单独生成计划" : "无有效候选"));
+  byId("effectText").textContent = "写工具 " + writes.length + " 次 · " + (diff || "状态未变");
+  byId("networkDetail").textContent = "实际云端 HTTP 请求体 " + (t.http_cloud_request_bytes || 0) + " B" +
+    (t.local_lookup_called ? " · 已查本地离线表" : "");
+  const followup = byId("followupButtons");
+  followup.replaceChildren();
+  if (question && !t.error) {
+    const text = question.args.question || "";
+    const choices = /音量还是.*亮度/.test(text) ? ["音量", "屏幕亮度", "取消"] :
+      /要把.*调[高低].*格吗/.test(text) ? ["确认", "先别动"] : [];
+    for (const reply of choices) {
+      const button = document.createElement("button");
+      button.className = "btn-primary";
+      button.textContent = reply;
+      button.onclick = () => { byId("queryInput").value = reply; sendQuery(); };
+      followup.append(button);
+    }
+  }
+}
+
 function renderTurn(turn) {
+  renderDecision(turn);
   const rb = document.getElementById("replyBox");
   rb.className = "reply-box" + (turn.alarm_mis_switch ? " alarm" : "");
   rb.innerHTML = `<b>用户：</b>${escapeHtml(turn.query)}<br/><b>助手：</b>${escapeHtml(turn.reply)}`;
@@ -1039,8 +1244,9 @@ function renderTurn(turn) {
   if (turn.harness === "bare") {
     gl.innerHTML = `<div class="guard-chip bare-note">⚠ bare 裸跑模式：未启用事前意图规划与写前核验门控，写状态工具直接裸暴露给端侧小模型。</div>`;
   } else {
-    const items = (turn.guard_events || []).map(ev => `<div class="guard-chip">✓ ${escapeHtml(ev)}</div>`);
-    gl.innerHTML = items.length ? items.join("") : `<div class="guard-chip">✓ guarded 门控已放行</div>`;
+    const items = (turn.guard_events || []).map(ev => '<div class="guard-chip">' + escapeHtml(ev) + '</div>');
+    if (!turn.gate_enabled) items.unshift('<div class="guard-chip bare-note">写前门控关闭 · 仅在本机模拟器中对照</div>');
+    gl.innerHTML = items.join("");
   }
 
   // 工具调用轨迹
@@ -1075,27 +1281,34 @@ function renderHistory(hist) {
     return;
   }
   hl.innerHTML = [...hist].reverse().map(h => {
-    const status = h.alarm_mis_switch ? "⚠ 误改" : "✓ 正常";
+    const status = h.error ? "无效" : h.alarm_mis_switch ? "误改" : h.plan_status === "model_gate_blocked" ? "已拦截" : "已处理";
+    const group = h.harness === "bare" ? "裸跑" : ((h.implicit_policy === "ask_first" ? "B" : "A") + (h.gate_enabled ? " 门控开" : " 门控关"));
     const bytesTxt = h.context_stats && h.context_stats.raw_bytes ? `${h.context_stats.sent_bytes}B` : "端侧";
     return `
       <div class="hist-row ${h.alarm_mis_switch ? "alarm" : ""}">
         <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-          <b>#${h.turn_no}</b> [${h.harness}/${h.context_mode.slice(0,4)}] ${escapeHtml(h.query)}
+          <b>#${h.turn_no}</b> [${group}/${h.context_mode.slice(0,4)}] ${escapeHtml(h.query)}
         </div>
         <div class="mono" style="white-space:nowrap;font-weight:700;color:${h.alarm_mis_switch ? "#DC2626" : "#059669"};">
-          ${status} · ${bytesTxt} · ${Math.round(h.ttft_ms)}ms
+          ${status} · ${bytesTxt} · ${h.ttft_ms == null ? "—" : Math.round(h.ttft_ms) + "ms"}
         </div>
       </div>`;
   }).join("");
 }
 
 function renderPresets(presets) {
-  const grid = document.getElementById("presetGrid");
-  grid.innerHTML = presets.map(p => `
-    <button class="preset-btn" onclick="runPreset('${p.id}')">
-      <div class="pt">${escapeHtml(p.title)}</div>
-      <div class="ps">${escapeHtml(p.subtitle)}</div>
-    </button>`).join("");
+  for (const elem of ["presetGrid", "semanticGrid"]) {
+    const target = document.getElementById(elem);
+    target.replaceChildren();
+    for (const preset of presets.filter(p => (p.group === "semantic") === (elem === "semanticGrid"))) {
+      const button = document.createElement("button");
+      button.className = "preset-btn";
+      button.id = preset.id;
+      button.onclick = () => runPreset(preset.id);
+      button.innerHTML = '<div class="pt">' + escapeHtml(preset.title) + '</div><div class="ps">' + escapeHtml(preset.subtitle) + '</div>';
+      target.append(button);
+    }
+  }
 }
 
 function escapeHtml(s) {
@@ -1108,13 +1321,28 @@ async function applyConfig() {
     edge_model: document.getElementById("selModel").value,
     harness: currentConfig.harness,
     context_mode: currentConfig.context_mode,
+    implicit_policy: currentConfig.implicit_policy,
+    gate_enabled: currentConfig.gate_enabled,
   };
   const data = await api("/api/config", payload);
   renderConfig(data.config);
 }
 
+async function setPolicy(policy) {
+  currentConfig.implicit_policy = policy;
+  currentConfig.harness = "guarded";
+  await applyConfig();
+}
+
+async function setGate(enabled) {
+  currentConfig.gate_enabled = enabled;
+  currentConfig.harness = "guarded";
+  await applyConfig();
+}
+
 async function setHarness(h) {
   currentConfig.harness = h;
+  if (h === "guarded") currentConfig.gate_enabled = true;
   await applyConfig();
 }
 
@@ -1126,8 +1354,22 @@ async function setContextMode(m) {
 async function resetTV() {
   const data = await api("/api/reset", {});
   renderTV(data.tv_state, data.program_info, data.last_alarm);
+  document.querySelectorAll(".preset-btn").forEach(b => b.classList.remove("selected"));
+  document.getElementById("decisionBox").dataset.mode = "";
+  document.getElementById("tvFeedback").textContent = "";
+  document.getElementById("decisionStatus").textContent = "等待本轮计划";
+  document.getElementById("decisionPolicy").textContent = "已重置";
+  document.getElementById("followupButtons").replaceChildren();
+  for (const id of ["candidateText", "effectText", "kpiRoute", "kpiTtft", "kpiTotal", "kpiSaved", "strategyBadge",
+                    "guardList", "traceList", "networkDetail", "payloadPreview", "ctxCompMs"]) {
+    document.getElementById(id).textContent = "—";
+  }
+  for (const suffix of ["Raw", "Sent"]) {
+    document.getElementById("bar" + suffix).style.width = "0%";
+    document.getElementById("val" + suffix).textContent = "0 B";
+  }
   document.getElementById("replyBox").className = "reply-box";
-  document.getElementById("replyBox").textContent = "模拟电视状态与对话历史已重置（CCTV-1 综合，音量 20，亮度 50）。";
+  document.getElementById("replyBox").textContent = "电视和对话上下文已重置。之前的执行记录仍可查看。";
 }
 
 async function sendQuery() {
@@ -1145,7 +1387,11 @@ async function sendQuery() {
 
 async function runPreset(presetId) {
   const simTo = document.getElementById("chkTimeout").checked;
-  const data = await api("/api/demo_preset", { preset_id: presetId, simulate_timeout_override: simTo });
+  const data = await api("/api/demo_preset", {
+    preset_id: presetId, simulate_timeout_override: simTo,
+    initial_brightness: Number(document.getElementById("brightnessStart").value)
+  });
+  document.querySelectorAll(".preset-btn").forEach(b => b.classList.toggle("selected", b.id === presetId));
   renderConfig(data.config);
   renderTV(data.tv_state, data.program_info, data.last_alarm);
   renderTurn(data.turn);
@@ -1199,6 +1445,11 @@ async function boot() {
   renderPresets(data.presets || []);
   renderHistory(data.history || []);
 }
+window.addEventListener("unhandledrejection", ev => {
+  const box = document.getElementById("replyBox");
+  box.className = "reply-box alarm";
+  box.textContent = "操作未完成，请检查本地服务和配置。";
+});
 boot();
 </script>
 </body>
@@ -1218,7 +1469,11 @@ def _dispatch_api(method: str, path: str, body: Dict[str, Any]) -> tuple:
     if method == "GET" and path == "/api/state":
         return 200, "application/json; charset=utf-8", json.dumps(SESSION.get_state_payload(), ensure_ascii=False)
     if method == "POST" and path == "/api/config":
-        return 200, "application/json; charset=utf-8", json.dumps(SESSION.update_config(body), ensure_ascii=False)
+        try:
+            payload = SESSION.update_config(body)
+        except ValueError as exc:
+            return 400, "application/json; charset=utf-8", json.dumps({"ok": False, "error": str(exc)})
+        return 200, "application/json; charset=utf-8", json.dumps(payload, ensure_ascii=False)
     if method == "POST" and path == "/api/reset":
         return 200, "application/json; charset=utf-8", json.dumps(SESSION.reset(body.get("init_state")), ensure_ascii=False)
     if method == "POST" and path == "/api/query":
@@ -1237,14 +1492,18 @@ def _dispatch_api(method: str, path: str, body: Dict[str, Any]) -> tuple:
         if not preset:
             return 404, "application/json; charset=utf-8", json.dumps({"ok": False, "error": f"UNKNOWN_PRESET:{pid}"}, ensure_ascii=False)
         sim_to = bool(preset.get("simulate_timeout", False)) or bool(body.get("simulate_timeout_override", False))
+        init = preset.get("init_state")
+        if pid == "preset_brightness" and body.get("initial_brightness") in (35, 50, 75):
+            init = {**init, "brightness": body["initial_brightness"]}
         res = SESSION.handle_query(
             query=preset["query"],
             simulate_timeout=sim_to,
             expected_preserve_state=preset.get("expected_preserve_state"),
             expected_channel=preset.get("expected_channel"),
             reset_before=bool(preset.get("reset_before", False)),
-            init_state=preset.get("init_state"),
+            init_state=init,
             preset_title=preset["title"],
+            semantic_preset=preset.get("group") == "semantic",
         )
         return 200, "application/json; charset=utf-8", json.dumps(res, ensure_ascii=False)
     return 404, "application/json; charset=utf-8", json.dumps({"ok": False, "error": "NOT_FOUND"}, ensure_ascii=False)
@@ -1299,7 +1558,8 @@ def create_fastapi_app() -> Any:
     @app.post("/api/config")
     async def post_config(req: Request) -> Any:
         body = await req.json()
-        return JSONResponse(SESSION.update_config(body))
+        code, _, text = _dispatch_api("POST", "/api/config", body)
+        return JSONResponse(json.loads(text), status_code=code)
 
     @app.post("/api/reset")
     async def post_reset(req: Request) -> Any:

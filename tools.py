@@ -524,7 +524,11 @@ class AuditedToolExecutor:
 
         before = self.tv_state.snapshot()
         force_timeout = name in self.simulate_timeout_tools
-        result = spec.handler(self.tv_state, clean_args, force_timeout)
+        try:
+            result = spec.handler(self.tv_state, clean_args, force_timeout)
+        except (TypeError, ValueError, OverflowError):
+            # 原始计划可能提交非法数值。即使没有改变状态，仍需记录写工具调用。
+            result = {"ok": False, "action": name, "error": "INVALID_TOOL_ARGS"}
         after_diff = self.tv_state.diff_from(before)
 
         if not spec.is_write and after_diff:

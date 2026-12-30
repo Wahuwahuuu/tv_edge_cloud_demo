@@ -347,7 +347,7 @@ def run_benchmark(
         "backend": backend,
         "is_mock": backend == "mock",
         "network_profile": network_profile,
-        "cases_path": str(cases_path),
+        "cases_path": os.path.relpath(cases_path, BASE_DIR) if BASE_DIR in cases_path.resolve().parents else cases_path.name,
         "num_cases": len(cases),
         "num_groups": len(groups),
         "total_runs": len(records),

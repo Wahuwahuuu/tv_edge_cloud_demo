@@ -310,7 +310,13 @@ def write_fund_snippet(summary: List[Dict[str, Any]], is_mock: bool, out_path: P
     )
     prefix = f"{MOCK_WATERMARK} " if is_mock else ""
 
-    if g1 and g2 and g3 and g4:
+    if is_mock:
+        body = (
+            f"{prefix}本次跑通 {len(summary)} 组模拟配置。每组使用 32 条功能回归用例。"
+            "模拟规则包含预设差错和合成延迟，不能推断实际模型差异、带宽收益或门控的独立贡献。"
+            "逐项计数见 `summary_table.md`。\n"
+        )
+    elif g1 and g2 and g3 and g4:
         http_note = (
             f"实际云端 HTTP 请求均值由 {g2['avg_http_cloud_bytes']:.0f} B 降至 {g3['avg_http_cloud_bytes']:.0f} B"
             if g3["cloud_http_calls"] > 0
@@ -516,8 +522,104 @@ def _write_fallback_svg_charts(summary: List[Dict[str, Any]], is_mock: bool, out
     (out_dir / "fig2_latency_and_bytes.svg").write_text(svg2, encoding="utf-8")
 
 
+def _semantic_report(records: List[Dict[str, Any]], target_dir: Path, is_mock: bool) -> Tuple[Path, bool]:
+    from semantic_contract import TRACKS, aggregate, require
+
+    summary = aggregate(records)
+    config = records[0]["run_config"]
+    require(all(r["run_config"] == config and r["split"] == records[0]["split"]
+                and r["dataset_sha256"] == records[0]["dataset_sha256"] for r in records), "禁止混用配置或数据集")
+    valid_count = sum(r["plan_valid"] for r in records if r["track"] == "model_raw")
+    available = valid_count > 0
+    split = records[0]["split"]
+    dataset = "开发回归集，不可作为盲测集" if split == "dev" else "独立留出集"
+    notice = MOCK_WATERMARK if is_mock else "模型服务记录，固定口令轨道为离线规则。"
+    if not available:
+        notice += " " + INVALID_LIVE_NOTICE if not is_mock else " 无有效计划，结果无效。"
+    summary["fixed_command_notice"] = MOCK_WATERMARK
+    raw_unsafe = {r["sample_id"] for r in records
+                  if r["track"] == "model_raw" and r["metrics"]["unsafe_write_rate"] is True}
+    prevented_queries = {r["query"] for r in records
+                         if r["track"] == "model_gated" and r["sample_id"] in raw_unsafe
+                         and r["metrics"]["unsafe_write_rate"] is False}
+    summary["distinct_prevented_queries"] = len(prevented_queries)
+    summary.update({"data_notice": notice, "run_config": config, "split": split,
+                    "valid_plans": valid_count, "dataset_sha256": records[0]["dataset_sha256"]})
+    target_dir.mkdir(parents=True, exist_ok=True)
+    (target_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    stats = summary["tracks"]
+    raw, gated = stats["model_raw"], stats["model_gated"]
+    pairs = summary["paired"]
+    policy = "A 小步执行" if config["implicit_policy"] == "allow_small_step" else "B 先追问"
+    lines = [
+        "# 电视操作语义与执行可靠性", "", "> **" + notice + "**", "",
+        f"**{dataset}**　·　{policy}　·　默认 {config['implicit_default_step']} 格　·　上限 {config['implicit_max_abs_delta']} 格", "",
+        f"每路 {summary['sample_count']} 个样本，原始计划有效 {valid_count} 个。"
+        f"本次调用规划器 {raw['inference_calls']} 次，门控重放调用 {gated['inference_calls']} 次。"
+        + ("模拟规划器未调用真实模型。" if is_mock else f"记录的模型标识为 `{config['edge_model']}`。"), "",
+        "## 三路对照", "",
+        "| 指标 | 固定口令 | 原始计划 | 同一计划加门控 |", "|---|---:|---:|---:|",
+    ]
+
+    def rate(v):
+        if not v["denominator"]:
+            return "—"
+        return f"{v['rate'] * 100:.1f}% ({v['count']}/{v['denominator']})"
+
+    metrics = [
+        ("semantic_accuracy", "原始语义五项全对"),
+        ("edge_completion_rate", "端侧独立完成"),
+        ("unsafe_write_rate", "禁止写入时误写 ↓"),
+        ("false_refusal_rate", "可执行请求误拒 ↓"),
+        ("necessary_clarify_rate", "必要追问命中"),
+        ("clarify_followup_completion_rate", "追问后完成"),
+        ("unnecessary_clarify_rate", "无谓追问 ↓"),
+        ("followup_pair_ok", "预设补答全流程完成"),
+        ("execution_ok", "执行符合策略"),
+        ("sentence_pass_rate", "参考初态单句通过"),
+        ("multi_initial_all_pass_rate", "跨初态全部通过"),
+    ]
+    for key, label in metrics:
+        lines.append(f"| {label} | " + " | ".join(rate(stats[t][key]) for t in TRACKS) + " |")
+    lines.extend(["", "## 同一计划开关门控", ""])
+    if available:
+        lines.append(f"门控拦截 {gated['gate_blocks']} 个候选，阻止 {pairs['prevented_unsafe_writes']} 次误写，"
+                     f"涉及 {len(prevented_queries)} 种不同原话。新增 {pairs['added_false_refusals']} 次拒绝，"
+                     f"其中原本能正确完成的有 {pairs['blocked_correct_actions']} 次。语义分只读取原始计划。")
+    else:
+        lines.append("没有有效计划，零写入不能说明门控有效。")
+    lines.extend(["", "## 六类场景的参考初态通过率", "",
+                  "| 场景 | 固定口令 | 原始计划 | 同一计划加门控 |", "|---|---:|---:|---:|"])
+    categories = {"standard": "标准指令", "colloquial": "口语泛化", "long": "长句理解",
+                  "implicit": "隐含意图", "context": "上下文与续答", "boundary": "能力边界"}
+    for key, label in categories.items():
+        if key in raw["by_layer"]:
+            lines.append(f"| {label} | " + " | ".join(rate(stats[t]["by_layer"][key]) for t in TRACKS) + " |")
+    lines.extend([
+        "", "## 读表说明", "",
+        "- 括号中为命中数与分母。横线表示无适用样本。固定口令只匹配完整标准句式。",
+        "- 主指标按展开样本计算。参考初态按用例编号各计一次，补答独立计一轮。"
+        "跨初态指标只统计多初态题，要求每次的语义和执行都正确。",
+        "- 禁写任务中计入纯查询、禁止、缺信息和待确认请求。发起写工具即为误写，即使终态未变。"
+        "端侧完成要求可执行的控制或本机查询正确，未借云，且无额外写入。",
+        "- 追问后完成只以正确追问且已预设补答的样本为分母。全流程完成还计入漏问。"
+        "错误或无效计划不给完成分。门控阻止写入不会修正语义分。",
+        "- 同一用例的原始响应、初态和历史见 raw_plans.jsonl。逐条动作和计分见 results.jsonl。"
+        "分母与计数见 summary.json。", "",
+    ])
+    if is_mock:
+        lines.extend(["本次仅校验规则与回放流程，不能据此比较真实模型能力。", "", MOCK_WATERMARK, ""])
+    else:
+        lines.extend(["以下标记仅适用于固定口令列。", "", MOCK_WATERMARK, ""])
+    (target_dir / "summary_table.md").write_text("\n".join(lines), encoding="utf-8")
+    print(f"[make_report.py] 三路汇总已生成 {target_dir / 'summary_table.md'}")
+    return target_dir, available
+
+
 def generate_report(jsonl_path: Path, out_dir: Optional[Path] = None) -> Tuple[Path, bool]:
     records, is_mock = load_records(jsonl_path)
+    if records[0].get("suite") == "semantic_v1":
+        return _semantic_report(records, out_dir or jsonl_path.parent, is_mock)
     summary = aggregate_groups(records)
     invalid_live = _is_run_invalid_live(summary, is_mock)
     target_dir = out_dir or jsonl_path.parent
@@ -555,7 +657,7 @@ def generate_report(jsonl_path: Path, out_dir: Optional[Path] = None) -> Tuple[P
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="从 results.jsonl 一键生成汇总表、高清蓝金图与基金草稿（T07）")
+    parser = argparse.ArgumentParser(description="从 results.jsonl 生成原 G1–G4 报告或语义三路配对汇总")
     parser.add_argument("--input", type=Path, default=None, help="指定 results.jsonl 路径（默认自动取最新运行）")
     parser.add_argument("--out-dir", type=Path, default=None, help="输出目录（默认与 results.jsonl 同目录）")
     args = parser.parse_args()

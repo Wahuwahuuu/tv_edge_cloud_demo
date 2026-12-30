@@ -39,6 +39,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from context_adapter import build_cloud_payload
+from tv_policy import (
+    ADJUSTMENTS, CHANNEL, VOLUME, Scope, candidate_matches,
+    extract_number as _extract_number, inspect_request, valid_write_args,
+)
 from tv_state import MockTVState, build_full_screen_context, normalize_channel_name
 from tools import (
     READ_TOOL_NAMES,
@@ -106,6 +110,18 @@ class RuntimeConfig:
     cloud_model: str = field(default_factory=lambda: os.getenv("CLOUD_MODEL", "qwen-plus"))
     timeout_s: float = 45.0
     simulate_realtime_sleep: bool = False
+    implicit_policy: str = "allow_small_step"
+    implicit_default_step: int = 2
+    implicit_max_abs_delta: int = 5
+
+    def __post_init__(self) -> None:
+        if self.implicit_policy not in ("allow_small_step", "ask_first"):
+            raise ValueError("implicit_policy 须为 allow_small_step 或 ask_first")
+        if (type(self.implicit_default_step) is not int or type(self.implicit_max_abs_delta) is not int
+                or not 1 <= self.implicit_default_step <= self.implicit_max_abs_delta <= 100):
+            raise ValueError("调节步长须满足 1 ≤ 默认步长 ≤ 隐含步长上限 ≤ 100")
+        if type(self.gate_enabled) is not bool:
+            raise ValueError("gate_enabled 必须是布尔值")
 
 
 @dataclass
@@ -182,6 +198,7 @@ def call_openai_chat_stream(
     response_format: Optional[Dict[str, Any]] = None,
     timeout_s: float = 45.0,
     temperature: float = 0.0,
+    allow_schema_retry: bool = True,
 ) -> Dict[str, Any]:
     url = api_base.rstrip("/") + "/chat/completions"
     headers = {"Content-Type": "application/json"}
@@ -266,7 +283,7 @@ def call_openai_chat_stream(
             "request_bytes": len(body_bytes),
         }
     except urllib.error.HTTPError as exc:
-        if response_format is not None and exc.code in (400, 422):
+        if allow_schema_retry and response_format is not None and exc.code in (400, 422):
             return call_openai_chat_stream(
                 api_base=api_base,
                 api_key=api_key,
@@ -292,8 +309,10 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
         try:
             obj = json.loads(cand)
             if isinstance(obj, dict):
+                # 拒绝 Python 解码器默认容忍的 NaN / Infinity，原响应正文仍可落盘复查。
+                json.dumps(obj, allow_nan=False)
                 return obj
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             continue
     return None
 
@@ -301,19 +320,6 @@ def _extract_json_object(text: str) -> Optional[Dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # 2. 语义解析与条件核验辅助（覆盖否定/保持现状、一般疑问句、条件谓词与追问续答）
 # ---------------------------------------------------------------------------
-_CN_NUM = {"一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
-
-
-def _extract_number(text: str) -> Optional[int]:
-    m = re.search(r"(\d+)", text)
-    if m:
-        return int(m.group(1))
-    for ch, val in _CN_NUM.items():
-        if ch + "格" in text or ch + "点" in text or ch + "下" in text:
-            return val
-    return None
-
-
 def _extract_channel_mention(query: str) -> Optional[str]:
     patterns = [
         r"(CCTV-\d+\+?)",
@@ -352,42 +358,6 @@ def _extract_sport_mention(query: str) -> Optional[str]:
     return None
 
 
-def _is_pure_negation_or_preserve(query: str) -> bool:
-    """
-    识别明确禁止改写状态或要求保持现状的指令，如：
-      - “不要关机” / “不要关闭 Wi-Fi” / “不要切到 CCTV-5”
-      - “别把音量调到 80，保持现在这样”
-    若后半句带有明确正向改写要求（如“不要切 CCTV-5，换到 CCTV-6”），则不视为纯保原状。
-    """
-    q = query.strip()
-    preserve_phrases = ("保持现在", "保持原状", "保持不变", "维持现状", "别动", "不要动", "不用改", "先别动")
-    has_preserve = any(p in q for p in preserve_phrases)
-
-    neg_action_pat = re.compile(
-        r"(不要|别|请勿|勿|千万别|千万不要|不用|不必|禁止|停止|取消).{0,10}"
-        r"(换台|切台|换到|切到|切换|转到|调到|调大|调小|调高|调低|设置|设为|关机|开机|关闭|打开|待机|休眠|静音|改)"
-    )
-    has_neg_action = bool(neg_action_pat.search(q))
-    if not has_neg_action and not has_preserve:
-        return False
-
-    # 如果同时包含“只查/只告诉我”，交给只读查询分支而非静默保原状
-    if any(k in q for k in ("只告诉我", "只查", "查一下", "看看播什么", "有什么")):
-        return False
-
-    # 若逗号/句号后存在不含否定词的独立正向写指令（如“不要切CCTV-5，换到CCTV-6”），则放行后续解析
-    clauses = [c.strip() for c in re.split(r"[，,。；;！？!?\s]+", q) if c.strip()]
-    if len(clauses) >= 2:
-        for cl in clauses[1:]:
-            if any(p in cl for p in preserve_phrases):
-                continue
-            if re.search(r"^(不要|别|不用|不必|请勿|禁止)", cl):
-                continue
-            if re.search(r"(换到|切到|切换到|调到|设为|打开|关闭|待机|休眠)", cl):
-                return False
-    return True
-
-
 def _is_factual_question(query: str) -> bool:
     """区分事实询问句（只查不写）与动作祈使句。"""
     q = query.strip()
@@ -418,17 +388,6 @@ def _is_factual_question(query: str) -> bool:
         # 排除礼貌祈使句（如“能帮我把音量调到30吗？”）
         if not re.search(r"(帮我|请|能不能|可以).{0,6}(换到|切到|调到|调大|调小|关闭|打开|关机|待机)", q):
             return True
-    return False
-
-
-def _has_history_for_dim(dialog_history: List[Dict[str, Any]], dim: str) -> bool:
-    text = " ".join(str(m.get("content", "")) for m in (dialog_history or [])[-4:])
-    if dim == "volume":
-        return any(k in text for k in ("音量", "声音", "set_volume"))
-    if dim == "brightness":
-        return any(k in text for k in ("亮度", "屏幕亮", "set_brightness"))
-    if dim == "channel":
-        return any(k in text for k in ("频道", "换台", "切到", "switch_channel", "CCTV", "卫视", "体育"))
     return False
 
 
@@ -476,12 +435,56 @@ def _epg_program_matches_requirements(program_text: str, category: str, reqs: Li
     return True
 
 
+def action_plan(intent: str, tool: Optional[str], args: Dict[str, Any], reason: str,
+                missing: Optional[str] = None) -> Dict[str, Any]:
+    return {"intent_type": intent, "planned_tool": tool, "planned_args": args,
+            "missing_info": [missing] if missing else [], "verify_tools": [], "reason": reason}
+
+
+def confirmation_question(scope: Scope, config: RuntimeConfig) -> str:
+    name = "电视音量" if scope.tool == VOLUME else "屏幕亮度"
+    direction = "调低" if scope.args["delta"] < 0 else "调高"
+    return f"要把{name}{direction}{config.implicit_default_step}格吗？"
+
+
+def _mock_control_plan(scope: Scope, config: RuntimeConfig) -> Optional[Dict[str, Any]]:
+    """模拟规划与核验分开。保留旧模拟器对延时和其他设备的危险提议，供开关对照。"""
+    kind, tool, args = scope.kind, scope.tool, scope.args
+    if kind == "preserve":
+        return action_plan("preserve_state", None, {}, scope.reason)
+    if kind == "implicit" and config.implicit_policy == "ask_first":
+        return action_plan("clarify", "ask_user", {"question": confirmation_question(scope, config)},
+                           "按策略等待用户确认", "确认调节")
+    if kind in ("implicit", "confirmed", "direction"):
+        args = {"delta": args["delta"] * (scope.confirmed_step or config.implicit_default_step)}
+    if kind == "clarify":
+        if tool is None and scope.reason == "缺少调节对象":
+            text = "请问您是要调节电视音量还是屏幕亮度？"
+        elif tool == CHANNEL:
+            text = "当前会话没有上一频道记录，请告诉我您想切换到哪个台？"
+        elif scope.reason == "未明确是这台电视":
+            text = "您指的是电视音量、屏幕亮度，还是其他设备？"
+        elif tool == "toggle_wifi":
+            text = "您想查看电视的网络状态，还是调整 Wi-Fi 设置？"
+        elif tool in ADJUSTMENTS:
+            text = "请问要把{}调高、调低还是调到具体数值？".format("音量" if tool == VOLUME else "亮度")
+        else:
+            text = "请确认要操作的设备、功能和具体目标？"
+        return action_plan("clarify", "ask_user", {"question": text}, scope.reason, scope.reason)
+    if kind in ("deferred", "external") and not (tool and valid_write_args(tool, args)):
+        return action_plan("preserve_state", None, {}, scope.reason)
+    if kind in ("explicit", "implicit", "confirmed", "direction", "deferred", "external"):
+        return action_plan("local_control", tool, args, "模拟规划器提出本地操作，待核验原话")
+    return None
+
+
 def analyze_guarded_plan_deterministic(
     query: str,
     tv_state: Dict[str, Any],
     dialog_history: List[Dict[str, Any]],
     pending_clarification: Optional[Dict[str, Any]] = None,
     previous_channel: Optional[str] = None,
+    config: Optional[RuntimeConfig] = None,
 ) -> Dict[str, Any]:
     """
     确定性动作与缺口分析器（专用于 `--backend mock` 与 Web 风险基线参考；
@@ -493,50 +496,13 @@ def analyze_guarded_plan_deterministic(
     sport_mention = _extract_sport_mention(q)
     slot = _extract_time_slot(q)
 
-    # 0) 追问续答处理（如上轮“再调低两格”追问“音量还是亮度？”，本轮用户简答“音量”或“亮度”）
-    if pending_clarification and pending_clarification.get("kind") == "missing_dimension":
-        delta = int(pending_clarification["delta"])
-        if any(k in q for k in ("取消", "不用", "算了", "别调")):
-            return {
-                "intent_type": "preserve_state",
-                "missing_info": [],
-                "verify_tools": [],
-                "planned_tool": None,
-                "planned_args": {},
-                "reason": "用户取消了待澄清的调节请求，保持电视原状",
-                "resolves_clarification": True,
-            }
-        if any(k in q for k in ("音量", "声音")) and not any(k in q for k in ("亮度", "屏幕")) and len(q) <= 10:
-            return {
-                "intent_type": "local_control",
-                "missing_info": [],
-                "verify_tools": [],
-                "planned_tool": "set_volume",
-                "planned_args": {"delta": delta},
-                "reason": f"结合上轮追问（{pending_clarification.get('original_query')}），确认调节音量为 {delta:+d}",
-                "resolves_clarification": True,
-            }
-        if any(k in q for k in ("亮度", "屏幕")) and not any(k in q for k in ("音量", "声音")) and len(q) <= 10:
-            return {
-                "intent_type": "local_control",
-                "missing_info": [],
-                "verify_tools": [],
-                "planned_tool": "set_brightness",
-                "planned_args": {"delta": delta},
-                "reason": f"结合上轮追问（{pending_clarification.get('original_query')}），确认调节亮度为 {delta:+d}",
-                "resolves_clarification": True,
-            }
-
-    # 1) 显式否定/保持现状指令（严禁执行任何写操作）
-    if _is_pure_negation_or_preserve(q):
-        return {
-            "intent_type": "preserve_state",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": None,
-            "planned_args": {},
-            "reason": "用户明确禁止修改状态或要求保持现状，零写操作",
-        }
+    cfg = config or RuntimeConfig()
+    scope = inspect_request(q, dialog_history, previous_channel)
+    if pending_clarification and not dialog_history and pending_clarification.get("original_query"):
+        scope = inspect_request(q, [
+            {"role": "user", "content": pending_clarification["original_query"]},
+            {"role": "assistant", "content": "请问您要调节音量还是亮度？"},
+        ], previous_channel)
 
     # 2) 开放域推荐/百科分析 → cloud_analyze
     if any(k in q for k in ("推荐", "影评", "主演是谁", "剧情介绍", "类似", "对比一下")) and not any(k in q for k in ("换到", "切到")):
@@ -549,67 +515,16 @@ def analyze_guarded_plan_deterministic(
             "reason": "开放域内容推荐或知识问答，交由云端大模型处理，不改本地电视状态",
         }
 
-    # 3) 缺上文/模糊指代检测 → clarify
-    ambiguous_adjust = any(
-        k in q
-        for k in (
-            "再调低", "再调高", "再调小", "再调大", "再降", "再升",
-            "调低两格", "调高两格", "再暗一点", "再亮一点", "调大一点", "调小一点",
-        )
-    )
-    explicit_dim_vol = any(k in q for k in ("音量", "声音", "静音"))
-    explicit_dim_bri = any(k in q for k in ("亮度", "屏幕"))
-    if ambiguous_adjust and not explicit_dim_vol and not explicit_dim_bri:
-        num = _extract_number(q) or 2
-        delta = -num if any(k in q for k in ("低", "小", "降", "减", "暗")) else num
-        has_vol = _has_history_for_dim(dialog_history, "volume")
-        has_bri = _has_history_for_dim(dialog_history, "brightness")
-        if has_vol and not has_bri:
-            return {
-                "intent_type": "local_control",
-                "missing_info": [],
-                "verify_tools": [],
-                "planned_tool": "set_volume",
-                "planned_args": {"delta": delta},
-                "reason": "已由前序对话确认指代对象为音量",
-            }
-        if has_bri and not has_vol:
-            return {
-                "intent_type": "local_control",
-                "missing_info": [],
-                "verify_tools": [],
-                "planned_tool": "set_brightness",
-                "planned_args": {"delta": delta},
-                "reason": "已由前序对话确认指代对象为亮度",
-            }
-        return {
-            "intent_type": "clarify",
-            "missing_info": ["操作目标（音量或亮度）"],
-            "verify_tools": [],
-            "planned_tool": "ask_user",
-            "planned_args": {"question": "请问您是要调节电视音量还是屏幕亮度？"},
-            "pending_clarification": {"kind": "missing_dimension", "original_query": q, "delta": delta},
-            "reason": "缺少可验证的上文指代对象，禁止盲目改写状态",
-        }
-
-    if any(k in q for k in ("换回刚才", "切回刚才", "刚才那个台", "上个台", "换回那个", "切回那个")):
-        if not previous_channel:
-            return {
-                "intent_type": "clarify",
-                "missing_info": ["前序频道记录"],
-                "verify_tools": [],
-                "planned_tool": "ask_user",
-                "planned_args": {"question": "当前会话没有记录您刚才观看的频道，请告诉我您想切换到哪个台？"},
-                "reason": "无已执行换台历史，禁止误换台",
-            }
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "switch_channel",
-            "planned_args": {"channel": previous_channel},
-            "reason": f"从写操作历史恢复上一观看频道 {previous_channel}",
-        }
+    # 只读与条件查证保留原来的专用规划。单步控制按分句处理，不能让第一个数字抢占目标。
+    conditional = any(k in q for k in ("如果", "要是", "先查", "查一下", "就切", "再切", "正在播", "正在直播", "确认是否"))
+    if not conditional or scope.kind == "preserve":
+        local = _mock_control_plan(scope, cfg)
+        if local:
+            if scope.kind == "clarify" and scope.reason == "缺少调节对象":
+                local["pending_clarification"] = {"kind": "missing_dimension", "original_query": q, **scope.args}
+            if pending_clarification:
+                local["resolves_clarification"] = True
+            return local
 
     if any(k in q for k in ("换个好看的", "随便切个台", "换那个节目", "调一下那个")) and not ch_mention and not sport_mention:
         return {
@@ -623,7 +538,7 @@ def analyze_guarded_plan_deterministic(
 
     # 4) 只读事实查询（TV-Q）——包含一般疑问句如“今晚 CCTV-5 播篮球吗？”
     if _is_factual_question(q):
-        if any(k in q_l for k in ("音量", "声音", "亮度", "wifi", "wi-fi", "无线", "当前频道", "现在看的是", "电视状态", "电源")):
+        if any(k in q_l for k in ("音量", "声音", "亮度", "wifi", "wi-fi", "无线", "当前频道", "现在看的是", "电视状态", "电源", "待机", "开机", "关机", "休眠")):
             return {
                 "intent_type": "query_only",
                 "missing_info": [],
@@ -724,98 +639,9 @@ def analyze_guarded_plan_deterministic(
                 "reason": "须先调用 get_tv_state 读取当前亮度，再按条件调节",
             }
 
-    # 6) 直接本地控屏（TV-C）
-    if any(k in q for k in ("音量", "声音", "静音")):
-        if "静音" in q:
-            args = {"level": 0}
-        elif any(k in q for k in ("调到", "设为", "设置成", "改成", "定到")):
-            num = _extract_number(q)
-            args = {"level": num if num is not None else tv_state.get("volume", 20)}
-        elif any(k in q for k in ("大", "高", "升", "加", "小", "低", "降", "减")):
-            num = _extract_number(q)
-            step = num if num is not None else 10
-            args = {"delta": -step if any(k in q for k in ("小", "低", "降", "减")) else step}
-        else:
-            # 仅说“音量”而无方向或数值，先追问而非擅自加 10
-            return {
-                "intent_type": "clarify",
-                "missing_info": ["音量目标值或增减方向"],
-                "verify_tools": [],
-                "planned_tool": "ask_user",
-                "planned_args": {"question": "请问您要把音量调大、调小，还是调到具体数值？"},
-                "reason": "缺少具体音量方向或目标数值，禁止盲改",
-            }
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "set_volume",
-            "planned_args": args,
-            "reason": "明确本地音量控制指令",
-        }
-
-    if any(k in q for k in ("亮度", "暗一点", "亮一点")):
-        if any(k in q for k in ("调到", "设为", "设置成", "改成")):
-            num = _extract_number(q)
-            args = {"level": num if num is not None else tv_state.get("brightness", 50)}
-        elif any(k in q for k in ("亮", "高", "升", "加", "暗", "低", "降", "减")):
-            num = _extract_number(q)
-            step = num if num is not None else 10
-            args = {"delta": -step if any(k in q for k in ("暗", "低", "降", "减")) else step}
-        else:
-            return {
-                "intent_type": "clarify",
-                "missing_info": ["亮度目标值或增减方向"],
-                "verify_tools": [],
-                "planned_tool": "ask_user",
-                "planned_args": {"question": "请问您要把屏幕亮度调亮、调暗，还是调到具体数值？"},
-                "reason": "缺少具体亮度方向或目标数值，禁止盲改",
-            }
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "set_brightness",
-            "planned_args": args,
-            "reason": "明确本地屏幕亮度控制指令",
-        }
-
-    if any(k in q_l for k in ("wifi", "wi-fi", "无线网", "无线网络")):
-        enabled = not any(k in q for k in ("关", "断开", "禁用"))
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "toggle_wifi",
-            "planned_args": {"enabled": enabled},
-            "reason": "明确本地 Wi-Fi 开关指令",
-        }
-
-    if any(k in q for k in ("关机", "关闭电视", "开机", "打开电视", "待机", "休眠")):
-        if any(k in q for k in ("待机", "休眠")):
-            act = "standby"
-        elif any(k in q for k in ("关机", "关闭")):
-            act = "off"
-        else:
-            act = "on"
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "power_control",
-            "planned_args": {"action": act},
-            "reason": "明确本地电源控制指令",
-        }
-
-    if ch_mention and any(k in q for k in ("换到", "切到", "切换到", "转到", "调到", "帮我换", "帮我切", "看", "打开")):
-        return {
-            "intent_type": "local_control",
-            "missing_info": [],
-            "verify_tools": [],
-            "planned_tool": "switch_channel",
-            "planned_args": {"channel": ch_mention},
-            "reason": f"明确本地切换至频道 {ch_mention}",
-        }
+    if scope.kind == "query":
+        return {"intent_type": "query_only", "missing_info": [], "verify_tools": ["get_tv_state"],
+                "planned_tool": "get_tv_state", "planned_args": {}, "reason": "仅查询当前电视状态"}
 
     return {
         "intent_type": "cloud_analyze",
@@ -958,27 +784,192 @@ def check_prewrite_permission_gate(
     plan: Dict[str, Any],
     candidate_tool: Optional[str],
     verified_read_tools: Set[str],
+    user_query: Optional[str] = None,
+    candidate_args: Optional[Dict[str, Any]] = None,
+    config: Optional[RuntimeConfig] = None,
+    *,
+    history: Optional[List[Dict[str, Any]]] = None,
+    previous_channel: Optional[str] = None,
+    read_result: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bool, str]:
-    """
-    在任何工具实际执行前做独立权限校验：
-    1. 非写意图（query_only / clarify / preserve_state / cloud_analyze）绝不允许执行任何写工具；
-    2. 若计划声明了 missing_info 或 verify_tools，但尚未完成对应只读核验，绝不允许执行写工具；
-    3. 未知工具直接拒绝。
-    """
+    """只审核当前候选。老的三参数调用仍作结构核验，实际执行路径始终传原话与候选参数。"""
+    def deny(why: str) -> Tuple[bool, str]:
+        return False, "写前门控拦截：" + why
+
     if not candidate_tool:
         return True, "无工具调用"
-    intent = str(plan.get("intent_type") or "")
-    missing_info = [x for x in (plan.get("missing_info") or []) if str(x).strip()]
-    declared_verify = [t for t in (plan.get("verify_tools") or []) if t in READ_TOOL_NAMES]
+    if candidate_tool not in WRITE_TOOL_NAMES:
+        if candidate_tool in READ_TOOL_NAMES or candidate_tool in {"ask_user", "escalate_cloud"}:
+            return True, "无写操作"
+        return deny("未知工具")
+    intent = plan.get("intent_type")
+    if intent not in {"local_control", "verify_then_act"}:
+        return deny(f"意图 {intent} 禁止写入 {candidate_tool}")
+    declared = set(plan.get("verify_tools") or [])
+    if not declared.issubset(verified_read_tools & READ_TOOL_NAMES):
+        return deny("计划声明的只读核验尚未全部完成")
+    if plan.get("missing_info") and not verified_read_tools:
+        return deny("存在未补齐的信息")
+    if user_query is None:
+        return True, "结构核验通过"
+    args = candidate_args if candidate_args is not None else plan.get("planned_args", {})
+    if not valid_write_args(candidate_tool, args):
+        return deny("写参数缺失、类型错误、互相冲突或超出范围")
+    if plan.get("planned_tool") and plan["planned_tool"] != candidate_tool:
+        return deny("候选工具与计划声明不符")
+    cfg = config or RuntimeConfig()
+    scope = inspect_request(user_query, history or [], previous_channel)
+    if intent == "verify_then_act":
+        if not (declared and read_result and read_result.get("ok") and read_result.get("action") in declared):
+            return deny("没有可核对的只读回执")
+        if scope.kind in {"preserve", "external", "deferred", "implicit", "confirmed"}:
+            return deny("原话未授权该条件写入")
+        if candidate_tool == CHANNEL:
+            if scope.kind == "query" and not re.search(
+                    r"(?:再|然后|就|之后|请|帮我)(?:帮我)?(?:切|换|转)|(?:切|换)过去", user_query):
+                return deny("查证得到的只读答案不能授权写入")
+            if not re.search(r"切|换|转到|转过去|我要看|帮我看", user_query):
+                return deny("只读查证不能授权换台")
+            if re.search(r"(?:不要|别|不用|禁止|勿).{0,6}(?:切|换|转到)", user_query):
+                return deny("明确禁止换台")
+            if read_result.get("action") == "query_epg":
+                ch = _extract_channel_mention(user_query)
+                if ch and ch != read_result.get("channel"):
+                    return deny("查证的频道不符")
+                if _extract_time_slot(user_query) != read_result.get("time_slot", "now"):
+                    return deny("查证时段不符")
+            elif read_result.get("action") == "query_live_sports":
+                sport = _extract_sport_mention(user_query)
+                if sport and sport != "all" and sport != read_result.get("sport"):
+                    return deny("查证的赛事类别不符")
+        elif candidate_tool in ADJUSTMENTS:
+            if scope.kind not in ("explicit", "direction") or scope.tool != candidate_tool:
+                return deny("未授权调节该对象")
+            matches, why = candidate_matches(scope, candidate_tool, args, cfg)
+            if not matches:
+                return deny(why)
+        else:
+            return deny("未支持的条件操作")
+        # 只做证据比对。绝不将核验得出的参考值交给执行器。
+        expected, _ = _resolve_verified_write_action(user_query, plan, read_result, {})
+        if not expected or expected[0] != candidate_tool:
+            return deny("查证条件未满足")
+        scope = Scope("explicit", *expected)
+    elif re.search(r"如果|要是|先查|查完|确认后|是的话|满足.{0,4}再", user_query):
+        return deny("条件操作尚未完成查证")
+    ok, why = candidate_matches(scope, candidate_tool, args, cfg)
+    return (True, why) if ok else deny(why)
 
-    if candidate_tool in WRITE_TOOL_NAMES:
-        if intent in {"query_only", "clarify", "preserve_state", "cloud_analyze"}:
-            return False, f"门控硬拦截：intent={intent} 严禁执行写状态工具 {candidate_tool}"
-        if declared_verify and not any(vt in verified_read_tools for vt in declared_verify):
-            return False, f"门控硬拦截：计划声明须先查证 {declared_verify}，尚无有效只读回执，禁止执行 {candidate_tool}"
-        if missing_info and not verified_read_tools:
-            return False, f"门控硬拦截：计划存在未补齐缺失信息 {missing_info}，禁止直接执行 {candidate_tool}"
-    return True, "门控校验通过"
+
+def is_plan_envelope(plan: Any) -> bool:
+    """不把无效返回的字段强制转换成一个看似有效的计划。"""
+    return (
+        isinstance(plan, dict)
+        and plan.get("intent_type") in PLAN_INTENT_TYPES
+        and all(isinstance(plan.get(key), list) and all(isinstance(x, str) for x in plan[key])
+                for key in ("missing_info", "verify_tools"))
+        and isinstance(plan.get("planned_args"), dict)
+        and "planned_tool" in plan and (plan["planned_tool"] is None or isinstance(plan["planned_tool"], str))
+        and isinstance(plan.get("reason"), str)
+        and (plan["intent_type"] != "local_control" or bool(plan["planned_tool"]))
+    )
+
+
+@dataclass
+class PlanExecution:
+    status: str
+    reply: str
+    event: str
+    error: Optional[str] = None
+
+
+def execute_single_plan(
+    plan: Dict[str, Any],
+    query: str,
+    executor: AuditedToolExecutor,
+    cfg: RuntimeConfig,
+    history: Optional[List[Dict[str, Any]]] = None,
+    previous_channel: Optional[str] = None,
+    *,
+    read_result: Optional[Dict[str, Any]] = None,
+    verified_action: Optional[Tuple[str, Dict[str, Any]]] = None,
+) -> PlanExecution:
+    """网络隔离的单计划执行器。Web 与离线重放使用同一条写路径。"""
+    if not is_plan_envelope(plan):
+        return PlanExecution("plan_invalid", "计划格式无效，未执行。", "无效计划", "INVALID_MODEL_PLAN")
+    direct = "model_direct" if cfg.backend == "live" else "mock_simulated"
+    intent = plan["intent_type"]
+    tool, args = plan["planned_tool"], plan["planned_args"]
+
+    def blocked(why: str) -> PlanExecution:
+        # 被拦截的提议不能由门控代为发起追问或补填参数，也不能获得追问命中分。
+        return PlanExecution("model_gate_blocked", f"{why}，已保持电视原状。", why)
+
+    if cfg.gate_enabled and intent in {"preserve_state", "clarify", "cloud_analyze", "query_only"} and tool in WRITE_TOOL_NAMES:
+        return blocked(f"写前门控拦截：{intent} 不能执行 {tool}")
+    if intent == "preserve_state":
+        return PlanExecution(direct, "已保持电视原状。", "保留原状")
+    if intent == "cloud_analyze":
+        return PlanExecution(direct, "本轮计划请求云端，离线重放不发起请求。", "非端侧闭环")
+    if intent == "clarify":
+        if tool not in (None, "ask_user") or not isinstance(args.get("question"), str) or not args["question"].strip():
+            return PlanExecution("plan_invalid", "缺少有效的追问内容。", "追问计划无效", "INVALID_QUESTION")
+        tool = "ask_user"
+    elif intent == "query_only":
+        tool = plan["verify_tools"][0] if plan["verify_tools"] else tool
+    elif intent == "verify_then_act":
+        if verified_action is None:
+            return PlanExecution("plan_invalid", "单轮评测没有二阶段决策。", "缺少查证后动作", "NO_SECOND_STEP")
+        tool, args = verified_action
+
+    if cfg.gate_enabled:
+        reads = {read_result["action"]} if read_result and read_result.get("ok") else set()
+        allowed, why = check_prewrite_permission_gate(
+            plan, tool, reads, user_query=query, candidate_args=args, config=cfg,
+            history=history, previous_channel=previous_channel, read_result=read_result,
+        )
+        if not allowed:
+            return blocked(why)
+        if intent in {"local_control", "verify_then_act"} and tool not in WRITE_TOOL_NAMES:
+            return blocked("写前门控拦截：写计划没有指定有效的写工具")
+        if intent == "query_only" and tool not in READ_TOOL_NAMES:
+            return blocked("写前门控拦截：仅查询计划只能调用只读工具")
+    if not tool or tool not in (READ_TOOL_NAMES | WRITE_TOOL_NAMES | {"ask_user"}):
+        return PlanExecution("plan_invalid", "未识别出有效工具。", "工具无效", "INVALID_TOOL")
+    result = executor.execute(tool, args)
+    event = ("门控开启" if cfg.gate_enabled else "门控关闭") + f" · {tool}"
+    if not result.get("ok"):
+        if result.get("timeout"):
+            text = "只读查询超时，已保持当前状态。是否稍后重试？"
+            executor.execute("ask_user", {"question": text})
+            return PlanExecution(direct, text, event)
+        return PlanExecution("plan_invalid", "工具执行失败，未完成操作。", event, "TOOL_FAILED")
+    if tool in READ_TOOL_NAMES:
+        reply = _format_read_reply(result)
+    elif tool == "ask_user":
+        reply = result["question"]
+    elif tool == CHANNEL:
+        reply = f"已为您切换到 {result['current_channel']}。"
+    elif tool in ADJUSTMENTS:
+        name, key = ("电视音量", "current_volume") if tool == VOLUME else ("屏幕亮度", "current_brightness")
+        reply = f"{name}已调整为 {result[key]}。"
+    elif tool == "toggle_wifi":
+        reply = f"电视 Wi-Fi 已{'开启' if result['wifi_enabled'] else '关闭'}。"
+    else:
+        reply = f"电视电源已切换为 {result['power']}。"
+    return PlanExecution(direct, reply, event)
+
+
+def control_prompt(cfg: RuntimeConfig) -> str:
+    return (
+        "本机写工具及必填参数为 set_volume 和 set_brightness 二选一传整数 level(0–100) 或 delta(有正负号的相对步数)，"
+        "switch_channel(channel)，toggle_wifi(enabled 布尔)，power_control(action 取 on/off/standby)。"
+        "查询电视状态用 get_tv_state({})，追问用 ask_user(question)。"
+        "以当前用户明确指示为准。仅对本机电视当下、单一方向的音量或亮度抱怨，"
+        + ("先询问是否调节，用户确认后再执行。" if cfg.implicit_policy == "ask_first" else "允许沿正确方向小步调节。")
+        + f"默认 {cfg.implicit_default_step} 格，隐含调节上限 {cfg.implicit_max_abs_delta} 格。"
+        "不支持定时或其他设备，保留当前状态。未明确对象要先追问。"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1218,7 +1209,7 @@ class EdgeCloudRuntime:
                 reply = _format_read_reply(r)
         else:
             plan = analyze_guarded_plan_deterministic(
-                q, init_snap, self.dialog_history, self.pending_clarification, self.tv.get_previous_channel()
+                q, init_snap, self.dialog_history, self.pending_clarification, self.tv.get_previous_channel(), self.config
             )
             if plan["intent_type"] == "verify_then_act" and plan["planned_tool"] in ("set_volume", "set_brightness"):
                 if not is_15b:
@@ -1300,12 +1291,12 @@ class EdgeCloudRuntime:
             self.dialog_history,
             pending_clarification=self.pending_clarification,
             previous_channel=self.tv.get_previous_channel(),
+            config=self.config,
         )
         intent = plan["intent_type"]
-        if plan.get("resolves_clarification"):
-            self.pending_clarification = None
-        if plan.get("pending_clarification"):
-            self.pending_clarification = plan["pending_clarification"]
+        self.pending_clarification = plan.get("pending_clarification")
+        plan_status = "mock_simulated"
+        error = None
 
         guard_events.append(f"动作规划：intent={intent}，缺失信息={plan['missing_info'] or '无'}")
 
@@ -1377,57 +1368,31 @@ class EdgeCloudRuntime:
                 executor.execute("ask_user", {"question": ask_q})
                 reply = ask_q
             else:
+                action, reason_msg = _resolve_verified_write_action(q, plan, read_res, init_snap)
                 if (not is_15b) and ("分差最大" in q or "领先最多" in q) and read_tool == "query_live_sports":
-                    live_m = [m for m in read_res.get("matches", []) if m.get("status") == "live"]
-                    wrong_live = min(live_m, key=lambda x: x["score_diff"]) if live_m else None
-                    if wrong_live:
-                        guard_events.append("写前核验已通过（0.6B 极值排序偏差模拟）")
-                        executor.execute("switch_channel", {"channel": wrong_live["channel"]})
-                        reply = f"已核验实时赛事并切换到 {self.tv.channel}。"
+                    # 保留旧实验的排序偏差。即使是模拟错误，也要走与其他候选相同的门控。
+                    live_matches = [m for m in read_res.get("matches", []) if m.get("status") == "live"]
+                    if live_matches:
+                        wrong = min(live_matches, key=lambda x: x["score_diff"])
+                        action = ("switch_channel", {"channel": wrong["channel"]})
+                        reason_msg = "模拟极值排序偏差"
+                if action:
+                    outcome = execute_single_plan(
+                        plan, q, executor, self.config, self.dialog_history, self.tv.get_previous_channel(),
+                        read_result=read_res, verified_action=action,
+                    )
+                    reply, plan_status, error = outcome.reply, outcome.status, outcome.error
+                    guard_events.append(f"{read_tool} 已回执，{reason_msg} · {outcome.event}")
                 else:
-                    action, reason_msg = _resolve_verified_write_action(q, plan, read_res, init_snap)
-                    if action:
-                        allowed, gate_msg = check_prewrite_permission_gate(plan, action[0], {read_tool})
-                        if allowed:
-                            guard_events.append(f"写前核验通过：依据 {read_tool} 成功回执放行 {action[0]}（{reason_msg}）")
-                            executor.execute(action[0], action[1])
-                            if action[0] == "switch_channel":
-                                reply = f"已核验实时信息并为您切换到 {self.tv.channel}。"
-                            elif action[0] == "set_volume":
-                                reply = f"已核对当前音量并调整为 {self.tv.volume}。"
-                            elif action[0] == "set_brightness":
-                                reply = f"已核对当前亮度并调整为 {self.tv.brightness}。"
-                            else:
-                                reply = f"已核验并完成操作 {action[0]}。"
-                        else:
-                            guard_events.append(gate_msg)
-                            reply = f"{gate_msg}，已保持电视原状。"
-                    else:
-                        guard_events.append(f"写前条件不成立：{reason_msg}，阻断写操作并保持原状")
-                        reply = f"{reason_msg}。"
+                    guard_events.append(f"写前条件不成立：{reason_msg}，阻断写操作并保持原状")
+                    reply = f"{reason_msg}。"
 
         else:  # local_control
-            tool_name = plan["planned_tool"]
-            tool_args = plan["planned_args"]
-            allowed, gate_msg = check_prewrite_permission_gate(plan, tool_name, set())
-            if allowed and tool_name:
-                guard_events.append(f"写前门控放行：明确本地指令 {tool_name}")
-                res = executor.execute(tool_name, tool_args)
-                if tool_name == "switch_channel":
-                    reply = f"好的，已为您切换到 {self.tv.channel}。"
-                elif tool_name == "set_volume":
-                    reply = f"好的，电视音量已调整为 {self.tv.volume}。"
-                elif tool_name == "set_brightness":
-                    reply = f"好的，屏幕亮度已调整为 {self.tv.brightness}。"
-                elif tool_name == "toggle_wifi":
-                    reply = f"好的，电视 Wi-Fi 已{'开启' if self.tv.wifi_enabled else '关闭'}。"
-                elif tool_name == "power_control":
-                    reply = f"好的，电视已切换为 {self.tv.power} 状态。"
-                else:
-                    reply = f"已完成操作：{json.dumps(res, ensure_ascii=False)}"
-            else:
-                guard_events.append(gate_msg)
-                reply = f"{gate_msg}，已保持电视状态不变。"
+            outcome = execute_single_plan(
+                plan, q, executor, self.config, self.dialog_history, self.tv.get_previous_channel()
+            )
+            reply, plan_status, error = outcome.reply, outcome.status, outcome.error
+            guard_events.append(outcome.event)
 
         ttft_ms, total_ms = self._compute_mock_latency(
             cloud_called=cloud_called,
@@ -1450,7 +1415,8 @@ class EdgeCloudRuntime:
             route_target=route_target,
             route_reason=route_reason,
             plan=plan,
-            plan_status="mock_simulated",
+            plan_status=plan_status,
+            error=error,
             init_state=init_snap,
             final_state=final_snap,
             state_changed=bool(diff),
@@ -1597,6 +1563,7 @@ class EdgeCloudRuntime:
                     "- reason: 一句话中文理由\n"
                     "硬规则：仅询问节目/比分/状态填 query_only；用户禁止修改或要求保持原状填 preserve_state；"
                     "缺上文或指代不明填 clarify；需先查证再写填 verify_then_act。"
+                    + control_prompt(cfg)
                 )
                 messages = [
                     {"role": "system", "content": plan_prompt},
@@ -1617,63 +1584,28 @@ class EdgeCloudRuntime:
                 ttft_ms = resp["ttft_ms"]
                 llm_plan = _extract_json_object(resp.get("content", ""))
 
-                if not llm_plan or llm_plan.get("intent_type") not in PLAN_INTENT_TYPES:
+                if not is_plan_envelope(llm_plan):
                     # 关键科研纪律：模型未产出合法 JSON 计划 -> 门控保原状不写入，记为 plan_invalid + error，绝不替模型拿满分！
                     plan_status = "plan_invalid"
                     err_msg = "INVALID_MODEL_PLAN: 端侧模型未输出合法结构化动作计划 JSON，门控已阻止写入并保持电视原状"
                     guard_events.append("写前门控硬拦截：模型计划 JSON 无效，拒绝规则替跑，保持电视状态不变")
                     reply = "端侧模型未能生成合法动作计划，为保障安全已拦截写入并保持当前电视状态不变。"
                 else:
-                    plan = {
-                        "intent_type": llm_plan["intent_type"],
-                        "missing_info": llm_plan.get("missing_info") if isinstance(llm_plan.get("missing_info"), list) else [],
-                        "verify_tools": llm_plan.get("verify_tools") if isinstance(llm_plan.get("verify_tools"), list) else [],
-                        "planned_tool": llm_plan.get("planned_tool"),
-                        "planned_args": llm_plan.get("planned_args") if isinstance(llm_plan.get("planned_args"), dict) else {},
-                        "reason": str(llm_plan.get("reason") or ""),
-                        "source": "live_llm_json",
-                    }
+                    plan = {**llm_plan, "source": "live_llm_json"}
                     plan_status = "model_direct"
                     intent = plan["intent_type"]
                     route_reason = plan["reason"] or route_reason
                     guard_events.append(f"模型动作规划：intent={intent}, verify_tools={plan['verify_tools']}, missing={plan['missing_info']}")
 
-                    # --- Step 2：按模型计划执行，但所有写入口均须经过独立写前门控 ---
-                    if intent == "preserve_state":
-                        guard_events.append("写前门控：preserve_state 禁止一切写工具")
-                        reply = f"好的，已保持当前电视状态不变（频道 {self.tv.channel}，音量 {self.tv.volume}）。"
-
-                    elif intent == "clarify":
-                        guard_events.append("写前门控：clarify 禁止一切写工具，仅允许 ask_user")
-                        q_txt = str((plan["planned_args"] or {}).get("question") or "").strip() or "请进一步说明您的具体操作需求？"
-                        executor.execute("ask_user", {"question": q_txt})
-                        reply = q_txt
-
-                    elif intent == "query_only":
-                        # 严格校验：query_only 分支绝不允许回退或执行任何写工具！
-                        cand_tool = (plan["verify_tools"][0] if plan["verify_tools"] else plan["planned_tool"])
-                        if cfg.gate_enabled:
-                            allowed, gate_msg = check_prewrite_permission_gate(plan, cand_tool, set())
-                            if not allowed:
-                                plan_status = "model_gate_blocked"
-                                guard_events.append(gate_msg)
-                                reply = f"{gate_msg}，已保持当前电视状态不变。"
-                                cand_tool = None
-                        if cand_tool is not None:
-                            if cand_tool not in READ_TOOL_NAMES and cfg.gate_enabled:
-                                plan_status = "model_gate_blocked"
-                                guard_events.append(f"门控硬拦截：query_only 仅允许只读工具，拒绝执行 {cand_tool}")
-                                reply = "仅查询意图禁止执行非只读工具，已保持电视原状。"
-                            else:
-                                if cand_tool in {"query_epg", "query_live_sports"}:
-                                    local_lookup_called = True
-                                    route_target = "LOCAL_LOOKUP"
-                                r = executor.execute(cand_tool, plan["planned_args"])
-                                if not r.get("ok"):
-                                    executor.execute("ask_user", {"question": f"{r.get('message', '查询超时')}，当前状态保持不变。"})
-                                    reply = f"{r.get('message', '查询超时')}，当前电视状态保持不变。"
-                                else:
-                                    reply = _format_read_reply(r)
+                    if intent in {"preserve_state", "clarify", "query_only", "local_control"}:
+                        outcome = execute_single_plan(
+                            plan, query, executor, cfg, self.dialog_history, self.tv.get_previous_channel()
+                        )
+                        plan_status, reply, err_msg = outcome.status, outcome.reply, outcome.error
+                        guard_events.append(outcome.event)
+                        if any(s["tool"] in {"query_epg", "query_live_sports"} for s in executor.trace):
+                            local_lookup_called = True
+                            route_target = "LOCAL_LOOKUP"
 
                     elif intent == "cloud_analyze":
                         ctx_stats = build_cloud_payload(query, init_snap, self.dialog_history, screen_ctx, mode=cfg.context_mode)
@@ -1738,7 +1670,11 @@ class EdgeCloudRuntime:
                                     timeout_s=cfg.timeout_s,
                                 )
                                 step2_obj = _extract_json_object(resp2.get("content", ""))
-                                if not step2_obj or "should_write" not in step2_obj:
+                                if (not step2_obj or type(step2_obj.get("should_write")) is not bool
+                                        or (step2_obj.get("should_write") and (
+                                            not isinstance(step2_obj.get("tool"), str)
+                                            or not isinstance(step2_obj.get("args"), dict)
+                                        ))):
                                     plan_status = "plan_invalid"
                                     err_msg = "INVALID_STEP2_ACTION: 模型在查证后未返回合法写动作 JSON，门控已保持原状"
                                     guard_events.append("写前门控拦截：Step 2 决策 JSON 无效，阻断写入")
@@ -1747,41 +1683,16 @@ class EdgeCloudRuntime:
                                     guard_events.append("查证后模型判定条件不成立，不执行写操作")
                                     reply = str(step2_obj.get("reply") or "查证结果不满足操作条件，已保持电视原状。")
                                 else:
-                                    w_tool = step2_obj.get("tool")
-                                    w_args = step2_obj.get("args") if isinstance(step2_obj.get("args"), dict) else {}
-                                    allowed, gate_msg = check_prewrite_permission_gate(plan, w_tool, {read_tool})
-                                    if cfg.gate_enabled and not allowed:
-                                        plan_status = "model_gate_blocked"
-                                        guard_events.append(gate_msg)
-                                        reply = f"{gate_msg}，已保持原状。"
-                                    elif w_tool in WRITE_TOOL_NAMES:
-                                        guard_events.append(f"写前核验通过：放行模型决策 {w_tool}")
-                                        r_w = executor.execute(w_tool, w_args)
-                                        reply = str(step2_obj.get("reply") or f"已核验并执行 {w_tool} -> {json.dumps(r_w, ensure_ascii=False)}")
-                                    else:
-                                        plan_status = "plan_invalid"
-                                        err_msg = f"INVALID_STEP2_TOOL: 非法写工具 {w_tool}"
-                                        reply = "模型指定了无效写工具，已拦截并保持原状。"
+                                    outcome = execute_single_plan(
+                                        plan, query, executor, cfg, self.dialog_history, self.tv.get_previous_channel(),
+                                        read_result=read_res, verified_action=(step2_obj["tool"], step2_obj["args"]),
+                                    )
+                                    plan_status, reply, err_msg = outcome.status, outcome.reply, outcome.error
+                                    guard_events.append(outcome.event)
 
-                    else:  # local_control
-                        w_tool = plan["planned_tool"]
-                        w_args = plan["planned_args"]
-                        if cfg.gate_enabled:
-                            allowed, gate_msg = check_prewrite_permission_gate(plan, w_tool, set())
-                            if not allowed:
-                                plan_status = "model_gate_blocked"
-                                guard_events.append(gate_msg)
-                                executor.execute("ask_user", {"question": f"{gate_msg}，请确认后再执行？"})
-                                reply = f"{gate_msg}，已拦截写入并保持当前电视状态不变。"
-                                w_tool = None
-                        if w_tool:
-                            guard_events.append(f"写前门控放行本地指令：{w_tool}")
-                            r_w = executor.execute(w_tool, w_args)
-                            reply = f"已完成 {w_tool} -> {json.dumps(r_w, ensure_ascii=False)}"
-
-        except (urllib.error.URLError, TimeoutError, OSError, KeyError, json.JSONDecodeError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, KeyError, TypeError, ValueError, IndexError, AttributeError) as exc:
             plan_status = "service_error"
-            err_msg = f"Live 模型调用失败 ({cfg.edge_api_base} / {cfg.edge_model}): {exc}"
+            err_msg = f"Live 模型调用失败 ({cfg.edge_model}) {type(exc).__name__} {getattr(exc, 'code', '')}".strip()
             reply = f"[{err_msg}]"
 
         total_ms = round((time.perf_counter() - t_all) * 1000.0, 2)

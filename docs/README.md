@@ -2,7 +2,7 @@
 
 [运行指南](../README.md) · [进度看板](../进度看板.md) · [项目计划书](../项目计划书.md) · [兼容旧命令](#兼容旧命令)
 
-在仓库根目录用 `python3 -m tv_demo --help` 查看命令。演示、评测和测试共用同一套运行时。模块按职责组织，导入时使用完整包名，例如 `from tv_demo.runtime.agent_runtime import RuntimeConfig`。
+在仓库根目录用 `python3 -m tv_demo --help` 查看命令。用 `python3 -B -m tv_demo tv --open` 打开[交互电视](电视使用与开发.md)。电视与实验入口共用底层设备工具和写前门控，模型调用及界面各自独立。
 
 ## 原有文件去哪了
 
@@ -10,7 +10,8 @@
 
 | 要做什么 | 现在的文件 | 运行或调用 |
 |---|---|---|
-| 打开模拟电视、查看 API | [tv_demo/apps/web_app.py](../tv_demo/apps/web_app.py) | `python3 -m tv_demo web --backend mock --port 8766` |
+| 看电视、连接本机小模型 | [tv_demo/television/](../tv_demo/television/) | `python3 -m tv_demo tv --open` |
+| 打开原有评测台、查看 API | [tv_demo/apps/web_app.py](../tv_demo/apps/web_app.py) | `python3 -m tv_demo web --backend mock --port 8766` |
 | 体验命令行对话 | [tv_demo/apps/demo.py](../tv_demo/apps/demo.py) | `python3 -m tv_demo demo --interactive` |
 | 检查模型规划、路由与门控 | [tv_demo/runtime/agent_runtime.py](../tv_demo/runtime/agent_runtime.py) | `python3 -m tv_demo smoke --backend mock` |
 | 检查否定、时间、对象与方向 | [tv_demo/runtime/tv_policy.py](../tv_demo/runtime/tv_policy.py) | 由运行时调用，随策略单测验证 |

@@ -1,0 +1,64 @@
+"""Build a local macOS launcher with the system Swift compiler. No dependencies."""
+import platform
+import plistlib
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "tv_demo" / "television"
+APP = ROOT / "outputs" / "television" / "光屿电视.app"
+
+
+def run(*argv):
+    subprocess.run([str(a) for a in argv], check=True, stdout=subprocess.DEVNULL)
+
+
+def icon(target):
+    mark = (SOURCE / "web/logo.svg").read_text(encoding="utf-8")
+    mark = mark[mark.index("<defs>"):mark.index("</svg>")]
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "icon.svg"
+        iconset = Path(tmp) / "Television.iconset"
+        iconset.mkdir()
+        src.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" '
+                       'width="1024" height="1024"><rect x="5" y="5" width="62" height="62" '
+                       'rx="14" fill="#0e202c"/><g transform="translate(14 12)">' +
+                       mark + '</g></svg>', encoding="utf-8")
+        for base in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                name = f"icon_{base}x{base}" + ("@2x" if scale == 2 else "") + ".png"
+                run("sips", "-s", "format", "png", "-z", base*scale, base*scale, src,
+                    "--out", iconset / name)
+        run("iconutil", "-c", "icns", iconset, "-o", target)
+
+
+def main():
+    if platform.system() != "Darwin":
+        raise SystemExit("桌面应用仅限 macOS，其他平台请运行 python3 -m tv_demo tv --open")
+    bin_dir = APP / "Contents/MacOS"
+    resources = APP / "Contents/Resources"
+    for d in (bin_dir, resources):
+        d.mkdir(parents=True, exist_ok=True)
+    run("xcrun", "swiftc", "-swift-version", "5", "-target", platform.machine()+"-apple-macosx13.0",
+        "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift",
+        "-o", bin_dir / "Television")
+    info = {
+        "CFBundleName": "光屿电视", "CFBundleDisplayName": "光屿电视",
+        "CFBundleIdentifier": "local.tv-edge-cloud-demo.television",
+        "CFBundlePackageType": "APPL", "CFBundleExecutable": "Television",
+        "CFBundleIconFile": "Television.icns", "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
+        "NSHighResolutionCapable": True,
+        "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+        "NSMicrophoneUsageDescription": "按下语音键后，用麦克风接收电视指令。",
+        "NSSpeechRecognitionUsageDescription": "仅用本机中文识别将语音转换为电视指令。",
+    }
+    (APP / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    icon(resources / "Television.icns")
+    run("codesign", "--force", "--sign", "-", APP)
+    print(APP)
+
+
+if __name__ == "__main__":
+    main()

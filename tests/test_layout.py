@@ -23,7 +23,7 @@ class LayoutTests(unittest.TestCase):
         return result.stdout
 
     def test_commands_and_argument_forwarding(self):
-        for command in ("web", "demo", "semantic", "eval", "report", "smoke"):
+        for command in ("tv", "web", "demo", "semantic", "eval", "report", "smoke"):
             with self.subTest(command=command):
                 help_text = self.invoke("-m", "tv_demo", command, "--help")
                 self.assertIn("tv_demo " + command, help_text)

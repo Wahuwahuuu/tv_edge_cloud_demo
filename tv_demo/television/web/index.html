@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="stylesheet" href="/tv.css">
+  <title>光屿 TV</title>
+</head>
+<body>
+<div id="screen" data-view="home">
+  <div id="display">
+    <div id="backdrop"></div>
+    <header>
+      <button class="brand" data-page="home" aria-label="光屿电视首页"><img src="/logo.svg" alt="">光屿<span>TV</span></button>
+      <nav aria-label="电视导航">
+        <button data-page="home">首页</button><button data-page="guide">直播</button>
+        <button data-page="library">片库</button><button data-page="saved">我的</button>
+      </nav>
+      <div class="indicators">
+        <button data-page="search" data-icon="search" aria-label="搜索节目" title="搜索"></button>
+        <button data-ui="settings" data-icon="settings" aria-label="电视设置" title="电视设置"></button>
+        <button data-ui="fullscreen" data-icon="full" aria-label="全屏" title="全屏 F"></button>
+        <span id="net" data-icon="wifi"></span><time id="clock"></time>
+      </div>
+    </header>
+    <main id="browse"></main>
+    <section id="cinema" aria-label="播放器" hidden>
+      <video id="video" preload="metadata" playsinline></video>
+      <div id="videoNotice" hidden></div>
+      <div id="playerUI">
+        <div class="movieTop">
+          <button data-ui="back" class="circle" data-icon="back" aria-label="返回"></button>
+          <div><div id="nowType"></div><h2 id="nowName"></h2></div>
+          <button data-ui="favorite" class="circle" id="playerHeart" aria-label="收藏"></button>
+          <button data-ui="remote" class="circle" data-icon="remote" aria-label="遥控器"></button>
+          <button data-ui="settings" class="circle" data-icon="settings" aria-label="设置"></button>
+        </div>
+        <div class="playerPad">
+          <div class="progressTime"><span id="elapsed"></span>
+            <input id="seek" type="range" min="0" max="100" step="0.25" aria-label="进度">
+            <span id="total"></span></div>
+          <div class="transport">
+            <button data-ui="mute" id="soundToggle" aria-label="切换静音"></button>
+            <input class="soundRange" type="range" min="0" max="100" aria-label="播放音量" data-setting="volume">
+            <div class="transportCenter">
+              <button data-ui="rewind" data-icon="rewind" aria-label="快退十秒"></button>
+              <button data-ui="toggle" id="playToggle" class="circle" aria-label="播放或暂停"></button>
+              <button data-ui="forward" data-icon="forward" aria-label="快进十秒"></button>
+            </div>
+            <button id="goLive" data-ui="goLive" hidden>回到直播</button>
+            <button data-ui="channelList" data-icon="list" aria-label="选台" title="选台"></button>
+            <button data-ui="fullscreen" data-icon="full" aria-label="播放器全屏"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <footer id="dock">
+    <button id="modelStatus" data-ui="records" title="查看本机智能体的操作记录"><span></span><b>连接模型中</b></button>
+    <form id="talk" autocomplete="off">
+      <span data-icon="ai" class="waves"></span>
+      <input id="command" type="text" enterkeyhint="send" maxlength="500" aria-label="给电视下指令" placeholder="想看什么？告诉电视助手">
+      <button type="button" data-ui="voice" data-icon="mic" aria-label="语音输入" title="语音输入"></button>
+      <button type="submit" id="send" data-icon="send" aria-label="发送指令" title="发送"></button>
+    </form>
+    <div class="shortcuts"><button data-ui="remote"><span data-icon="remote"></span>遥控器</button></div>
+  </footer>
+  <div id="floating">
+    <div id="feedback" role="status" hidden></div>
+    <div id="meter" hidden></div>
+  </div>
+  <section id="sleep" hidden>
+    <button data-ui="wake" class="circle" data-icon="power" aria-label="打开电视"></button>
+    <p>按确认键开机</p>
+  </section>
+  <div id="shade" hidden>
+    <aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerName">
+      <div class="drawerTop"><h2 id="drawerName"></h2>
+        <button data-ui="close" class="circle" data-icon="close" aria-label="收起"></button></div>
+      <div id="drawerContent"></div>
+    </aside>
+  </div>
+</div>
+<script type="module" src="/tv.js"></script>
+</body>
+</html>

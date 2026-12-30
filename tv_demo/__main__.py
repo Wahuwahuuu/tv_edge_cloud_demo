@@ -6,7 +6,8 @@ from importlib import import_module
 
 
 COMMANDS = {
-    "web": ("tv_demo.apps.web_app", "启动 Web 模拟电视"),
+    "tv": ("tv_demo.television.server", "打开交互电视，使用本机模型和真实媒体"),
+    "web": ("tv_demo.apps.web_app", "启动旧版评测台"),
     "demo": ("tv_demo.apps.demo", "运行命令行演示"),
     "semantic": ("tv_demo.evaluation.semantic_eval", "三路语义评测与计划回放"),
     "eval": ("tv_demo.evaluation.eval_runner", "运行原 32 题功能回归"),
@@ -28,7 +29,7 @@ def main() -> None:
         help="\n".join(f"{name:10}{label}" for name, (_, label) in COMMANDS.items()),
     )
     # 只解析命令名。子命令的 --help 和其他选项由原来的解析器处理。
-    command = parser.parse_args(sys.argv[1:2] or ["--help"]).command
+    command = parser.parse_args(sys.argv[1:2] or ["tv"]).command
     module, _ = COMMANDS[command]
     sys.argv[:2] = [f"{parser.prog} {command}"]
     import_module(module).main()

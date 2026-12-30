@@ -4,8 +4,10 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import asdict
 import threading
+from uuid import uuid4
 
-from .agent import ModelUnavailable, authorize, resolve
+from . import model_tools
+from .agent import GUARDED, PURE, InvalidPlan, ModelUnavailable, authorize, resolve
 from .device import Command, Unavailable
 
 
@@ -16,6 +18,9 @@ class Session:
         self.pending = threading.Lock()
         self.events = deque(maxlen=20)
         self.history = []
+        self.history_mode = None
+        self.asked = False
+        self._previews = {}
 
     def state(self, guide=False):
         with self.lock:
@@ -38,13 +43,19 @@ class Session:
                 self.tv.save()
             return ok
 
-    def _log(self, trace, before, result, reply):
+    def _log(self, trace, before, result, reply, preview=None):
         s = self.state(guide=True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
-        fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "favorites")
+        fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword", "favorites")
         trace["changes"] = {key: [before[key], s[key]] for key in fields if before[key] != s[key]}
         if before["playing"]["serial"] != s["playing"]["serial"]:
             trace["changes"]["playing"] = [before["playing"], s["playing"]]
+        if len(self.events) == self.events.maxlen:
+            self._previews.pop(self.events[-1].get("comparison_id"), None)
+        if preview is not None:
+            key = uuid4().hex
+            trace["comparison_id"] = key
+            self._previews[key] = preview
         self.events.appendleft(trace)
         return {"state": s, "trace": trace, "reply": reply, "ok": result in ("done", "ask", "hold")}
 
@@ -67,6 +78,8 @@ class Session:
                 command = Command("navigate", {"page": "home"})
             reply = self.tv.apply(command)
             self.history = []
+            self.history_mode = None
+            self.asked = False
             return self._log({"source": "remote", "tool": asdict(command)}, before, "done", reply)
 
     def converse(self, body):
@@ -77,7 +90,36 @@ class Session:
         finally:
             self.pending.release()
 
-    def _converse(self, body):
+    def compare(self, body):
+        """Run the other mode once, on the saved pre-action state only."""
+        key = body.get("comparison_id")
+        if not self.pending.acquire(blocking=False):
+            raise Unavailable("上一条指令仍在处理")
+        try:
+            with self.lock:
+                entry = next((e for e in self.events if key and e.get("comparison_id") == key), None)
+                if not entry or entry.get("result") == "stale":
+                    raise Unavailable("这条操作记录已失效")
+                if "comparison" in entry:
+                    return {"comparison": entry["comparison"]}
+                device, history, asked = self._previews[key]
+                mode = GUARDED if entry["mode"] == PURE else PURE
+            trial = Session(device, self.agent)
+            trial.history, trial.history_mode, trial.asked = history, mode, asked
+            result = trial._converse({"text": entry["query"], "focus": entry["focus"], "mode": mode},
+                                     preview_only=True)["trace"]
+            if result["result"] != "offline":
+                with self.lock:
+                    entry["comparison"] = result
+                    self._previews.pop(key, None)
+            return {"comparison": result}
+        finally:
+            self.pending.release()
+
+    def _converse(self, body, *, preview_only=False):
+        mode = body.get("mode", PURE)
+        if mode not in (PURE, GUARDED):
+            raise Unavailable("未知助手模式，请选择 pure 或 guarded")
         query = body.get("text", "")
         if not isinstance(query, str) or not 0 < len(query.strip()) <= 500:
             raise Unavailable("请输入 1 至 500 字的电视指令")
@@ -91,25 +133,45 @@ class Session:
             if playing.get("id") and playing["paused"]:
                 observation += "（暂停中）"
             focus = playing.get("id") or body.get("focus", "")
-            history = list(self.history)
-            previous = self.tv.tv.get_previous_channel()
-        trace = {"source": "model", "model": self.agent.model, "query": query, "observation": observation,
-                 "focus": focus}
+            if not isinstance(focus, str):
+                raise Unavailable("当前影片标识无效")
+            history = list(self.history) if self.history_mode == mode else []
+            # In pure mode only an actual ask tool can open a clarification turn.
+            # No expression matching, no guessed intent and no cross-mode history.
+            if mode == PURE and not self.asked:
+                history = []
+            previous = self.tv.tv.get_previous_channel() if mode == GUARDED else None
+            preview = None if preview_only else (self.tv.preview_at(before["time"]), history, self.asked)
+        trace = {"source": "model", "model": self.agent.model, "mode": mode, "preview": preview_only,
+                 "query": query, "observation": observation, "focus": focus,
+                 "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
+                                                   "muted", "wifi_enabled", "playing")}}
         try:
-            trace.update(self.agent.propose(query, observation, history, before["muted"]))
+            trace.update(self.agent.propose(query, observation, history, before["muted"], mode))
+        except InvalidPlan as exc:
+            trace.update(stage="format", raw=exc.raw)
+            with self.lock:
+                return self._log(trace, self.state(), "invalid", str(exc), preview)
         except ModelUnavailable as exc:
+            trace["stage"] = "connection"
             with self.lock:
                 return self._log(trace, self.state(), "offline", str(exc))
         with self.lock:
             if before["rev"] != self.tv.revision or playing.get("id") != self.state()["playing"].get("id"):
+                trace["stage"] = "state"
                 return self._log(trace, self.state(), "stale", "电视已变化，之前的指令未执行")
             try:
-                command = resolve(trace["plan"], self.tv.catalog, focus)
+                trace["stage"] = "arguments"
+                bind = model_tools.resolve if mode == PURE else resolve
+                command = bind(trace["plan"], self.tv.catalog, focus)
                 trace["tool"] = asdict(command)
-                authorize(command, query, history, previous)
+                if mode == GUARDED:
+                    trace["stage"] = "rules"
+                    authorize(command, query, history, previous)
+                trace["stage"] = "device"
                 status = "done"
                 if command.name == "ask":
-                    status, reply = "ask", "想看哪个节目，或调整哪项设置？"
+                    status, reply = "ask", command.args.get("question", "想看哪个节目，或调整哪项设置？")
                 elif command.name == "hold":
                     status, reply = "hold", "保持当前状态"
                 elif command.name == "settings":
@@ -118,5 +180,6 @@ class Session:
                     reply = self.tv.apply(command)
             except Unavailable as exc:
                 status, reply = "blocked", "未执行 · " + str(exc)
+            self.history_mode, self.asked = mode, status == "ask"
             self.history = [{"role": "user", "content": query}, {"role": "assistant", "content": reply}]
-            return self._log(trace, before, status, reply)
+            return self._log(trace, before, status, reply, preview)

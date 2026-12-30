@@ -133,6 +133,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             if self.path == "/api/agent":
                 return self._json(self.session.converse(body))
+            if self.path == "/api/compare":
+                return self._json(self.session.compare(body))
             if self.path == "/api/discover":
                 return self._json(self.session.library(discover=True))
             if self.path == "/api/remote":

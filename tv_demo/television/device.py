@@ -1,6 +1,7 @@
 """One television per application, shared by the remote, player and local agent."""
 from __future__ import annotations
 
+from copy import copy
 from dataclasses import dataclass
 import json
 import math
@@ -69,6 +70,21 @@ class Television:
             tmp = self.preferences.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.preferences)
+
+    def preview_at(self, at):
+        """Freeze a private TV at input time. No player, preference file or live clock."""
+        other = copy(self)
+        other.preferences = None
+        other.clock = lambda: at
+        other.tv = copy(self.tv)
+        other.tv.mutation_log = list(self.tv.mutation_log)
+        other.favorites = self.favorites.copy()
+        other.resume = self.resume.copy()
+        # Programme and channel objects are immutable. Discovery can add new keys.
+        other.catalog = copy(self.catalog)
+        other.catalog.items = self.catalog.items.copy()
+        other.catalog.channels = self.catalog.channels.copy()
+        return other
 
     def channel(self):
         return self.catalog.channel(self.tv.channel)
@@ -196,6 +212,8 @@ class Television:
         fields = {"音量": f"音量 {self.tv.volume}{'（静音）' if self.muted else ''}",
                   "亮度": f"亮度 {self.tv.brightness}",
                   "WiFi": f"Wi-Fi {'开' if self.tv.wifi_enabled else '关'}"}
+        if field == "静音":
+            return "已静音" if self.muted else "未静音"
         if field in fields:
             return fields[field]
         if field == "电源" or self.tv.power != "ON":

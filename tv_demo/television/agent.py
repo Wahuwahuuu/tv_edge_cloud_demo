@@ -9,7 +9,11 @@ import time
 from tv_demo.runtime.agent_runtime import check_prewrite_permission_gate, RuntimeConfig
 from tv_demo.runtime.tv_policy import (EXTERNAL, FUTURE, NEGATIVE, NUM, channel_in,
                                       compact, inspect_request, number, question)
+from . import model_tools
 from .device import Command, HARDWARE, Unavailable
+
+PURE = "pure"
+GUARDED = "guarded"
 
 TOOLS = {
     "音量 亮度": "设为 增加 降低 查询",
@@ -53,6 +57,13 @@ class ModelUnavailable(RuntimeError):
     pass
 
 
+class InvalidPlan(ModelUnavailable):
+    """The model answered, but the output was not a supported JSON plan."""
+    def __init__(self, raw):
+        super().__init__("模型返回的工具格式无效，电视保持原状")
+        self.raw = raw
+
+
 class LocalAgent:
     """Only talks to the configured loopback port. No fallback on model errors."""
     def __init__(self, port, model="Qwen3-0.6B-Q8_0"):
@@ -80,7 +91,20 @@ class LocalAgent:
         except (ModelUnavailable, TypeError, AttributeError):
             return False
 
-    def propose(self, query, observation, history, muted=False):
+    def propose(self, query, observation, history, muted=False, mode=PURE):
+        if mode == PURE:
+            if muted:
+                observation += "，电视静音中"
+            messages = [{"role": "system", "content": model_tools.PROMPT}]
+            messages.extend(history[-2:])
+            messages.append({"role": "user", "content": observation + "\n用户：" + query})
+            return self._infer(messages, action_first=True)
+        if mode != GUARDED:
+            raise Unavailable("未知助手模式")
+        return self._propose_guarded(query, observation, history, muted)
+
+    def _propose_guarded(self, query, observation, history, muted):
+        """Original interactive prompt, pre-filter and conditional second attempt."""
         scope = inspect_request(query, history)
         read_only = scope.kind == "query" or PROGRAMME_QUESTION.search(query)
         tools = dict(READ_TOOLS if read_only else TOOLS)
@@ -119,28 +143,38 @@ class LocalAgent:
             result["attempts"] = [first, dict(result)]
             result["ms"] += first["ms"]
             result["tokens"] = (result["tokens"] or 0) + (first["tokens"] or 0)
+        # Show the evidence behind a restricted menu separately from the model's proposal.
+        result["prefilter"] = {"kind": scope.kind, "tool": scope.tool, "args": scope.args,
+                               "reason": scope.reason, "read_only": bool(read_only), "numeric": numeric}
         return result
 
-    def _infer(self, messages, tools, numeric, action_first=False):
+    def _infer(self, messages, tools=None, numeric=True, action_first=False):
         start = time.monotonic()
         result = self._request("/v1/chat/completions", {
             "model": self.model, "messages": messages, "temperature": 0, "seed": 42,
             "max_tokens": 100, "stream": False,
-            "response_format": schema(tools, numeric=numeric, action_first=action_first),
+            "response_format": (model_tools.RESPONSE_FORMAT if tools is None else
+                                schema(tools, numeric=numeric, action_first=action_first)),
         })
+        raw = None
         try:
             raw = result["choices"][0]["message"]["content"]
             plan = json.loads(raw)
+            if (not isinstance(plan, dict) or set(plan) != {"功能", "操作", "参数"}
+                    or not all(isinstance(value, str) for value in plan.values())):
+                raise ValueError
             kind, action = plan["功能"], plan["操作"]
-            if (not isinstance(plan["参数"], str) or
-                    not any(kind in k.split() and action in v.split() for k, v in tools.items())):
+            valid = ((kind, action) in model_tools.ARGUMENTS if tools is None else
+                     any(kind in k.split() and action in v.split() for k, v in tools.items()))
+            if not valid:
                 raise ValueError
         except (IndexError, KeyError, TypeError, ValueError) as exc:
-            raise ModelUnavailable("模型没有返回有效的工具调用，电视保持原状") from exc
+            raise InvalidPlan(raw) from exc
+        usage = result.get("usage")
         return {"model": self.model, "id": result.get("id"), "plan": plan,
                 "order": "操作优先" if action_first else "功能优先",
                 "ms": round((time.monotonic() - start) * 1000),
-                "tokens": result.get("usage", {}).get("completion_tokens")}
+                "tokens": usage.get("completion_tokens") if isinstance(usage, dict) else None}
 
 
 def integer(arg):
@@ -159,7 +193,7 @@ def lookup_channel(catalog, label):
 
 
 def resolve(plan, catalog, focus=""):
-    """Translate model-generated arguments to device types. Never infer a tool from the utterance."""
+    """Original guarded mapping, including defaults, aliases and playback lookup."""
     feature, verb, arg = (plan[k].strip() for k in ("功能", "操作", "参数"))
     arg = arg.strip("《》“”")
     if verb.startswith("查询"):

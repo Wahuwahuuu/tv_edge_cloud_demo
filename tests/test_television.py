@@ -33,8 +33,9 @@ class LivingRoom(unittest.TestCase):
         return self.session.remote({"name": name, "args": args})["state"]
 
     def model(self, query, group, action, value=""):
+        # These fixtures exercise the original rule-assisted action protocol.
         self.agent.propose.return_value = {"plan": {"功能": group, "操作": action, "参数": value}}
-        return self.session.converse({"text": query})
+        return self.session.converse({"text": query, "mode": "guarded"})
 
     def playing(self):
         return self.session.state()["playing"]
@@ -226,7 +227,7 @@ class LivingRoom(unittest.TestCase):
         with patch.object(agent, "_request", side_effect=[
             answer("其它", "查询"), answer("WiFi", "关闭"), answer("电源", "关机")
         ]) as calls:
-            result = session.converse({"text": "关闭无线网络"})
+            result = session.converse({"text": "关闭无线网络", "mode": "guarded"})
             self.assertEqual(calls.call_count, 2)
             first, second = [call.args[1] for call in calls.call_args_list]
             self.assertEqual(first["messages"], second["messages"])
@@ -235,7 +236,7 @@ class LivingRoom(unittest.TestCase):
             self.assertEqual(trace["tokens"], 34)
             self.assertFalse(result["state"]["wifi_enabled"])
             self.assertEqual(result["state"]["rev"], 1)
-            blocked = session.converse({"text": "打开无线网络"})
+            blocked = session.converse({"text": "打开无线网络", "mode": "guarded"})
             self.assertEqual(calls.call_count, 3)
             self.assertFalse(blocked["ok"])
             self.assertEqual(blocked["state"]["power"], "ON")
@@ -281,7 +282,16 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(request("/")[0], 200)
         self.assertEqual(request("/api/remote", {"name": "pause"}, Origin="https://example.org")[0], 403)
         self.agent.propose.return_value = {"plan": {"功能": "播放", "操作": "播放", "参数": "春之谷"}}
-        self.assertTrue(json.loads(request("/api/agent", {"text": "播放春之谷"})[1])["ok"])
+        first = json.loads(request("/api/agent", {"text": "播放春之谷"})[1])
+        self.assertTrue(first["ok"])
+        self.assertEqual(first["trace"]["mode"], "pure")
+        self.assertEqual(request("/api/agent", {"text": "播放春之谷", "mode": "unknown"})[0], 400)
+        self.assertEqual(request("/api/compare", {"comparison_id": "expired"})[0], 400)
+        response = json.loads(request("/api/compare", {"comparison_id": first["trace"]["comparison_id"]})[1])
+        self.assertNotIn("state", response)
+        self.assertEqual(response["comparison"]["mode"], "guarded")
+        self.assertEqual(response["comparison"]["initial"], first["trace"]["initial"])
+        self.assertEqual(json.loads(request("/api/state")[1])["rev"], first["state"]["rev"])
         self.assertTrue(json.loads(request("/api/remote", {"name": "pause"})[1])["state"]["playing"]["paused"])
         self.assertEqual(json.loads(request("/api/state")[1])["playing"]["id"], "spring")
         self.assertEqual([e["source"] for e in json.loads(request("/api/events")[1])], ["remote", "model"])

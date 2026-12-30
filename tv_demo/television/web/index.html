@@ -58,7 +58,10 @@
     </section>
   </div>
   <footer id="dock">
-    <button id="modelStatus" data-ui="records" title="查看本机智能体的操作记录"><span></span><b>连接模型中</b></button>
+    <div class="assistant">
+      <button id="modelStatus" data-ui="records" title="助手与操作记录 · 同句对比"><span></span><b>连接模型中</b><i data-icon="right"></i></button>
+      <div id="dockModes"></div>
+    </div>
     <form id="talk" autocomplete="off">
       <span data-icon="ai" class="waves"></span>
       <input id="command" type="text" enterkeyhint="send" maxlength="500" aria-label="给电视下指令" placeholder="想看什么？告诉电视助手">

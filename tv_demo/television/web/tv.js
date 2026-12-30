@@ -22,6 +22,8 @@ let state, library = [], films = new Map(), featured = [], featureIndex = 0;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
 let browseOffset = 0, railOffset = 0, selectedFilm = '';
 let modelName = '', processing = false, listening = false, reconnecting = false;
+const modes = {pure:'纯模型', guarded:'模型 + 规则'};
+let assistantMode = 'pure', comparing = '', connected = false;
 let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = false;
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
@@ -58,6 +60,40 @@ function message(text, detail = '', error = false, ms = 3100) {
 function problem(error) {
   message(error instanceof TypeError ? '电视服务已断开，正在重新连接' : error.message, '', true);
 }
+function modePicker() {
+  return `<div class="modePicker" role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
+    `<button data-mode="${key}" aria-pressed="${assistantMode===key}" ${processing || comparing || listening ? 'disabled' : ''}
+      title="${key==='pure'?'本机模型直接选工具，只检查格式和参数':'本机模型配合原话规则与写前审核'}">${label}</button>`).join('')}</div>`;
+}
+function modePanel() {
+  return `<section class="modePanel">${modePicker()}<p class="fine modeHelp"></p></section>`;
+}
+function refreshModes() {
+  const busy = processing || !!comparing || listening;
+  $$('[data-mode]').forEach(el=>{
+    el.setAttribute('aria-pressed',String(el.dataset.mode===assistantMode));
+    el.disabled = busy;
+  });
+  $$('.modeHelp').forEach(el=>{
+    el.textContent = assistantMode==='pure' ? '模型直接选工具，只检查格式与参数，可能误操作模拟电视。' :
+      '规则先筛选工具，再核对模型提出的动作。部分明确请求会推理两次。';
+  });
+  $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
+  const status = $('modelStatus');
+  status.dataset.short = connected ? modes[assistantMode] : '离线';
+  status.setAttribute('aria-label',status.textContent + '，' + modes[assistantMode] + '，查看操作记录与同句对比');
+}
+function selectMode(mode) {
+  if (processing || comparing || listening || !modes[mode] || mode===assistantMode) return;
+  assistantMode = mode;
+  refreshModes();
+  if (!drawer) {
+    message('已切换到' + modes[mode], '', false, 1500);
+    input.focus({preventScroll:true});
+  }
+}
+$('dockModes').innerHTML = modePicker();
+refreshModes();
 function playhead() {
   if (state?.playing.mode !== 'vod' || video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
   return {id:state.playing.id, serial:state.playing.serial, position:video.currentTime};
@@ -79,18 +115,20 @@ function remote(name, args = {}, notify = false) {
 }
 async function ask(text) {
   text = text.trim();
-  if (!text || processing) return;
+  if (!text || processing || comparing) return;
+  const mode = assistantMode;
   processing = true;
+  refreshModes();
   input.value = '';
   input.placeholder = '正在理解…';
   $('send').disabled = true;
   $('talk').classList.add('busy');
   input.blur();
   wakeControls();
-  message(text, '正在理解', false, 0);
+  message(text, modes[mode] + ' · 正在理解', false, 0);
   await commands;
   try {
-    const data = await api('agent', {text, focus:activeFilm()?.id || '', playhead:playhead()});
+    const data = await api('agent', {text, mode, focus:activeFilm()?.id || '', playhead:playhead()});
     accept(data.state);
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
@@ -101,6 +139,8 @@ async function ask(text) {
   } catch (e) { problem(e); }
   finally {
     processing = false;
+    refreshModes();
+    if (drawer==='records') showDrawer('records');
     $('send').disabled = false;
     $('talk').classList.remove('busy');
     input.placeholder = '想看什么？告诉电视助手';
@@ -417,7 +457,7 @@ function setting(key, title, image) {
   return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}"><b data-value="${key}">${state[key]}</b></label>`;
 }
 function settings() {
-  return setting('volume','音量','sound') + setting('brightness','亮度','sun') +
+  return modePanel() + setting('volume','音量','sound') + setting('brightness','亮度','sun') +
     `<button data-ui="mute" class="entry">${icon('mute')}静音<small data-switch="muted"></small></button>
     <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
     <p class="fine">只控制模拟电视，电脑的网络、音量和电源不受影响。</p>
@@ -452,14 +492,67 @@ function credits() {
     [...new Set(library.map(i=>i.credit))].map(c=>`<p class="fine">${esc(c)}</p>`).join('') +
     `<p class="fine">影片仅转码、缩放并提取封面。CC BY 许可见 creativecommons.org/licenses/by/4.0/ 及 /3.0/。其他摄影素材来源见 mixkit.co/license/ 与项目说明。</p>`;
 }
+function ruleHint(info) {
+  if (info.read_only) return '只开放查询工具';
+  const target = {set_volume:'音量',set_brightness:'亮度'}[info.tool];
+  if (target && info.kind==='explicit') {
+    const {level,delta} = info.args;
+    if (level!=null) return target + '设为 ' + level;
+    if (delta!=null) return target + (delta>0?'增加 ':'降低 ') + Math.abs(delta);
+  }
+  return info.reason || {implicit:'隐含调节',direction:'只指定方向',explicit:'明确操作',
+    confirmed:'已确认',clarify:'信息不足'}[info.kind] || '未识别出明确操作';
+}
+function traceDetail(entry) {
+  const {comparison, ...e} = entry;
+  const label = e.source==='remote' ? '遥控器' : modes[e.mode];
+  const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接'};
+  const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
+  const name = e.tool?.name;
+  const field = {set_volume:'volume',set_brightness:'brightness'}[name];
+  const change = field && e.changes[field];
+  const reply = change ? (field==='volume'?'音量':'亮度') + ' ' + change.join(' → ') : e.reply;
+  return `<div class="traceProfile" data-variant="${esc(e.mode)}">
+    <div class="traceLabel"><b>${esc(label)}</b><small>${e.preview?'对照 · 未写入':'现场'}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
+    ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
+    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
+    <details><summary>${esc(name || '无工具调用')} · 查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
+  </div>`;
+}
 function traceRows(events) {
-  return `<p class="fine">${esc(modelName)} · 本机推理<br>只展示最近 20 次操作，退出本机服务后清空。遥控器操作不调用模型。</p>` +
-    (events.length ? events.map(e=>`<div class="trace"><small>${clock(e.at)}　${e.source==='model' ? esc(e.model)+' · '+(e.ms ? e.ms+' ms' : '未连接') : '遥控器'}</small>
-      ${e.query ? `<p>“${esc(e.query)}”</p>`:''}
-      ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
-      <p class="${['blocked','stale','offline'].includes(e.result)?'rejected':''}">${esc(e.reply)}</p>
-      <details><summary>${esc(e.tool?.name || '无工具执行')}${e.attempts ? ' · 两次推理' : ''} · 查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
-      </div>`).join('') : '<p class="fine">尚无操作记录</p>');
+  return modePanel() + `<p class="fine">${esc(modelName)} · 本机推理 · 最近 20 次操作<br>同句对比使用操作前的副本，不改变当前电视。</p>` +
+    (events.length ? events.map(e=>`<article class="trace"><small>${clock(e.at)}</small>
+      ${e.query ? `<p class="utterance">“${esc(e.query)}”</p>`:''}
+      ${traceDetail(e)}
+      ${e.comparison ? traceDetail(e.comparison) : e.comparison_id ?
+        `<button class="compare" data-compare="${esc(e.comparison_id)}">${comparing===e.comparison_id?'正在对比…':'同句对比 · '+modes[e.mode==='pure'?'guarded':'pure']}</button>` : ''}
+    </article>`).join('') : '<p class="fine">尚无操作记录</p>');
+}
+async function compareTurn(el) {
+  if (comparing || processing || listening) return;
+  comparing = el.dataset.compare;
+  el.textContent = '正在对比…';
+  refreshModes();
+  try {
+    const {comparison} = await api('compare', {comparison_id:comparing});
+    // A comparison only updates this record. Never send its state to the player.
+    const slot = $$('[data-compare]').find(b=>b.dataset.compare===comparing);
+    if (slot && comparison.result==='offline') {
+      slot.textContent = '本机模型未连接 · 重试';
+    } else if (slot) {
+      slot.insertAdjacentHTML('afterend',traceDetail(comparison));
+      const result = slot.nextElementSibling;
+      slot.remove();
+      result.querySelector('summary').focus({preventScroll:true});
+      result.scrollIntoView({block:'nearest'});
+    }
+  } catch (e) {
+    el.textContent = e.message + ' · 重试';
+  } finally {
+    comparing = '';
+    refreshModes();
+  }
 }
 
 function channelMenu() {
@@ -496,13 +589,17 @@ async function showDrawer(key) {
     content.innerHTML = '<p class="fine">读取中…</p>';
     try {
       const events = await api('events');
-      if (drawer === key) content.innerHTML = traceRows(events);
+      if (drawer === key) {
+        content.innerHTML = traceRows(events);
+        refreshModes();
+      }
     } catch (e) { problem(e); }
   } else {
     const channel = document.activeElement?.dataset?.channel;
     content.innerHTML = {settings, remote:remoteUI, channels:channelMenu, credits, import:addMedia}[key]();
     if (channel) $$('[data-channel]',content).find(el=>el.dataset.channel===channel)?.focus({preventScroll:true});
     updateSettings();
+    if (key === 'settings') refreshModes();
   }
 }
 function navigate(page) {
@@ -594,6 +691,8 @@ document.addEventListener('click', e=>{
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.mode) return selectMode(d.mode);
+  if (d.compare) return compareTurn(el);
   if (d.ui) return choose(d.ui);
   if (d.page) return navigate(d.page);
   if (d.film) return remote('watch',{id:d.film});
@@ -726,6 +825,7 @@ document.addEventListener('keydown', e=>{
 let recognizer;
 function speechUpdate(status, text = '') {
   listening = status==='listening' || status==='partial';
+  refreshModes();
   $('talk').classList.toggle('recording',listening);
   input.placeholder = listening ? '请说话…' : '想看什么？告诉电视助手';
   if (status==='error') {
@@ -740,7 +840,7 @@ function speechUpdate(status, text = '') {
 }
 window.tvSpeech = speechUpdate;
 async function voice() {
-  if (processing) return;
+  if (processing || comparing) return;
   if (bridge) return bridge.postMessage(listening ? 'stopVoice' : 'voice');
   if (listening) return recognizer?.stop();
   const ASR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -770,9 +870,9 @@ async function refreshModel() {
   } catch {}
   const status = $('modelStatus');
   status.classList.toggle('ready',online);
-  status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') + ' · 本机' : '模型未连接';
-  status.dataset.short = online ? modelName.match(/\d+(?:\.\d+)?B/i)?.[0] || '本机' : '离线';
-  status.setAttribute('aria-label',status.textContent + '，查看操作记录');
+  status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') : '模型未连接';
+  connected = online;
+  refreshModes();
 }
 let polling = false;
 function setLibrary(info) {

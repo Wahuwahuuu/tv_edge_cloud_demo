@@ -109,10 +109,19 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 
 /* Voice and text share one dock on every page. */
 #dock{position:absolute;bottom:0;left:0;right:0;display:grid;grid-template-columns:1fr minmax(330px,42%) 1fr;align-items:center;padding:0 var(--edge);height:var(--dock);z-index:6;background:linear-gradient(0deg,#090d14,transparent)}
+.assistant{display:flex;align-items:center;gap:1.05rem}
+.modePicker{display:flex;align-items:center;gap:2px;padding:3px;background:#151e29d9;box-shadow:inset 0 0 0 1px #ffffff1c;border-radius:2rem}
+.modePicker button{font-weight:500;font-size:.8rem;white-space:nowrap;color:#c2cdd9;min-height:2rem;padding:0 .86rem;border-radius:2rem}
+.modePicker button[aria-pressed=true]{background:#75f3d923;color:var(--ice)}
+.modePicker button[data-mode=guarded][aria-pressed=true]{background:#ffcc731f;color:#ffd494}
+.modePanel .modePicker button{flex:1;min-height:2.55rem;font-size:.96rem}
+.modePanel .modeHelp{margin:.72rem .25rem 1.1rem}
 #modelStatus{justify-self:start;gap:.58rem;color:#b3bfcb;font:400 .86rem/1.4 system-ui,sans-serif}
 #modelStatus>span{width:.45rem;height:.45rem;border-radius:50%;background:#ffb868}
 #modelStatus.ready>span{background:var(--ice);box-shadow:0 0 10px #7dfbcd55}
 #modelStatus b{font-weight:450;white-space:nowrap}
+#modelStatus i{display:flex;margin-left:-.4rem}
+#modelStatus i .icon{width:1.07em;height:1.07em}
 #talk{height:clamp(48px,7.1vh,85px);border-radius:4rem;border:1px solid #ffffff2b;background:linear-gradient(110deg,#2f45459e,#262e3bb5 46%,#242936bf);backdrop-filter:blur(28px);display:flex;align-items:center;padding:0 .52rem 0 1.2rem;gap:.75rem;box-shadow:0 8px 36px #02060c40}
 #talk:focus-within{border-color:#92ffe0b5;box-shadow:0 0 22px #54eed817}
 #talk input{flex:1;min-width:0}
@@ -193,6 +202,15 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .trace .proposal{color:#a7bace;font-size:.86rem;line-height:1.5}
 .trace .rejected{color:#ffd6b8}
 .trace small{color:var(--sub)}
+.trace .utterance{margin:.2rem 0 .8rem;font-size:1.1rem;font-weight:550}
+.traceProfile{border-radius:.85rem;padding:.8rem 1rem;margin:.6rem 0;background:#ffffff09;font-size:.93rem}
+.traceLabel{display:flex;align-items:center;justify-content:space-between;gap:.35rem}
+.traceLabel b{font-size:.87rem;font-weight:600}
+.traceProfile[data-variant=pure] b{color:var(--ice)}
+.traceProfile[data-variant=guarded] b{color:#ffd494}
+.trace .ruleHint{font-size:.86rem;color:#d7c3a7}
+.compare{color:var(--ice);font-size:.88rem;background:#75f3d912;border:1px solid #75f3d92e;min-height:2.5rem;width:100%;padding:.4rem}
+.compare:hover{background:#75f3d923}
 .trace summary{cursor:pointer;font-size:.86rem;color:var(--ice)}
 .trace pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#070c11;border-radius:.7rem;padding:.86em;font:12px/1.65 ui-monospace,monospace}
 @media(hover:hover){
@@ -207,6 +225,10 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .heroScene{background-position:58% center}
   .rail .tile{width:23.5vw;aspect-ratio:1.48}
   .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:681px) and (max-width:1080px){
+  .assistant{flex-direction:column;align-items:start;gap:.16rem}
+  .modePicker button{font-size:.75rem;min-height:1.56rem;padding:0 .68rem}
 }
 @media(max-width:880px){
   .indicators{gap:.38rem}
@@ -241,7 +263,8 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   #dock{display:flex;gap:.7rem}
   #talk{flex:1;min-width:0;gap:.4rem;padding-left:.85rem}
   #talk input{font-size:16px;width:0}
-  #modelStatus b{display:none}
+  #modelStatus b,#modelStatus i{display:none}
+  #dockModes{display:none}
   #modelStatus{height:2.5rem;gap:.38rem}
   #modelStatus:after{content:attr(data-short);font-size:.78rem}
   .shortcuts button{font-size:0;min-width:2rem;min-height:2.9rem}

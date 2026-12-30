@@ -1,0 +1,33 @@
+# Runtime and generated results
+outputs/
+__pycache__/
+*.py[cod]
+*.pyc
+.venv/
+.DS_Store
+target/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+uv.lock
+
+# Credentials and weights
+.env
+.env.*
+!.env.example
+.env.local
+*.gguf
+*.safetensors
+*.bin
+
+# No meeting material or recordings
+*.pptx
+*.ppt
+*.docx
+*.mp3
+*.m4a
+*.wav
+*.mp4
+weeks/

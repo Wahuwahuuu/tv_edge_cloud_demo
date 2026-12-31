@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -112,7 +113,8 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/media/"):
             return self._file(catalog.files.get(path), cache=True)
         if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
-                    "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css"):
+                    "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css",
+                    "/collections.js", "/collections.css"):
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 
@@ -165,7 +167,7 @@ def new_server(port, session):
     return TVServer(port, session)
 
 
-def model_process(args, port):
+def model_process(args, port, log_name="llama.log"):
     if args.connect_port:
         return None
     local = HOME / "bin/llama/llama-server"
@@ -175,12 +177,31 @@ def model_process(args, port):
         return None
     logs = HOME / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    with (logs / "llama.log").open("w") as out:
+    with (logs / log_name).open("w") as out:
         return subprocess.Popen([
             str(binary), "--offline", "--host", HOST, "--port", str(port), "--no-ui",
             "-m", str(args.weights), "--alias", args.model, "-c", "4096", "-np", "1",
             "-b", "512", "-ub", "256", "--reasoning", "off", "-ngl", "99",
         ], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+
+
+@contextmanager
+def running_model(args, log_name="llama.log"):
+    """The app and the command suite share the engine options and lifetime."""
+    with socket.socket() as probe:
+        probe.bind((HOST, 0))
+        port = args.connect_port or probe.getsockname()[1]
+    process = model_process(args, port, log_name)
+    try:
+        yield LocalAgent(port, args.model)
+    finally:
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=6)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 def main():
@@ -196,10 +217,6 @@ def main():
     parser.add_argument("--open", action="store_true", help="打开电视主页")
     args = parser.parse_args()
     url = f"http://{HOST}:{args.port}/"
-    # Separate processes for the UI and the small model; only this host can connect.
-    with socket.socket() as probe:
-        probe.bind((HOST, 0))
-        port = args.connect_port or probe.getsockname()[1]
     preferences = args.preferences
     if preferences is None and args.media.resolve() == (HOME / "media").resolve():
         preferences = HOME / "runtime" / "preferences.json"
@@ -213,7 +230,7 @@ def main():
                 parser.error(str(exc))
             print("自选频道表未加载，使用内置频道。", exc, flush=True)
     tv = Television(Catalog(args.media, stations=stations), preferences)
-    session = Session(tv, LocalAgent(port, args.model))
+    session = Session(tv, None)
     try:
         server = new_server(args.port, session)
     except OSError:
@@ -225,10 +242,9 @@ def main():
                 webbrowser.open(url)
                 return
         raise
-    process = None
-    with server:
+    with server, running_model(args) as agent:
+        session.agent = agent
         try:
-            process = model_process(args, port)
             print("电视主页", url, flush=True)
             if args.open:
                 webbrowser.open(url)
@@ -236,14 +252,6 @@ def main():
             server.serve_forever()
         except KeyboardInterrupt:
             pass
-        finally:
-            if process and process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=6)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
 
 
 def exit_server():

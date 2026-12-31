@@ -12,6 +12,12 @@ from tv_demo.simulator.tv_state import OFFLINE_EPG
 from .broadcasts import Station
 
 
+# Alternate catalogue labels, shared by search, the remote and both model modes.
+# Only complete media labels are looked up, never sentences or substrings.
+GENRE_ALIASES = {"动画片": "动画", "动漫": "动画", "纪录片": "纪实", "纪实片": "纪实",
+                 "儿童片": "少儿", "体育": "运动", "旅游": "旅行"}
+
+
 # id: localised title, category, search terms, synopsis, credit
 PROGRAMMES = {
     "spring": ("春之谷", "电影", "Spring 动画 奇幻 牧羊女 春天 2019",
@@ -170,6 +176,7 @@ class Catalog:
         self.direct = tuple(ch for ch in self.stations if ch.surfable)
         self.files = {}
         self.items = {}
+        self.genre_labels = {}
         self.channels = {}
         directory.mkdir(exist_ok=True, parents=True)
         self.discover()
@@ -217,6 +224,7 @@ class Catalog:
         data = dict(zip(fields, defaults))
         data.setdefault("credit", "Mixkit · 影像选辑 · 原创配乐")
         data.update({k: str(meta[k]) for k in fields if meta.get(k)})
+        data["genre"] = GENRE_ALIASES.get(data["genre"], data["genre"])
         code = f"{len(self.items)}-{path.stat().st_mtime_ns}"
         video = "/media/" + code + path.suffix.lower()
         self.files[video] = path
@@ -228,6 +236,14 @@ class Catalog:
                 self.files[cover] = poster
                 break
         self.items[key] = Programme(key, seconds=seconds, video=video, cover=cover, **data)
+        genre = data["genre"]
+        # Build the device's vocabulary at import, including user-added genres.
+        # Explicit genre names take priority over generated collection labels.
+        self.genre_labels[genre] = genre
+        labels = [genre] + [k for k, v in GENRE_ALIASES.items() if v == genre]
+        for label in labels:
+            for suffix in ("", "类", "节目", "视频", "片库"):
+                self.genre_labels.setdefault(label + suffix, genre)
 
     def channel(self, value: str) -> Optional[Union[Channel, Station]]:
         if not isinstance(value, str) or not value.strip():
@@ -241,6 +257,11 @@ class Catalog:
             if value in (ch.id, ch.number, ch.name) or (not self.stations and channel_id(value) == ch.name):
                 return ch
         return None
+
+    def genre(self, label):
+        if not isinstance(label, str) or not label.strip():
+            return None
+        return self.genre_labels.get(label.strip())
 
     def matches(self, keyword):
         q = compact(keyword)

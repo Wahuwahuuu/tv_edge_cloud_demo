@@ -7,6 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <link rel="stylesheet" href="/tv.css">
   <link rel="stylesheet" href="/television.css">
+  <link rel="stylesheet" href="/collections.css">
   <title>SparkLabTV</title>
 </head>
 <body>
@@ -17,7 +18,7 @@
       <button class="brand" data-page="home" aria-label="SparkLabTV 首页"><img src="/logo.svg" alt=""><span>SparkLab<b>TV</b></span></button>
       <nav aria-label="电视导航">
         <button data-page="home">首页</button><button data-page="guide">直播<i></i></button>
-        <button data-category="电影">电影</button><button data-category="纪实">纪录片</button>
+        <button data-page="movies">电影</button><button data-page="documentaries">纪录片</button>
         <button data-page="library">片库</button><button data-page="saved">我的</button>
       </nav>
       <div class="indicators">
@@ -89,7 +90,13 @@
     </div>
   </footer>
   <div id="floating">
-    <div id="feedback" role="status" hidden></div>
+    <div id="feedback" hidden>
+      <div id="response" role="status"></div>
+      <section id="playChoices" aria-label="手动选择分类" hidden>
+        <p>可以重新输入片名，或选个分类随机播放</p>
+        <div id="choiceGrid"></div>
+      </section>
+    </div>
     <div id="meter" hidden></div>
   </div>
   <div id="countdown" role="status" hidden>

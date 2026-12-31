@@ -46,7 +46,7 @@ class Session:
         with self.lock:
             count = self.tv.catalog.discover() if discover else 0
             return {"programmes": self.tv.catalog.public(), "app": "tv-local",
-                    "picture": PICTURE,
+                    "picture": PICTURE, "genre_aliases": self.tv.catalog.genre_labels.copy(),
                     "stations": [s.public() for s in self.tv.catalog.stations],
                     "model": self.agent.model, "added": count}
 
@@ -106,7 +106,7 @@ class Session:
                 self.tv.resume.pop(current["id"], None)
                 self.tv.offset = 0
                 self.tv.anchor = self.tv.clock()
-                command = Command("navigate", {"page": "home"})
+                command = Command("navigate", {"page": before["browse_page"], "keyword": before["keyword"]})
             reply = self.tv.apply(command)
             self.history = []
             self.history_mode = None

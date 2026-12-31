@@ -1,7 +1,8 @@
 import {icon} from './icons.js';
 
-import {bar, clock, details, esc, filmCard, hero, highlights, liveCard, previewFeature,
+import {bar, clock, details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser, timecode} from './programmes.js';
+import {collection, collectionTarget, selectedProgramme, selectSubject} from './collections.js';
 import {BroadcastPlayer, drawBroadcast, reception, sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
@@ -11,7 +12,7 @@ const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const screen = $('screen'), video = $('video'), input = $('command');
 const now = () => Date.now()/1000;
 let state, stations = [], library = [], films = new Map(), featured = [], featureIndex = 0;
-let pictureOptions;
+let pictureOptions, genreAliases = {};
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
@@ -24,6 +25,8 @@ const activeFilm = () => {
   if (state?.playing.mode==='broadcast') return;
   if (state?.playing?.id) return films.get(state.playing.id);
   if (drawer==='detail') return films.get(detailId);
+  const selection = selectedProgramme(state?.page);
+  if (selection) return films.get(selection);
   const list = $$('#browse [data-film]');
   const current = list.find(el=>el.dataset.film === selectedFilm);
   if (current) return films.get(current.dataset.film);
@@ -51,11 +54,27 @@ async function api(endpoint, body, keepalive = false) {
 function message(text, detail = '', error = false, ms = 3100) {
   clearTimeout(feedbackTimer);
   const box = $('feedback');
-  box.innerHTML = (detail ? `<small>${esc(detail)}</small>` : '') + esc(text);
+  $('playChoices').hidden = true;
+  $('response').innerHTML = (detail ? `<small>${esc(detail)}</small>` : '') + esc(text);
   box.hidden = !text;
   box.classList.toggle('bad', error);
   if (ms) feedbackTimer = setTimeout(() => { box.hidden = true; }, ms);
 }
+// Offer a separate remote action only after playback argument validation failed.
+// Never infer the requested genre from the user or count a click as model success.
+function playbackChoices() {
+  const genres = [...new Set(library.map(item=>item.genre))];
+  clearTimeout(feedbackTimer);
+  $('choiceGrid').innerHTML = genres.map(g=>
+    `<button data-play-genre="${esc(g)}" aria-label="随机播放${esc(genreLabel(g))}">${icon('play')}<span>${esc(genreLabel(g))}</span></button>`
+  ).join('');
+  $('playChoices').hidden = false;
+  $('choiceGrid').scrollTop = 0;
+}
+function dismissChoices() {
+  if (!$('playChoices').hidden) message('');
+}
+input.addEventListener('input',dismissChoices);
 function problem(error) {
   message(error instanceof TypeError ? '电视服务已断开，正在重新连接' : error.message, '', true);
 }
@@ -97,7 +116,7 @@ function assistant(show) {
   $('dock').hidden = !show;
   screen.classList.toggle('asking',show);
   if (show) input.focus({preventScroll:true});
-  else input.blur();
+  else { dismissChoices(); input.blur(); }
   wakeControls();
 }
 refreshModes();
@@ -141,8 +160,11 @@ async function ask(text) {
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
     if (['set_volume','set_brightness','mute'].includes(tr.tool?.name) && data.ok) meter(tr.tool.name);
     if (tr.result === 'offline') refreshModel();
-    message(data.reply, text, !data.ok, data.reply.length > 21 ? 5700 : 3200);
+    const unmatched = tr.result==='blocked' && tr.stage==='arguments' && tr.plan?.操作==='播放' &&
+      library.length > 0 && state.power==='ON';
+    message(unmatched?'助手没能匹配到节目':data.reply, text, !data.ok, data.reply.length > 21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
+    if (unmatched) playbackChoices();
   } catch (e) { problem(e); }
   finally {
     processing = false;
@@ -167,9 +189,8 @@ function home() {
   return hero(featured,featureIndex,state) + shelves(state,library,films,stations);
 }
 function markNavigation() {
-  const selected = state.page==='library' && ['电影','纪实'].includes(genre) ? genre : '';
   $$('nav button').forEach(b=>{
-    const current = selected ? b.dataset.category===selected : b.dataset.page===state.page;
+    const current = b.dataset.page===state.page;
     b.classList.toggle('current', current);
     if (current) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
@@ -207,7 +228,8 @@ function stationCard(ch) {
 function renderSearch() {
   const normalize = s=>s.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const q = normalize(search);
-  const matches = library.filter(item=>normalize([item.title,item.genre,item.tags,item.synopsis].join(' ')).includes(q));
+  const matches = library.filter(item=>item.genre===genreAliases[q] ||
+    normalize([item.title,item.genre,item.tags,item.synopsis].join(' ')).includes(q));
   const network = stations.filter(ch=>[ch.name,...ch.aliases].some(t=>
     normalize(t).replace('cctv-','cctv').includes(q.replace('cctv-','cctv'))) || ch.number===q);
   const channels = state.guide.filter(ch=>normalize(ch.name).replace('cctv-','cctv').includes(q.replace('cctv-','cctv')) || ch.number===q);
@@ -224,6 +246,11 @@ function renderBrowse(focusSearch = false) {
   stopTeaser();
   markNavigation();
   if (page === 'player') return;
+  if (page === 'movies' || page === 'documentaries') {
+    collection(root,state,library);
+    updateRails();
+    return;
+  }
   if (page === 'home') {
     const offsets = Object.fromEntries($$('.rail',root).map(rail=>[rail.id,rail.scrollLeft]));
     root.innerHTML = home();
@@ -240,9 +267,10 @@ function renderBrowse(focusSearch = false) {
       content=empty('暂无频道','可先到片库点播本地视频。');
     } else if (page === 'library') {
       title = '片库';
-      const genres = [['','全部'],...[...new Set(library.map(i=>i.genre))].map(g=>[g,g])];
+      const genres = [['','全部'],...[...new Set(library.map(i=>i.genre))].map(g=>[g,genreLabel(g)])];
       const list = library.filter(item=>!genre || genre===item.genre);
       detail = list.length + ' 部影片 <button class="addFilm" data-ui="import">' + icon('plus') + '添加影片</button>';
+      if (genre && list.length) detail += `<button class="addFilm" data-play-genre="${esc(genre)}">${icon('shuffle')}随便看</button>`;
       content = tabs(genres,'genre',genre) + `<div class="grid">${list.map(card).join('')}</div>`;
     } else if (page === 'saved') {
       title = '我的'; detail = '';
@@ -283,6 +311,7 @@ function accept(next, refresh = false) {
   if (state && next.rev < state.rev && !reconnecting) return;
   const prev = state;
   const pageChanged = prev?.page !== next.page;
+  if (pageChanged || next.power!=='ON') dismissChoices();
   const sourceChanged = prev?.playing.id !== next.playing.id ||
     (next.playing.mode==='live' && Math.abs(prev?.playing.start-next.playing.start)>.2) ||
     prev?.playing.serial !== next.playing.serial || prev?.channel !== next.channel;
@@ -297,7 +326,7 @@ function accept(next, refresh = false) {
   }
   if (pageChanged && onPlayer()) {
     if (document.activeElement?.closest('#browse,header')) document.activeElement.blur();
-    lastBrowse = prev?.page || 'home';
+    lastBrowse = next.browse_page || prev?.page || 'home';
     browseOffset = $('browse').scrollTop;
     railOffsets = Object.fromEntries($$('#browse .rail').map(r=>[r.id,r.scrollLeft]));
   }
@@ -463,7 +492,7 @@ function loadVideo() {
   const isLive = p.mode === 'live';
   const nextShow = isLive && films.get(p.next);
   $('nowType').textContent = isLive ? state.channel + '　·　本地轮播' + (nextShow && nextShow.id!==p.id ?
-    '　/　下档 '+clock(p.start+item.seconds)+' '+nextShow.title : '') : '片库  /  ' + item.genre;
+    '　/　下档 '+clock(p.start+item.seconds)+' '+nextShow.title : '') : genreLabel(item.genre);
   $('station').hidden = !isLive;
   $('station').textContent = isLive ? state.channel + (p.behind?'　时移':'　本地轮播') : '';
   $('surf').hidden = !isLive;
@@ -750,6 +779,7 @@ function closeDrawer() {
   wakeControls();
 }
 async function showDrawer(key) {
+  dismissChoices();
   stopTeaser();
   const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
@@ -923,6 +953,17 @@ document.addEventListener('click', e=>{
   }
   if (d.mode) return selectMode(d.mode);
   if (d.pictureKey) return remote('set_picture',{[d.pictureKey]:el.value});
+  if (d.playGenre) {
+    if (el.closest('#browse')) previousTile = {id:d.playGenre,prop:'playGenre',rail:'',keyboard:el.matches(':focus-visible')};
+    return remote('watch',{genre:d.playGenre},true);
+  }
+  if (d.subject!==undefined) {
+    const keyboard = el.matches(':focus-visible');
+    selectSubject(d.subject);
+    renderBrowse();
+    if (keyboard) document.querySelector('.docFilters [aria-pressed=true]')?.focus();
+    return;
+  }
   if (d.section) {
     guideSection(d.section);
     return navigate('guide');
@@ -946,7 +987,7 @@ document.addEventListener('click', e=>{
     });
   }
   if (d.film || d.channel || d.restart) {
-    previousTile = {id:d.film || d.channel || d.restart, prop:d.channel?'channel':'film',
+    previousTile = {id:d.film || d.channel || d.restart, prop:d.pick?'pick':d.channel?'channel':'film',
       rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
     closeDrawer();
   }
@@ -1034,7 +1075,8 @@ function move(key) {
     if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
       return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
     }
-    const next = state.page==='guide' ? guideTarget(key,here) : shelfTarget(key,here);
+    const next = state.page==='guide' ? guideTarget(key,here) :
+      (state.page==='movies' || state.page==='documentaries') ? collectionTarget(key,here) : shelfTarget(key,here);
     if (next) return focusTile(next);
     if (here.closest('header') && key==='ArrowDown') {
       const first = document.querySelector('#browse .primary, #browse .filters .current, #browse .tile');
@@ -1077,6 +1119,21 @@ document.addEventListener('keydown', e=>{
   const k = e.key;
   const active = document.activeElement;
   wakeControls();
+  if (!$('playChoices').hidden && k.startsWith('Arrow')) {
+    const grid = $('choiceGrid'), choices = [...grid.children];
+    if (active===input && k==='ArrowUp' && !input.value) {
+      e.preventDefault();
+      return focusTile(choices[0]);
+    }
+    if (grid.contains(active)) {
+      e.preventDefault();
+      const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+      const offset = {ArrowLeft:-1, ArrowRight:1, ArrowUp:-columns, ArrowDown:columns}[k];
+      const next = choices[choices.indexOf(active)+offset];
+      return focusTile(next || (k==='ArrowDown' ? input : active));
+    }
+  }
+  if (k===' ' && active.closest('#choiceGrid')) return;
   if (active?.type==='number') {
     if (k==='Escape') { e.preventDefault(); closeDrawer(); }
     return;
@@ -1204,6 +1261,7 @@ function setLibrary(info) {
   pictureOptions = info.picture;
   stations = info.stations || [];
   library = info.programmes;
+  genreAliases = info.genre_aliases || {};
   films = new Map(library.map(i=>[i.id,i]));
   featured = highlights(library,films);
   if (featureIndex>=featured.length) featureIndex = 0;

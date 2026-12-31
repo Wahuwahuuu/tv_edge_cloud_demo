@@ -16,7 +16,8 @@ from tv_demo.simulator.tv_state import MockTVState
 from .broadcasts import Station
 from .catalog import Catalog
 
-PAGES = {"home": "首页", "guide": "直播节目单", "library": "点播片库", "saved": "我的", "search": "搜索"}
+PAGES = {"home": "首页", "guide": "直播节目单", "movies": "电影", "documentaries": "纪录片",
+         "library": "点播片库", "saved": "我的", "search": "搜索"}
 HARDWARE = {"set_volume", "set_brightness", "power_control", "toggle_wifi", "switch_channel"}
 PICTURE = {"picture_mode": ("标准", "电影", "鲜艳", "柔和"),
            "picture_fit": ("原比例", "放大裁切", "拉伸铺满")}
@@ -54,6 +55,8 @@ class Television:
             self.tv.channel = next(iter(catalog.channels.values())).name
         self.revision = 0
         self.page = "home"
+        self.browse_page = "home"
+        self.last_movie = ""
         self.keyword = ""
         self.muted = False
         self.picture = {key: choices[0] for key, choices in PICTURE.items()}
@@ -115,6 +118,7 @@ class Television:
         # Programme and channel objects are immutable. Discovery can add new keys.
         other.catalog = copy(self.catalog)
         other.catalog.items = self.catalog.items.copy()
+        other.catalog.genre_labels = self.catalog.genre_labels.copy()
         other.catalog.channels = self.catalog.channels.copy()
         return other
 
@@ -141,7 +145,7 @@ class Television:
     def state(self):
         now = self.clock()
         return {**self.tv.snapshot(), **self.picture, "rev": self.revision, "page": self.page, "keyword": self.keyword,
-                "sleep_at": self.sleep_at,
+                "sleep_at": self.sleep_at, "browse_page": self.browse_page,
                 "muted": self.muted, "favorites": list(self.favorites), "resume": dict(self.resume),
                 "saved_stations": list(self.saved_stations), "recent_stations": list(self.recent_stations),
                 "playing": {**self.playback(now), "mode": self.mode, "paused": self.paused,
@@ -149,6 +153,8 @@ class Television:
 
     def _start(self, mode, key, offset):
         self.mode, self.movie = mode, key
+        if mode == "vod":
+            self.last_movie = key
         self.page = "player"
         self.tv.apply_changes("player", {"current_app": "点播" if mode == "vod" else "电视直播"})
         self._transport(offset, False)
@@ -187,6 +193,7 @@ class Television:
         self._remember()
         self.mode = self.movie = ""
         self.page, self.keyword = page, keyword
+        self.browse_page = page
         self.tv.apply_changes("navigate", {"current_app": PAGES[page]})
         self._transport(0, True)
 
@@ -370,6 +377,25 @@ class Television:
             fields["定时关机"] = self.timer_status()
         return " · ".join([program, *fields.values()])
 
+    def _watch(self, args):
+        if "genre" in args:
+            if set(args) != {"genre"}:
+                raise Unavailable("请选择片名或分类中的一种")
+            genre = self.catalog.genre(args["genre"])
+            choices = [p.id for p in self.catalog.items.values() if p.genre == genre]
+            if not choices:
+                raise Unavailable("这个分类暂时没有可播放的影片")
+            if len(choices) > 1 and self.last_movie in choices:
+                choices.remove(self.last_movie)
+            key = self.tuner.choice(choices)
+        else:
+            key = args.get("id")
+            if not isinstance(key, str) or key not in self.catalog.items:
+                raise Unavailable("没有找到这部影片")
+        self._remember()
+        self._start("vod", key, 0 if args.get("start_over") else self.resume.get(key, 0.0))
+        return f"播放《{self.catalog.items[key].title}》"
+
     def apply(self, command: Command):
         name, args = command.name, command.args
         if name in ("play_live", "cancel_sleep_timer") and args:
@@ -421,12 +447,7 @@ class Television:
                 last = self.tv.get_previous_channel() or ""
             reply = self._tune(self.catalog.channel(last))
         elif name == "watch":
-            key = args.get("id")
-            if key not in self.catalog.items:
-                raise Unavailable("没有找到这部影片")
-            self._remember()
-            self._start("vod", key, self.resume.get(key, 0.0) if not args.get("start_over") else 0)
-            reply = f"播放《{self.catalog.items[key].title}》"
+            reply = self._watch(args)
         elif name in ("pause", "resume", "seek", "skip", "restart"):
             reply = self._transport_key(name, args)
         elif name == "favorite" and self.mode == "broadcast" and not args.get("id"):

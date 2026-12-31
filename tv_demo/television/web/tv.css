@@ -369,7 +369,6 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .shortcuts button{font-size:.83rem}
 }
 @media(max-width:800px){
-  nav [data-category]{display:none}
   nav{gap:3vw}
   .timerKey{font-size:0!important}
 }

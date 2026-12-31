@@ -7,6 +7,7 @@ from importlib import import_module
 
 COMMANDS = {
     "tv": ("tv_demo.television.server", "打开交互电视，使用本机模型和真实媒体"),
+    "commands": ("tv_demo.evaluation.tv_commands", "评测电视机指令，比较设备直调和两种本机助手模式"),
     "web": ("tv_demo.apps.web_app", "启动旧版评测台"),
     "demo": ("tv_demo.apps.demo", "运行命令行演示"),
     "semantic": ("tv_demo.evaluation.semantic_eval", "三路语义评测与计划回放"),

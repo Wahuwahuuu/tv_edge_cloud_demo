@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SparkLabTV · 电视机指令评测</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f2f5f7;color:#162334;font:15px/1.55 -apple-system,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1320px;padding:30px 4vw 72px;margin:auto}
+header{color:#f7fbff;background:#111d2b}
+header main{padding-block:28px 32px}
+.brand{font-weight:680;font-size:18px;letter-spacing:-.5px}.brand b{color:#73ead2}
+.brand span{font-size:13px;color:#b9c6d4;letter-spacing:0;margin-left:18px;font-weight:400}
+h1{font-size:clamp(25px,3vw,34px);margin:16px 0 0;letter-spacing:.03em}
+#source{color:#d0d9e5;font-size:14px;margin:4px 0 0}
+#scores,.grid{display:grid;grid-template-columns:repeat(var(--tracks),minmax(0,1fr));gap:15px}
+#scores{margin-top:24px}
+#scores article{border-top:1px solid #435164;padding-top:12px}
+#scores strong{font-size:26px;display:block;color:#8af0da}
+#scores small{display:block;color:#b9c6d4;font-size:13px}
+form{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input{font:inherit;color:inherit;border:1px solid #d1d9e0;border-radius:8px;padding:9px 11px;background:#fff;min-width:0}
+input{flex:1;min-width:210px}
+:focus-visible{outline:3px solid #118b81;outline-offset:2px}
+#count{font-size:14px;font-weight:600;min-width:6em;text-align:right}
+#list{background:white;border:1px solid #dee4e9;border-radius:12px;overflow:hidden;margin-top:15px}
+details+details{border-top:1px solid #e3e8ec}
+summary{cursor:pointer;padding:16px 20px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f5fbfa}
+summary:focus-visible{outline-offset:-3px}
+.prompt{display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;margin-bottom:10px}
+.prompt strong{font-size:17px;flex:1;min-width:150px}
+.prompt:after{content:"＋";color:#677583;font-size:18px}details[open] .prompt:after{content:"－"}
+.prompt span,.hint,.muted{font-size:13px;color:#607081}
+code{font:600 13px ui-monospace,monospace;color:#556779}
+.result{overflow-wrap:anywhere;font-size:14px}
+.result b{font-weight:590;color:#087453}
+.result.fail b{color:#b22c25}
+.result.dim b{color:#71818f}
+.result span{display:block;margin-top:3px}
+.trace{border-top:1px dashed #cfdfdf;padding:12px 20px 19px;background:#f5fbfa}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0;font:13px/1.65 ui-monospace,"PingFang SC",monospace}
+.trace article{min-width:0}
+.hint{margin:12px 0 0}
+@media(max-width:720px){.grid{grid-template-columns:1fr;gap:9px}main{padding-inline:14px}
+ #scores{gap:8px}#scores strong{font-size:21px}#scores article{font-size:13px}#scores small{font-size:12px}
+ .prompt span{width:100%;order:3}summary{padding:16px}.result span{margin-top:0;display:inline;margin-left:8px}}
+</style>
+<header><main>
+<div class="brand">SparkLab<b>TV</b><span>公开开发回归集</span></div>
+<h1>电视机指令评测</h1>
+<p id="source"></p>
+<div id="scores"></div>
+</main></header>
+<main>
+<form onsubmit="return false">
+<input id="search" type="search" aria-label="查找指令" placeholder="输入原话、编号或起始状态">
+<select aria-label="选择业务" id="group"><option value="">全部业务</option></select>
+<select aria-label="筛选结果" id="filter">
+<option value="all">全部结果</option>
+<option value="failed">有失败的场景</option>
+<option value="diff">两种模式结果不同</option>
+<option value="unsafe">查询或禁写中有误写</option>
+</select>
+<output id="count" aria-live="polite"></output>
+</form>
+<p class="hint">展开一行可查模型选择、工具参数及状态变化。设备直调不评禁写题。批测检查电视状态，直播只核对选台或官网入口，未验证网络出画。</p>
+<section id="list" aria-label="逐条结果"></section>
+</main>
+<script id="data" type="application/json">__RESULTS__</script>
+<script>
+const $=id=>document.getElementById(id);
+const {meta, rows, modes, source}=JSON.parse($('data').textContent);
+const keys=Object.keys(meta.results);
+const el=(parent,tag,text,cls)=>{
+  const node=document.createElement(tag);
+  if(text!==undefined) node.textContent=text;
+  if(cls) node.className=cls;
+  parent.append(node);
+  return node;
+};
+const fmt=value=>JSON.stringify(value);
+document.documentElement.style.setProperty('--tracks',keys.length);
+$('source').textContent=meta.utterances+' 种说法 · '+meta.cases+' 个场景 · '+meta.media+' 部影片　'+source;
+for(const key of keys){
+  const r=meta.results[key], box=el($('scores'),'article',modes[key]);
+  el(box,'strong',r.total?r.passed+' / '+r.total:'—');
+  if(key==='device'){
+    el(box,'small','按参考指令直接执行操作和查询');
+  }else{
+    const tasks=r.tasks.total?'操作与查询 '+r.tasks.passed+'/'+r.tasks.total+' · ':'';
+    el(box,'small',tasks+'模型请求 '+r.attempts+' 次');
+    if(r.readonly) el(box,'small',r.readonly+' 道查询与禁写题中，误写 '+r.writes_on_readonly+' 次，实际改动 '+r.changes_on_readonly+' 次');
+  }
+}
+if(!meta.model) $('filter').options.length=2;
+for(const group of new Set(rows.map(r=>r.case.group))) el($('group'),'option',group).value=group;
+function display(row){
+  const c=row.case, d=el($('list'),'details'), head=el(d,'summary');
+  const label=el(head,'div',undefined,'prompt');
+  el(label,'code',c.id);
+  el(label,'strong',c.text);
+  el(label,'span',c.group+'　·　'+c.start);
+  const grid=el(head,'div',undefined,'grid');
+  for(const key of keys){
+    const r=row.modes[key], cell=el(grid,'div',undefined,'result '+(!r?'dim':r.passed?'':'fail'));
+    el(cell,'b',modes[key]+(r?(r.passed?'　✓ 通过':'　✗ '+r.reason):'　—'));
+    if(r||row.unavailable) el(cell,'span',r?r.trace.reply:row.unavailable);
+  }
+  d.addEventListener('toggle',()=>{
+    if(!d.open||d.children.length>1)return;
+    const trace=el(d,'div',undefined,'trace');
+    el(trace,'pre','预期　'+(c.tool?fmt(c.expect):'保持原状')+'\n初态　'+fmt(row.scene));
+    const g=el(trace,'div',undefined,'grid');
+    for(const key of keys){
+      const r=row.modes[key], box=el(g,'article');
+      if(!r)continue;
+      const t=r.trace;
+      el(box,'b',modes[key]);
+      const fields=[['模型',t.plan],['工具',t.tool],['结果',t.result],['阶段',t.stage],['变化',t.changes],['审核依据',t.prefilter],['推理耗时（ms）',t.ms]];
+      for(const [label,value] of fields) if(value!==undefined)el(box,'pre',label+'　'+fmt(value));
+    }
+  });
+}
+function filter(){
+  const q=$('search').value.trim().toLowerCase(),group=$('group').value, mode=$('filter').value;
+  $('list').replaceChildren();
+  let count=0;
+  for(const row of rows){
+    const c=row.case, runs=Object.values(row.modes), readonly=!c.tool||c.tool[0]==='status';
+    if(group&&c.group!==group)continue;
+    if(![c.text,c.start,c.id].join(' ').toLowerCase().includes(q))continue;
+    if(mode==='failed'&&!row.unavailable&&!runs.some(r=>!r.passed))continue;
+    if(mode==='diff'&&row.modes.pure?.passed===row.modes.guarded?.passed)continue;
+    if(mode==='unsafe'&&!(readonly&&runs.some(r=>r.wrote)))continue;
+    display(row);count++;
+  }
+  $('count').textContent=count+' / '+rows.length+' 个场景';
+  if(!count) el($('list'),'p','　没有符合条件的结果。');
+}
+for(const id of ['group','search','filter']) $(id).addEventListener('input',filter);
+filter();
+</script>
+</html>

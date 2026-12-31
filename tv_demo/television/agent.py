@@ -22,13 +22,13 @@ TOOLS = {
     "频道": "切换 下一台 上一台 返回原频道 查询",
     "播放": "播放 暂停 继续 快进 快退 从头播放 查询",
     "收藏": "收藏 取消收藏",
-    "页面": "首页 片库 收藏 设置 搜索",
+    "页面": " ".join(actions for actions, _ in model_tools.MENU["页面"]),
     # This mode picks a feature first. Offer one verb per effect within 直播.
     "直播": "打开直播 打开直播节目单",
     "其它": "追问 保持不变 查询",
 }
 READ_TOOLS = {"电视 音量 亮度 电源 WiFi 定时关机": "查询状态", "频道 节目": "查询节目"}
-PAGES = {"首页": "home", "直播": "guide", "片库": "library", "收藏": "saved", "搜索": "search"}
+PAGES = {**model_tools.PAGES, "直播": "guide"}
 PROGRAMME_QUESTION = re.compile(r"哪[台部首档集套]|多长时间|放的啥|播的啥|还剩多久|什么节目")
 JUMP_TIME = re.compile(r"(" + NUM + r")(分钟|秒)")
 SLEEP_TIME = re.compile(r"(半|" + NUM + r")(?:个)?(小时|钟头|分钟|分)")
@@ -43,7 +43,7 @@ def review_reason(reason):
 def schema(tools, *, numeric=True, action_first=False):
     branches = []
     for objects, actions in tools.items():
-        if objects in ("直播", "电源"):
+        if objects in ("直播", "电源", "页面"):
             # The same typed durations and live tools are available in either mode.
             for branch in model_tools.RESPONSE_FORMAT["json_schema"]["schema"]["oneOf"]:
                 fields = branch["properties"]
@@ -154,7 +154,8 @@ class LocalAgent:
                       "参数只填用户明确提到的频道名，否则留空。")
         else:
             prompt = ("你是智能电视助手，选择功能和操作，提取参数。功能和操作：" + instructions +
-                      "。参数只填用户指定的数字、频道名、片名或搜索词。想知道信息选查询。"
+                      "。参数只填用户指定的数字、频道名、片名或搜索词。频道参数填电视台名。"
+                      "播放参数只填节目名称或分类名称。页面操作只用于浏览。想知道信息选查询。"
                       "数值指定目标用设为，变化量才用增加或降低。"
                       "播放操作中，前进指定秒数选快进，后退指定秒数选快退。"
                       "定时关机填时长，保留单位。打开直播直接播放任意频道，节目单用于浏览。")
@@ -270,6 +271,10 @@ def resolve(plan, catalog, focus=""):
     if verb in ("暂停", "继续", "从头播放"):
         return Command({"暂停": "pause", "继续": "resume", "从头播放": "restart"}[verb], {})
     # The playback tool accepts both broadcast names and library titles.
+    if feature == "播放" and arg:
+        target = model_tools.watch_target(catalog, arg)
+        if target:
+            return target
     channel = lookup_channel(catalog, arg) if feature == "频道" else catalog.channel(channel_in(arg) or "")
     if channel:
         return Command("switch_channel", {"channel": channel.name})

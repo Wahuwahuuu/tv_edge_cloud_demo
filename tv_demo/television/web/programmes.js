@@ -2,6 +2,7 @@ import {icon} from './icons.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 export const pad = n => String(n).padStart(2, '0');
+export const genreLabel = genre => genre === '纪实' ? '纪录片' : genre === '动画' ? '动画片' : genre;
 export function clock(epoch) {
   const date = new Date(epoch * 1000);
   return pad(date.getHours()) + ':' + pad(date.getMinutes());
@@ -27,7 +28,7 @@ export function airBar(ch, item) {
 }
 export function filmCard(item, resume) {
   const progress = resume[item.id];
-  const caption = progress ? '已看 ' + timecode(progress) : item.genre;
+  const caption = progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
   const length = item.seconds > 0 ? `<span class="timeTag">${timecode(item.seconds)}</span>` : '';
   return `<div class="cardFrame">
     <button class="tile" data-film="${esc(item.id)}" aria-label="播放${esc(item.title)}" title="${esc(item.synopsis)}">
@@ -126,7 +127,7 @@ export function previewFeature(item) {
 }
 export function metadata(item) {
   const year = item.tags.match(/\b(19|20)\d\d\b/)?.[0];
-  const tags = spotlight[item.id]?.slice(1) || [item.genre];
+  const tags = spotlight[item.id]?.slice(1) || [genreLabel(item.genre)];
   return [year,...tags,duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
 
@@ -181,17 +182,20 @@ export function shelves(state, library, films, stations) {
     ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
     ['电影放映厅',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
-    ['动画与童趣',['动画','少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
+    ['动画片',['动画']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
     const entries = library.filter(item=>genres.includes(item.genre));
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
       return shelf('接着看 · 电影精选','collection0',picks.map(item=>filmCard(item,state.resume)).join(''),
-        all('data-history="true"','观看记录'));
+        all('data-history="true"','观看记录')+all('data-page="movies"','全部电影'));
     }
+    const destination = {'电影':'movies','纪实':'documentaries'}[genres[0]];
+    const link = destination ? `data-page="${destination}"` : `data-category="${genres[0]}"`;
+    const shuffle = genres[0]==='动画' ? `<button class="surf" data-play-genre="动画">${icon('shuffle')}随便看</button>` : '';
     return shelf(title, 'collection'+i, entries.map(item=>filmCard(item,state.resume)).join(''),
-      genres.length===1?all(`data-category="${genres[0]}"`,'更多'):'');
+      shuffle+all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
   return live+recent+lists.slice(0,2).join('')+rotation+lists.slice(2).join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));

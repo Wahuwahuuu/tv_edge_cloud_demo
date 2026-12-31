@@ -55,28 +55,34 @@ def main():
         return
     if platform.system() != "Darwin":
         raise SystemExit("请运行 python3 -m tv_demo tv --open")
-    bin_dir = APP / "Contents/MacOS"
-    resources = APP / "Contents/Resources"
+    build_macos(APP, platform.machine())
+    print(APP)
+
+
+def build_macos(app, arch, version="1.0"):
+    """Build into a caller-owned directory so a release never replaces the user's application."""
+    bin_dir = app / "Contents/MacOS"
+    resources = app / "Contents/Resources"
     for d in (bin_dir, resources):
         d.mkdir(parents=True, exist_ok=True)
-    run("xcrun", "swiftc", "-swift-version", "5", "-target", platform.machine()+"-apple-macosx13.0",
+    run("xcrun", "swiftc", "-swift-version", "5", "-target", arch+"-apple-macosx13.0",
         "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift", SOURCE / "macos/ProviderView.swift",
         "-o", bin_dir / NAME)
     info = {
         "CFBundleName": NAME, "CFBundleDisplayName": NAME,
         "CFBundleIdentifier": "local.tv-edge-cloud-demo.television",
         "CFBundlePackageType": "APPL", "CFBundleExecutable": NAME,
-        "CFBundleIconFile": "Television.icns", "CFBundleShortVersionString": "1.0",
+        "CFBundleIconFile": "Television.icns", "CFBundleShortVersionString": version,
         "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
         "NSHighResolutionCapable": True,
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
         "NSMicrophoneUsageDescription": "按下语音键后，用麦克风接收电视指令。",
         "NSSpeechRecognitionUsageDescription": "仅用本机中文识别将语音转换为电视指令。",
     }
-    (APP / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     icon(resources / "Television.icns")
-    run("codesign", "--force", "--sign", "-", APP)
-    print(APP)
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--deep", "--strict", app)
 
 
 if __name__ == "__main__":

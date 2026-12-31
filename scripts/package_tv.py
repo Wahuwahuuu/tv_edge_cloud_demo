@@ -1,4 +1,4 @@
-"""Create a private portable TV distribution from an explicit set of runtime files."""
+"""Build a portable TV ZIP from an explicit set of files, without the checkout or user state."""
 from __future__ import annotations
 
 import argparse
@@ -11,105 +11,186 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tv_demo.television.catalog import PROGRAMMES
 from tv_demo.television.server import HOME, MODEL
-from scripts.prepare_tv_runtime import member
+
+DATA = "outputs/television"
+MODEL_LICENSE = Path("docs/licenses/Qwen3-0.6B-GGUF-LICENSE.txt")
+LAUNCHERS = {
+    "windows-x64": ("Windows.cmd", '@"%~dp0scripts\\start-tv.cmd" %*\r\n', "Windows x64　双击 Windows.cmd"),
+    "linux-x64": ("Linux.sh", '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec /bin/sh scripts/start-tv.sh "$@"\n',
+                  "Linux x64　在此目录执行 sh Linux.sh"),
+    "macos-arm64": ("macOS.command", '#!/bin/zsh\ncd "$(dirname "$0")" || exit 1\n'
+                    'exec /bin/zsh scripts/启动电视.command "$@"\n', "Mac Apple 芯片　双击 macOS.command"),
+}
+# Keep local experiments, other launchers and untracked files out of a distribution.
+MODULES = {
+    "tv_demo": "__init__ __main__",
+    "tv_demo/context": "__init__ context_adapter",
+    "tv_demo/runtime": "__init__ agent_runtime tv_policy",
+    "tv_demo/simulator": "__init__ tools tv_state",
+    "tv_demo/television": "__init__ agent broadcasts catalog channel_review desktop device live_stream "
+                          "model_tools server session",
+}
+WEB = ("broadcast.js channel_picker.js collections.css collections.js guide.js icons.js index.html "
+       "logo.svg programmes.js television.css timer.js tv.css tv.js").split()
+APP_FILES = ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV")
 
 
-def software():
-    """The distributed program has no access to repo history or evaluation runs."""
-    yield ROOT / "tv_demo/__init__.py"
-    yield ROOT / "tv_demo/__main__.py"
-    for subdir in ("television", "runtime", "simulator", "context"):
-        yield from sorted((ROOT / "tv_demo" / subdir).glob("*.py"))
-    for subdir, exts in (("web", {".html", ".css", ".js", ".svg"}), ("macos", {".swift"})):
-        for path in sorted((ROOT / "tv_demo/television" / subdir).iterdir()):
-            if path.suffix in exts and not path.name.startswith("."):
-                yield path
-    for name in ("start-tv.cmd", "start-tv.sh", "启动电视.command", "prepare_tv_runtime.py",
-                 "prepare_tv_media.py", "build_tv_app.py"):
+def software(targets):
+    for directory, names in MODULES.items():
+        for name in names.split():
+            yield ROOT / directory / (name + ".py")
+    for name in WEB:
+        yield ROOT / "tv_demo/television/web" / name
+    if "windows-x64" in targets:
+        yield ROOT / "scripts/start-tv.cmd"
+    if "linux-x64" in targets or "macos-arm64" in targets:
+        yield ROOT / "scripts/start-tv.sh"
+    if "macos-arm64" in targets:
+        yield ROOT / "scripts/启动电视.command"
+        for name in ("LocalSpeech.swift", "ProviderView.swift", "main.swift"):
+            yield ROOT / "tv_demo/television/macos" / name
+    for name in ("prepare_tv_runtime.py", "prepare_tv_media.py", "build_tv_app.py"):
         yield ROOT / "scripts" / name
     for name in ("跨平台运行.md", "电视使用与开发.md", "电视直播.md", "节目来源.md"):
         yield ROOT / "docs" / name
 
 
-def resources(home):
-    """Only the original demo programmes and their covers. No user imports or runtime preferences."""
-    for key in sorted(PROGRAMMES):
-        for suffix in (".mp4", ".jpg", ".json"):
-            path = home / "media" / (key + suffix)
-            yield path, path.relative_to(home)
-    yield home / "models" / (MODEL + ".gguf"), Path("models") / (MODEL + ".gguf")
-    for target in ("windows-x64", "linux-x64", "macos-arm64"):
-        path = home / "bin" / target
-        engine = path if target != "macos-arm64" else home / "bin/llama"
-        suffix = ".exe" if target == "windows-x64" else ""
-        for binary in (engine / ("llama-server" + suffix), path / ("ffmpeg" + suffix)):
-            if not binary.is_file():
-                raise FileNotFoundError(binary)
-        for item in sorted(engine.iterdir()):
-            base = item.name
-            if not (member(base, "llama") or (target == "macos-arm64" and base.endswith(".dylib"))):
-                continue
-            if item.resolve().parent != engine.resolve():
-                raise ValueError(f"运行文件必须在引擎目录中 {base}")
-            # Flatten shared-library symlinks. ZIP extraction on Windows cannot rely on them.
-            yield item.resolve(), Path("bin") / target / base
-        for base in ("ffmpeg" + suffix, "LICENSE-FFmpeg.txt", "SOURCES.txt"):
-            yield path / base, Path("bin") / target / base
+# CPU builds from prepare_tv_runtime.py (llama.cpp b13304 and embedded CPython 3.14).
+# Name every component. A missing DLL must fail the build, and an unrelated .exe,
+# .zip or .dylib dropped in these directories must never enter the package.
+CPU_VARIANTS = ("alderlake cannonlake cascadelake cooperlake haswell icelake ivybridge piledriver "
+                "sandybridge sapphirerapids skylakex sse42 x64 zen4").split()
+PYTHON_FILES = ("LICENSE.txt _asyncio.pyd _bz2.pyd _ctypes.pyd _decimal.pyd _elementtree.pyd _hashlib.pyd "
+                "_lzma.pyd _multiprocessing.pyd _overlapped.pyd _queue.pyd _remote_debugging.pyd _socket.pyd "
+                "_sqlite3.pyd _ssl.pyd _uuid.pyd _wmi.pyd _zoneinfo.pyd _zstd.pyd libcrypto-3.dll libffi-8.dll "
+                "libssl-3.dll libtommath.dll pyexpat.pyd python.cat python.exe python3.dll python314._pth "
+                "python314.dll python314.zip pythonw.exe select.pyd sqlite3.dll unicodedata.pyd "
+                "vcruntime140.dll vcruntime140_1.dll winsound.pyd").split()
 
-    windows = home / "bin/windows-x64"
-    for required in ("python/python.exe", "python/python314._pth", "python/python314.zip",
-                     "optional/vc_redist.x64.exe"):
-        if not (windows / required).is_file():
-            raise FileNotFoundError(windows / required)
-    for item in sorted((windows / "python").iterdir()):
-        if item.suffix.lower() in (".pyd", ".dll", ".exe", ".zip", "._pth", ".cat") or item.name == "LICENSE.txt":
+
+def engine_names(target):
+    yield "LICENSE"
+    yield "llama-server.exe" if target == "windows-x64" else "llama-server"
+    if target == "macos-arm64":
+        yield "libllama-server-impl.dylib"
+        for name in ("llama", "llama-common", "mtmd", "ggml", "ggml-base", "ggml-blas",
+                     "ggml-cpu", "ggml-metal", "ggml-rpc"):
+            yield f"lib{name}.1.dylib"
+        return
+    if target == "windows-x64":
+        yield from ("LICENSE-LLVM-OpenMP", "libomp.dll", "llama-server-impl.dll", "llama-common.dll",
+                    "llama.dll", "ggml.dll", "ggml-base.dll", "ggml-rpc.dll", "mtmd.dll")
+        for arch in CPU_VARIANTS:
+            yield f"ggml-cpu-{arch}.dll"
+    elif target == "linux-x64":
+        yield from ("libllama-server-impl.so", "libllama-common.so.1", "libllama.so.1", "libmtmd.so.1",
+                    "libggml.so.1", "libggml-base.so.1", "libggml-rpc.so")
+        for arch in CPU_VARIANTS:
+            yield f"libggml-cpu-{arch}.so"
+    else:
+        raise ValueError(f"未知平台 {target}")
+
+
+def runtime_files(home, target, *, include_app=True):
+    directory = home / "bin" / target
+    engine = directory
+    if target == "macos-arm64" and not (directory / "llama-server").exists():
+        engine = home / "bin/llama"
+    for name in engine_names(target):
+        path = engine / name
+        # Preserve the library's loader name while flattening a local symlink.
+        if path.is_symlink() and name.endswith((".dylib", ".so.1")):
+            path = path.resolve(strict=True)
+            if path.parent != engine.resolve():
+                raise ValueError(f"运行库指向引擎目录外 {name}")
+        yield path, Path("bin") / target / name
+    for name in ("ffmpeg.exe" if target == "windows-x64" else "ffmpeg", "LICENSE-FFmpeg.txt", "SOURCES.txt"):
+        yield directory / name, Path("bin") / target / name
+    if target == "windows-x64":
+        for name in PYTHON_FILES:
+            item = directory / "python" / name
             yield item, item.relative_to(home)
-    redist = windows / "optional/vc_redist.x64.exe"
-    yield redist, redist.relative_to(home)
-    for rel in ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV"):
-        app = home / "SparkLabTV.app/Contents" / rel
-        yield app, app.relative_to(home)
+        redist = directory / "optional/vc_redist.x64.exe"
+        yield redist, redist.relative_to(home)
+    if target == "macos-arm64" and include_app:
+        for rel in APP_FILES:
+            item = home / "SparkLabTV.app/Contents" / rel
+            yield item, item.relative_to(home)
+
+
+def media_files(home, programmes):
+    for key in sorted(programmes):
+        for suffix in (".mp4", ".jpg", ".json"):
+            item = home / "media" / (key + suffix)
+            yield item, item.relative_to(home)
+
+
+def checked(path, root):
+    if path.is_symlink() or not path.is_file():
+        raise FileNotFoundError(path)
+    if path.resolve() != root.resolve() / path.relative_to(root):
+        raise ValueError(f"文件路径经过符号链接 {path}")
+    if not path.stat().st_size:
+        raise ValueError(f"文件为空 {path}")
+    return path
+
+
+def app_files(targets, description):
+    files = {p.relative_to(ROOT).as_posix(): checked(p, ROOT) for p in software(targets)}
+    # The checkout's build and evaluation sections link to files we do not ship.
+    for name, stop in (("跨平台运行.md", "## 从源码准备与验证"),
+                       ("电视使用与开发.md", "## 接入新的电视业务"), ("电视直播.md", None)):
+        key = "docs/" + name
+        text = files[key].read_text(encoding="utf-8")
+        if stop:
+            text = text.partition("\n" + stop)[0]
+        files[key] = text.replace("(../README.md)", "(跨平台运行.md)").encode("utf-8")
+    lines = ["SparkLabTV", "", description, "", "请先完整解压到可写目录。不要直接在压缩包里启动。"]
+    for target in targets:
+        name, script, instruction = LAUNCHERS[target]
+        files[name] = script.encode("utf-8")
+        lines.append(instruction)
+    lines.extend(("", "按 / 输入指令，方向键和回车选节目，Esc 返回。首次使用与问题排查见 docs/跨平台运行.md。", ""))
+    files["先读我.txt"] = "\r\n".join(lines).encode("utf-8-sig")
+    return files
+
+
+def write_zip(target, files, prefix="SparkLabTV"):
+    """Write reproducible paths, timestamps and permissions, streaming large assets."""
+    with zipfile.ZipFile(target, "x") as archive:
+        for name, source in sorted(files.items()):
+            info = zipfile.ZipInfo(f"{prefix}/{name}")
+            info.create_system = 3
+            rel = Path(name)
+            executable = rel.suffix in (".sh", ".command") or rel.name in ("llama-server", "ffmpeg", "SparkLabTV")
+            info.external_attr = (0o100755 if executable else 0o100644) << 16
+            info.compress_type = (zipfile.ZIP_STORED if rel.suffix in (".mp4", ".jpg", ".gguf", ".zip")
+                                  else zipfile.ZIP_DEFLATED)
+            if isinstance(source, bytes):
+                archive.writestr(info, source)
+            elif rel.suffix == ".cmd":
+                archive.writestr(info, source.read_text(encoding="utf-8").replace("\n", "\r\n").encode())
+            else:
+                info.file_size = source.stat().st_size
+                with source.open("rb") as src, archive.open(info, "w") as dest:
+                    shutil.copyfileobj(src, dest, length=1024 * 1024)
 
 
 def pack(target, home, full):
-    source = [(path, path.relative_to(ROOT)) for path in software()]
+    description = ("此为自用迁移包，包含演示节目、模型和运行文件，请勿上传或直接发布。"
+                   if full else "此为程序包，片库、模型和各平台运行文件需另行准备。")
+    files = app_files(LAUNCHERS, description)
     if full:
-        source += [(path, Path("outputs/television") / name) for path, name in resources(home)]
-    for path, _ in source:
-        if path.is_symlink() or not path.is_file():
-            raise FileNotFoundError(path)
+        files[MODEL_LICENSE.as_posix()] = checked(ROOT / MODEL_LICENSE, ROOT)
+        model = home / "models" / (MODEL + ".gguf")
+        files[f"{DATA}/models/{model.name}"] = checked(model, home)
+        for path, rel in media_files(home, PROGRAMMES):
+            files[f"{DATA}/{rel.as_posix()}"] = checked(path, home)
+        for platform in LAUNCHERS:
+            for path, rel in runtime_files(home, platform):
+                files[f"{DATA}/{rel.as_posix()}"] = checked(path, home)
     target.parent.mkdir(parents=True, exist_ok=True)
-    prefix = "SparkLabTV/"
-    with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
-        def text(name, data, executable=False):
-            info = zipfile.ZipInfo(prefix + name)
-            info.create_system = 3
-            info.external_attr = (0o100755 if executable else 0o100644) << 16
-            archive.writestr(info, data.encode("utf-8"))
-        text("Windows.cmd", '@"%~dp0scripts\\start-tv.cmd" %*\r\n')
-        text("Linux.sh", '#!/bin/sh\ncd "$(dirname "$0")" || exit 1\nexec /bin/sh scripts/start-tv.sh "$@"\n', True)
-        text("macOS.command", '#!/bin/zsh\ncd "$(dirname "$0")" || exit 1\nexec /bin/zsh scripts/启动电视.command "$@"\n', True)
-        description = ("此为自用迁移包，包含演示节目、模型和运行文件，请勿上传或直接发布。"
-                       if full else "此为程序包，片库、模型和各平台运行文件需另行准备。")
-        text("先读我.txt", "\ufeffSparkLabTV\r\n\r\n" + description + "\r\n"
-             "请先完整解压到可写目录。不要直接在压缩包里启动。\r\n"
-             "Windows x64　双击 Windows.cmd\r\n"
-             "Linux x64　在此目录执行 sh Linux.sh\r\n"
-             "Mac　双击 macOS.command，或用终端执行 zsh macOS.command\r\n\r\n"
-             "按 / 输入指令，方向键和回车选节目，Esc 返回。首次使用与问题排查见 docs/跨平台运行.md。\r\n")
-        for path, rel in source:
-            name = prefix + rel.as_posix()
-            if path.suffix == ".cmd":
-                text(rel.as_posix(), path.read_text(encoding="utf-8").replace("\n", "\r\n"))
-                continue
-            info = zipfile.ZipInfo.from_file(path, name)
-            info.create_system = 3
-            executable = path.suffix in (".sh", ".command") or path.name in ("llama-server", "ffmpeg", "SparkLabTV")
-            info.external_attr = (0o100755 if executable else 0o100644) << 16
-            info.compress_type = (zipfile.ZIP_STORED if path.suffix in (".mp4", ".jpg", ".gguf", ".zip")
-                                  else zipfile.ZIP_DEFLATED)
-            with path.open("rb") as src, archive.open(info, "w") as dest:
-                shutil.copyfileobj(src, dest, length=1024 * 1024)
+    write_zip(target, files)
     print(target, f"{target.stat().st_size / 1024**2:.1f} MiB")
 
 

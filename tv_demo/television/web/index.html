@@ -15,10 +15,12 @@
     <header>
       <button class="brand" data-page="home" aria-label="SparkLabTV 首页"><img src="/logo.svg" alt=""><span>SparkLab<b>TV</b></span></button>
       <nav aria-label="电视导航">
-        <button data-page="home">首页</button><button data-page="guide">直播</button>
+        <button data-page="home">首页</button><button data-page="guide">直播<i></i></button>
+        <button data-category="电影">电影</button><button data-category="纪实">纪录片</button>
         <button data-page="library">片库</button><button data-page="saved">我的</button>
       </nav>
       <div class="indicators">
+        <button data-ui="timer" class="timerBadge" hidden></button>
         <button data-page="search" data-icon="search" aria-label="搜索节目" title="搜索"></button>
         <button data-ui="settings" data-icon="settings" aria-label="电视设置" title="电视设置"></button>
         <button data-ui="fullscreen" data-icon="full" aria-label="全屏" title="全屏 F"></button>
@@ -29,10 +31,12 @@
     <section id="cinema" aria-label="播放器" hidden>
       <video id="video" preload="metadata" playsinline></video>
       <div id="videoNotice" hidden></div>
+      <div id="station" hidden></div>
       <div id="playerUI">
         <div class="movieTop">
           <button data-ui="back" class="circle" data-icon="back" aria-label="返回"></button>
           <div><div id="nowType"></div><h2 id="nowName"></h2></div>
+          <button data-ui="timer" class="timerBadge" hidden></button>
           <button data-ui="favorite" class="circle" id="playerHeart" aria-label="收藏"></button>
           <button data-ui="remote" class="circle" data-icon="remote" aria-label="遥控器"></button>
           <button data-ui="settings" class="circle" data-icon="settings" aria-label="设置"></button>
@@ -50,6 +54,7 @@
               <button data-ui="forward" data-icon="forward" aria-label="快进十秒"></button>
             </div>
             <button id="goLive" data-ui="goLive" hidden>回到直播</button>
+            <button id="surf" data-ui="surf" title="随便看一个频道" hidden></button>
             <button data-ui="channelList" data-icon="list" aria-label="选台" title="选台"></button>
             <button data-ui="fullscreen" data-icon="full" aria-label="播放器全屏"></button>
           </div>
@@ -68,11 +73,18 @@
       <button type="button" data-ui="voice" data-icon="mic" aria-label="语音输入" title="语音输入"></button>
       <button type="submit" id="send" data-icon="send" aria-label="发送指令" title="发送"></button>
     </form>
-    <div class="shortcuts"><button data-ui="remote"><span data-icon="remote"></span>遥控器</button></div>
+    <div class="shortcuts">
+      <button data-ui="timer" class="timerKey"><span data-icon="timer"></span>定时</button>
+      <button data-ui="remote"><span data-icon="remote"></span>遥控器</button>
+    </div>
   </footer>
   <div id="floating">
     <div id="feedback" role="status" hidden></div>
     <div id="meter" hidden></div>
+  </div>
+  <div id="countdown" role="status" hidden>
+    <span data-icon="timer"></span><span id="timerWarning"></span>
+    <button data-ui="cancelTimer">取消关机</button>
   </div>
   <section id="sleep" hidden>
     <button data-ui="wake" class="circle" data-icon="power" aria-label="打开电视"></button>

@@ -24,11 +24,23 @@ class Session:
 
     def state(self, guide=False):
         with self.lock:
+            self.tick()
             s = self.tv.state()
             if guide:
                 s["guide"] = self.tv.catalog.guide(s["time"])
                 s["library_size"] = len(self.tv.catalog.items)
             return s
+
+    def tick(self):
+        """The server owns the sleep clock, including when there are no UI polls."""
+        with self.lock:
+            if self.tv.sleep_at is None or self.tv.clock() < self.tv.sleep_at:
+                return
+            before = self.tv.state()
+            command = Command("power_control", {"action": "off"})
+            self.tv.apply(command)
+            self.history, self.history_mode, self.asked = [], None, False
+            self._log({"source": "timer", "tool": asdict(command)}, before, "done", "定时结束，电视已关机")
 
     def library(self, discover=False):
         with self.lock:
@@ -46,7 +58,8 @@ class Session:
     def _log(self, trace, before, result, reply, preview=None):
         s = self.state(guide=True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
-        fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword", "favorites")
+        fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
+                  "favorites", "sleep_at")
         trace["changes"] = {key: [before[key], s[key]] for key in fields if before[key] != s[key]}
         if before["playing"]["serial"] != s["playing"]["serial"]:
             trace["changes"]["playing"] = [before["playing"], s["playing"]]
@@ -145,7 +158,7 @@ class Session:
         trace = {"source": "model", "model": self.agent.model, "mode": mode, "preview": preview_only,
                  "query": query, "observation": observation, "focus": focus,
                  "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
-                                                   "muted", "wifi_enabled", "playing")}}
+                                                   "muted", "wifi_enabled", "playing", "sleep_at")}}
         try:
             trace.update(self.agent.propose(query, observation, history, before["muted"], mode))
         except InvalidPlan as exc:
@@ -157,7 +170,8 @@ class Session:
             with self.lock:
                 return self._log(trace, self.state(), "offline", str(exc))
         with self.lock:
-            if before["rev"] != self.tv.revision or playing.get("id") != self.state()["playing"].get("id"):
+            current = self.state()
+            if before["rev"] != current["rev"] or playing.get("id") != current["playing"].get("id"):
                 trace["stage"] = "state"
                 return self._log(trace, self.state(), "stale", "电视已变化，之前的指令未执行")
             try:

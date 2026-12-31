@@ -58,7 +58,8 @@ class ModelModes(unittest.TestCase):
         self.assertEqual(self.request.call_count, 7)
 
     def test_pure_binding_covers_every_declared_action(self):
-        samples = {"amount": "25", "seconds": "14", "optional": "", "text": "测试", "empty": ""}
+        samples = {"amount": "25", "seconds": "14", "duration": "半小时",
+                   "optional": "", "text": "测试", "empty": ""}
         for (feature, action), kind in model_tools.ARGUMENTS.items():
             with self.subTest(feature=feature, action=action):
                 arg = "CCTV-1" if action == "切换" else samples[kind]

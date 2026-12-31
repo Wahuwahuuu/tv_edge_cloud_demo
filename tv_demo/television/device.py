@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+import random
 import time
 from typing import Optional
 
@@ -14,7 +15,7 @@ from tv_demo.simulator.tools import execute_tv_tool
 from tv_demo.simulator.tv_state import MockTVState
 from .catalog import Catalog
 
-PAGES = {"home": "首页", "guide": "直播", "library": "片库", "saved": "我的", "search": "搜索"}
+PAGES = {"home": "首页", "guide": "直播节目单", "library": "点播片库", "saved": "我的", "search": "搜索"}
 HARDWARE = {"set_volume", "set_brightness", "power_control", "toggle_wifi", "switch_channel"}
 
 
@@ -54,6 +55,8 @@ class Television:
         self.anchor = clock()
         self.offset = 0.0
         self.media_serial = 0
+        self.sleep_at = None
+        self.tuner = random.Random()
         if preferences and preferences.exists():
             saved = json.loads(preferences.read_text(encoding="utf-8"))
             self.favorites = [k for k in saved.get("favorites", []) if k in catalog.items]
@@ -76,6 +79,8 @@ class Television:
         other = copy(self)
         other.preferences = None
         other.clock = lambda: at
+        other.tuner = random.Random()
+        other.tuner.setstate(self.tuner.getstate())
         other.tv = copy(self.tv)
         other.tv.mutation_log = list(self.tv.mutation_log)
         other.favorites = self.favorites.copy()
@@ -106,6 +111,7 @@ class Television:
     def state(self):
         now = self.clock()
         return {**self.tv.snapshot(), "rev": self.revision, "page": self.page, "keyword": self.keyword,
+                "sleep_at": self.sleep_at,
                 "muted": self.muted, "favorites": list(self.favorites), "resume": dict(self.resume),
                 "playing": {**self.playback(now), "mode": self.mode, "paused": self.paused,
                             "serial": self.media_serial}, "time": now}
@@ -153,12 +159,37 @@ class Television:
         current = self.playback(self.clock())
         return channel.name + " · " + self.catalog.items[current["id"]].title
 
+    def _play_live(self):
+        """Tune now, without needing a channel name or opening a guide first."""
+        options = list(self.catalog.channels.values())
+        if not options:
+            raise Unavailable("还没有可播放的频道，请先添加有时长的节目")
+        if self.mode == "live" and len(options) > 1:
+            options.remove(self.channel())
+        # Prefer programmes with time left to watch. The broadcast clock keeps running.
+        now = self.clock()
+        choices = []
+        for channel in options:
+            p = channel.airing(now, self.catalog.items)
+            length = self.catalog.items[p["id"]].seconds
+            if length - p["position"] > min(210, max(8, length * .24)):
+                choices.append(channel)
+        return self._tune(self.tuner.choice(choices or options))
+
+    def timer_status(self):
+        if self.sleep_at is None:
+            return "未设置定时关机"
+        left = max(0, math.ceil((self.sleep_at - self.clock()) / 60))
+        end = time.strftime("%H:%M", time.localtime(self.sleep_at))
+        return f"将在 {end} 关机，还剩 {left} 分钟"
+
     def _hardware(self, name, args):
         if not valid_write_args(name, args):
             raise Unavailable("电视参数无效")
         if name == "switch_channel":
             return self._tune(self.catalog.channel(args["channel"]))
         if name == "power_control" and args["action"] != "on":
+            self.sleep_at = None
             self._browse("home")
         result = execute_tv_tool(self.tv, name, args)
         if not result["ok"]:
@@ -196,6 +227,8 @@ class Television:
         return "已跳转到 " + time.strftime("%M:%S", time.gmtime(self.playback(now)["position"]))
 
     def describe(self, channel="", field=""):
+        if field == "定时关机":
+            return self.timer_status()
         if channel:
             ch = self.catalog.channel(channel)
             if not ch:
@@ -217,7 +250,8 @@ class Television:
         if field in fields:
             return fields[field]
         if field == "电源" or self.tv.power != "ON":
-            return {"ON": "已开机", "OFF": "已关机", "STANDBY": "待机中"}[self.tv.power]
+            power = {"ON": "已开机", "OFF": "已关机", "STANDBY": "待机中"}[self.tv.power]
+            return power + (" · " + self.timer_status() if self.sleep_at else "")
         if field in ("节目", "频道", "播放", "电视"):
             if self.mode == "live":
                 program += " · 下一档《" + self.catalog.items[current["next"]].title + "》"
@@ -228,16 +262,33 @@ class Television:
                     program += f" · 还剩 {remaining//60} 分 {remaining%60} 秒"
             if field != "电视":
                 return program
+        if self.sleep_at is not None:
+            fields["定时关机"] = self.timer_status()
         return " · ".join([program, *fields.values()])
 
     def apply(self, command: Command):
         name, args = command.name, command.args
+        if name in ("play_live", "cancel_sleep_timer") and args:
+            raise Unavailable("该操作不接受参数")
         if self.tv.power != "ON" and name not in ("power_control", "status"):
             raise Unavailable("请先打开电视")
         if name == "status":
             return self.describe(args.get("channel", ""), args.get("field", ""))
         if name in HARDWARE:
             reply = self._hardware(name, args)
+        elif name == "play_live":
+            reply = self._play_live()
+        elif name == "set_sleep_timer":
+            if set(args) != {"minutes"}:
+                raise Unavailable("请指定定时关机的分钟数")
+            minutes = bounded_int(args["minutes"], 1, 720)
+            self.sleep_at = self.clock() + minutes * 60
+            reply = self.timer_status()
+        elif name == "cancel_sleep_timer":
+            if self.sleep_at is None:
+                return self.timer_status()
+            self.sleep_at = None
+            reply = "已取消定时关机"
         elif name == "mute":
             if type(args.get("enabled")) is not bool:
                 raise Unavailable("缺少静音状态")

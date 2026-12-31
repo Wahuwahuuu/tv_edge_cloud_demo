@@ -7,7 +7,7 @@ import re
 import time
 
 from tv_demo.runtime.agent_runtime import check_prewrite_permission_gate, RuntimeConfig
-from tv_demo.runtime.tv_policy import (EXTERNAL, FUTURE, NEGATIVE, NUM, channel_in,
+from tv_demo.runtime.tv_policy import (EXTERNAL, FUTURE, NEGATIVE, NUM, POWER_WORD, channel_in,
                                       compact, inspect_request, number, question)
 from . import model_tools
 from .device import Command, HARDWARE, Unavailable
@@ -18,22 +18,45 @@ GUARDED = "guarded"
 TOOLS = {
     "音量 亮度": "设为 增加 降低 查询",
     "静音 WiFi": "打开 关闭 查询",
-    "电源": "关机 开机 待机 查询",
+    "电源": " ".join(actions for actions, _ in model_tools.MENU["电源"]),
     "频道": "切换 下一台 上一台 返回原频道 查询",
     "播放": "播放 暂停 继续 快进 快退 从头播放 查询",
     "收藏": "收藏 取消收藏",
-    "页面": "首页 直播 片库 收藏 设置 搜索",
+    "页面": "首页 片库 收藏 设置 搜索",
+    # This mode picks a feature first. Offer one verb per effect within 直播.
+    "直播": "打开直播 打开直播节目单",
     "其它": "追问 保持不变 查询",
 }
-READ_TOOLS = {"电视 音量 亮度 电源 WiFi": "查询状态", "频道 节目": "查询节目"}
+READ_TOOLS = {"电视 音量 亮度 电源 WiFi 定时关机": "查询状态", "频道 节目": "查询节目"}
 PAGES = {"首页": "home", "直播": "guide", "片库": "library", "收藏": "saved", "搜索": "search"}
 PROGRAMME_QUESTION = re.compile(r"哪[台部首档集套]|多长时间|放的啥|播的啥|还剩多久|什么节目")
 JUMP_TIME = re.compile(r"(" + NUM + r")(分钟|秒)")
+SLEEP_TIME = re.compile(r"(半|" + NUM + r")(?:个)?(小时|钟头|分钟|分)")
+
+
+def review_reason(reason):
+    # The old benchmark has no timer. This television does, but immediate power
+    # changes are still forbidden when reviewing a deferred request.
+    return reason.replace("本机没有定时工具，禁止立即执行", "延时请求不能立即执行")
 
 
 def schema(tools, *, numeric=True, action_first=False):
     branches = []
     for objects, actions in tools.items():
+        if objects in ("直播", "电源"):
+            # The same typed durations and live tools are available in either mode.
+            for branch in model_tools.RESPONSE_FORMAT["json_schema"]["schema"]["oneOf"]:
+                fields = branch["properties"]
+                if fields["功能"]["enum"] != [objects]:
+                    continue
+                allowed = [a for a in fields["操作"]["enum"] if a in actions.split()]
+                if not allowed:
+                    continue
+                fields = {**fields, "操作": {"enum": allowed}}
+                if not action_first:
+                    fields = {k: fields[k] for k in ("功能", "操作", "参数")}
+                branches.append({**branch, "properties": fields, "required": list(fields)})
+            continue
         argument = {"type": "string"}
         if objects == "音量 亮度":
             # Do not let the model invent a magnitude when none was specified.
@@ -93,20 +116,31 @@ class LocalAgent:
 
     def propose(self, query, observation, history, muted=False, mode=PURE):
         if mode == PURE:
-            if muted:
-                observation += "，电视静音中"
-            messages = [{"role": "system", "content": model_tools.PROMPT}]
-            messages.extend(history[-2:])
-            messages.append({"role": "user", "content": observation + "\n用户：" + query})
-            return self._infer(messages, action_first=True)
+            return self._fixed_menu(query, observation, history, muted)
         if mode != GUARDED:
             raise Unavailable("未知助手模式")
         return self._propose_guarded(query, observation, history, muted)
+
+    def _fixed_menu(self, query, observation, history, muted):
+        if muted:
+            observation += "，电视静音中"
+        messages = [{"role": "system", "content": model_tools.PROMPT}]
+        messages.extend(history[-2:])
+        messages.append({"role": "user", "content": observation + "\n用户：" + query})
+        return self._infer(messages, action_first=True)
 
     def _propose_guarded(self, query, observation, history, muted):
         """Original interactive prompt, pre-filter and conditional second attempt."""
         scope = inspect_request(query, history)
         read_only = scope.kind == "query" or PROGRAMME_QUESTION.search(query)
+        clarification = bool(history and history[-1]["content"].endswith("？"))
+        if not read_only and FUTURE.search(query) and (POWER_WORD.search(query) or "睡眠" in query):
+            # Keep the full tool menu and let the model decide. The guard only
+            # verifies the returned operation and amount, never supplies either.
+            result = self._fixed_menu(query, observation, history if clarification else [], muted)
+            result["prefilter"] = {"kind": scope.kind, "read_only": False, "menu": "full",
+                                   "reason": "定时请求 · 核对关机方式与时长"}
+            return result
         tools = dict(READ_TOOLS if read_only else TOOLS)
         if "静音 WiFi" in tools:
             tools["WiFi"] = tools.pop("静音 WiFi")
@@ -122,11 +156,11 @@ class LocalAgent:
             prompt = ("你是智能电视助手，选择功能和操作，提取参数。功能和操作：" + instructions +
                       "。参数只填用户指定的数字、频道名、片名或搜索词。想知道信息选查询。"
                       "数值指定目标用设为，变化量才用增加或降低。"
-                      "播放操作中，前进指定秒数选快进，后退指定秒数选快退。")
+                      "播放操作中，前进指定秒数选快进，后退指定秒数选快退。"
+                      "定时关机填时长，保留单位。打开直播直接播放任意频道，节目单用于浏览。")
         # Unrelated previous values can be copied as new arguments by very small models.
         # Only send a previous turn when the agent explicitly asked for clarification.
         messages = [{"role": "system", "content": prompt}]
-        clarification = bool(history and history[-1]["content"].endswith("？"))
         if clarification:
             messages.extend(history[-2:])
         messages.append({"role": "user", "content": observation + "\n用户：" + query})
@@ -145,7 +179,7 @@ class LocalAgent:
             result["tokens"] = (result["tokens"] or 0) + (first["tokens"] or 0)
         # Show the evidence behind a restricted menu separately from the model's proposal.
         result["prefilter"] = {"kind": scope.kind, "tool": scope.tool, "args": scope.args,
-                               "reason": scope.reason, "read_only": bool(read_only), "numeric": numeric}
+                               "reason": review_reason(scope.reason), "read_only": bool(read_only), "numeric": numeric}
         return result
 
     def _infer(self, messages, tools=None, numeric=True, action_first=False):
@@ -196,6 +230,10 @@ def resolve(plan, catalog, focus=""):
     """Original guarded mapping, including defaults, aliases and playback lookup."""
     feature, verb, arg = (plan[k].strip() for k in ("功能", "操作", "参数"))
     arg = arg.strip("《》“”")
+    if feature in ("直播", "电源"):
+        command = model_tools.schedule_or_live(verb, arg)
+        if command:
+            return command
     if verb.startswith("查询"):
         target = lookup_channel(catalog, arg) if feature in ("频道", "节目") or channel_in(arg) else None
         if channel_in(arg) and not target:
@@ -235,6 +273,8 @@ def resolve(plan, catalog, focus=""):
     channel = lookup_channel(catalog, arg) if feature == "频道" else catalog.channel(channel_in(arg) or "")
     if channel:
         return Command("switch_channel", {"channel": channel.name})
+    if arg == "直播":
+        return Command("play_live", {})
     if arg in PAGES:
         return Command("navigate", {"page": PAGES[arg]})
     if feature == "频道":
@@ -254,6 +294,10 @@ def authorize(command, query, history, previous):
     name, args = command.name, command.args
     if name in ("status", "ask", "hold"):
         return
+    if name in ("power_control", "set_sleep_timer") and re.search(
+            r"(?:等到?|当|如果|一旦|要是)[^，。！？,]{1,24}(?:再|就|才|的时候)",
+            SLEEP_TIME.sub("", query)):
+        raise Unavailable("这台电视只能按时长关机，不能等待外部事件")
     if name in HARDWARE:
         plan = {"intent_type": "local_control", "planned_tool": name, "planned_args": args,
                 "missing_info": [], "verify_tools": []}
@@ -261,9 +305,28 @@ def authorize(command, query, history, previous):
             plan, name, set(), user_query=query, candidate_args=args, config=RuntimeConfig(backend="live"),
             history=history, previous_channel=previous)
         if not ok:
-            raise Unavailable(why.replace("写前门控拦截：", ""))
+            raise Unavailable(review_reason(why.replace("写前门控拦截：", "")))
         return
     q = compact(query)
+    if name in ("set_sleep_timer", "cancel_sleep_timer"):
+        # Guarded mode independently checks the duration. It never fills or fixes it.
+        cancel = name == "cancel_sleep_timer"
+        text = q.replace("取消", "") if cancel else q
+        if (EXTERNAL.search(q) or NEGATIVE.search(text) or question(q) or
+                not re.search("关机|关闭电视|关电视|关掉电视|睡眠定时", q)):
+            raise Unavailable("没有明确授权更改本机定时关机")
+        if cancel:
+            if "取消" not in q or not re.search("定时|倒计时|延时|预约", q):
+                raise Unavailable("没有明确要求取消定时")
+            return
+        times = SLEEP_TIME.findall(q)
+        if len(times) != 1:
+            raise Unavailable("请明确指定一个关机时长")
+        value, unit = times[0]
+        minutes = (0.5 if value == "半" else number(value)) * (60 if unit in ("小时", "钟头") else 1)
+        if args["minutes"] != minutes:
+            raise Unavailable("定时关机时长与原话不一致")
+        return
     if name == "mute" and not args["enabled"]:
         q = q.replace("取消静音", "恢复声音")
     if name == "favorite" and not args["enabled"]:
@@ -280,6 +343,8 @@ def authorize(command, query, history, previous):
     if (EXTERNAL.search(q) or FUTURE.search(q) or NEGATIVE.search(q) or PROGRAMME_QUESTION.search(q)
             or question(q) or inspect_request(q, history).kind in ("external", "deferred", "preserve")):
         raise Unavailable("这句话没有授权立即操作电视")
+    if name == "play_live" and (channel_in(q) or "节目单" in q or not re.search("直播|频道|换.*台|看.*台", q)):
+        raise Unavailable("没有明确请求收看任意直播频道")
     if name in ("pause", "resume", "restart", "skip", "watch"):
         jump = JUMP_TIME.search(q)
         if name != "skip" and jump and re.search("跳|进|退|倒|回|向前|向后", q):

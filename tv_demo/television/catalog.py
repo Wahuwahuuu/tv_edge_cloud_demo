@@ -35,21 +35,91 @@ PROGRAMMES = {
     "pets": ("毛茸茸的朋友", "少儿", "小猫 小狗 宠物 萌宠 动物 猫咪", "看看小猫的一天，再跟着小狗到户外走走。"),
     "keys": ("黑白之间", "音乐", "钢琴 琴键 现场 乐器 演奏 听歌", "跟随琴键上的双手，感受指尖流动的节拍。"),
     "falls": ("林间飞瀑", "旅行", "森林 瀑布 绿树 风光 徒步 自然", "飞越茂密的森林，沿着水声寻找山间的瀑布。"),
+    "sintel": ("辛特尔", "电影", "Sintel 寻龙 少女 奇幻 冒险 动画 2010",
+               "少女救下一只受伤的幼龙。为了找回失散的伙伴，她独自穿过荒漠与雪山。",
+               "Sintel · Blender Foundation · durian.blender.org · CC BY 3.0"),
+    "steel": ("钢铁之泪", "电影", "Tears of Steel 科幻 真人 机器人 阿姆斯特丹 2012",
+              "阿姆斯特丹的钟楼上，一群人试图重演一段记忆，阻止机器人的进攻。",
+              "Tears of Steel · Blender Foundation · mango.blender.org · CC BY 3.0"),
+    "cosmos": ("宇宙洗衣机", "电影", "Cosmos Laundromat First Cycle 奇幻 动画 岛屿 绵羊 2015",
+               "困在荒岛上的绵羊得到一枚神秘计时器。倒数结束时，它将以另一种生命醒来。",
+               "Cosmos Laundromat · Blender Foundation · studio.blender.org · CC BY-SA 3.0"),
+    "dream": ("大象之梦", "电影", "Elephants Dream 科幻 冒险 动画 蒸汽 机械 2006",
+              "两个旅人在无边的机械世界里穿行。面对同一扇门，他们看见了不同的出口。",
+              "Elephants Dream · Orange Open Movie Team · orange.blender.org · CC BY 2.5"),
+    "coffee": ("咖啡快跑", "动画", "Coffee Run 城市 跑酷 爱情 2020",
+               "一杯咖啡把女孩带回旧日恋情，她一路跑过记忆里的街道。",
+               "Coffee Run · Blender Foundation · studio.blender.org · CC BY 4.0"),
+    "glass": ("半杯之争", "动画", "Glass Half 画廊 艺术 喜剧 美术馆 2015",
+              "两位艺术评论家走进画廊，面对一幅画，谁也说服不了谁。",
+              "Glass Half · Blender Foundation · studio.blender.org · CC BY 4.0"),
+    "wing": ("飞船大乱斗", "动画", "WING IT! 太空 猫 狗 搞笑 少儿 喜剧 2023",
+             "一只猫、一条狗和一艘失控的飞船。在太空里，当个好搭档可不容易。",
+             "Wing It! · Blender Foundation · studio.blender.org · CC BY 4.0"),
+    "lama": ("羊驼奇遇记 01", "少儿", "Caminandes Llama Drama 羊驼 动画 过马路 2013",
+             "羊驼想过马路，来往的汽车却一辆也不肯停。",
+             "Caminandes · Pablo Vazquez, Beorn Leonard, Francesco Siddi · CC BY 3.0"),
+    "lama2": ("羊驼奇遇记 02", "少儿", "Caminandes Gran Dillama 羊驼 动画 围栏 2013",
+              "美味的青草就在眼前，羊驼能越过那道围栏吗？",
+              "Caminandes 2 · Blender Foundation · caminandes.com · CC BY-SA 3.0"),
+    "lama3": ("羊驼奇遇记 03", "少儿", "Caminandes Llamigos 羊驼 企鹅 动画 冬天 2016",
+              "冰天雪地里，羊驼和小企鹅同时盯上了最后一颗红果。",
+              "Caminandes 3 · Blender Foundation · caminandes.com · CC BY 3.0"),
+    "luna": ("环月之旅", "纪实", "Tour of the Moon 月亮 月球 科普 宇宙 太空 天文 NASA 2011",
+             "跟随月球勘测轨道器的数据，越过环形山，飞向从地球上看不见的月背。",
+             "Tour of the Moon · Ernie Wright · NASA Goddard / SVS 3874 · 另配音乐"),
+    "shanghai": ("上海的一天", "旅行", "中国 上海 延时 陆家嘴 黄浦江 夜景 城市",
+                 "从早高峰的路口到黄浦江畔，等浦东的天际线一盏盏亮起来。"),
+    "china": ("南北街巷", "旅行", "中国 北京 前门 深圳 街头 夜景", "从前门大街的人潮，走到深圳的夜色里。"),
+    "paris": ("巴黎入夜", "旅行", "法国 巴黎 铁塔 塞纳河 欧洲 夜景", "白天走过街巷，入夜后从空中俯瞰塞纳河。"),
+    "london": ("泰晤士河畔", "旅行", "英国 伦敦 大本钟 塔桥 摩天轮 欧洲", "穿过伦敦街头，在傍晚的塔桥边停留。"),
+    "iceland": ("冰岛尽头", "旅行", "冰川 冰岛 瀑布 航拍 公路 北欧 风光", "沿着海岸公路，经过瀑布、冰川和黑色岩滩。"),
+    "italy": ("意大利假日", "旅行", "罗马 威尼斯 意大利 欧洲 城市 水城", "渔港的清晨、古城的黄昏和水巷的灯影。"),
+    "elephants": ("象群过河", "纪实", "纪录片 非洲 大象 动物 草原", "在草原上跟随象群，走向它们共同的水源。"),
+    "wild": ("大猫家族", "纪实", "纪录片 动物 狮子 猎豹 老虎 白虎", "从水边的猎豹到嬉闹的白虎幼崽，近看大型猫科动物。"),
+    "birds": ("飞羽", "纪实", "纪录片 自然 海鸥 候鸟 动物 天空", "海鸟在栈桥上落脚，又成群飞向远处的海平线。"),
+    "shore": ("潮汐之间", "纪实", "纪录片 海洋 浪花 夕阳 海岸", "潮水推过浅滩，阳光慢慢落入海面。"),
+    "rain": ("雨落森林", "纪实", "纪录片 雨林 下雨 热带 森林 树木", "慢镜头下，看雨滴穿过枝叶，落在林地上。"),
+    "lava": ("熔岩之河", "纪实", "纪录片 火山 熔岩 岩浆 喷发 地球 航拍", "从火山口上空俯瞰，灼热的岩浆正沿山坡分流。"),
+    "dunes": ("沙海星辰", "纪实", "纪录片 撒哈拉 沙漠 骆驼 星空 自然", "翻过起伏的沙丘，跟随驼队等到夜幕降临。"),
+    "sharks": ("与鲨同行", "纪实", "纪录片 自然 海洋 鲨鱼 鳐鱼 潜水 动物", "从浅水游向沉没的机身，看看鲨鱼和鳐鱼的水下世界。"),
+    "wok": ("一锅烟火", "美食", "中国 蔬菜 炒菜 烹饪 厨师 中餐", "切配、下锅、翻炒，看一盘蔬菜如何遇见大火。"),
+    "barista": ("咖啡手记", "美食", "咖啡 咖啡豆 早餐 奶泡 生活", "从咖啡豆到杯里的奶泡，记录一杯咖啡的诞生。"),
+    "sushi": ("一口寿司", "美食", "日本 寿司 三文鱼 日料 海鲜", "卷起竹帘，搭配当季鱼鲜，看看寿司师傅手上的功夫。"),
+    "baking": ("面包出炉", "美食", "面包 蛋糕 甜品 烘焙 法式", "从称量和搅拌开始，一路等到糕点出炉。"),
+    "brunch": ("周末早午餐", "美食", "早餐 水果 煎蛋 酸奶 生活", "洗净的水果、酸奶和一份热煎蛋，周末慢慢来。"),
+    "tea": ("一盏茶的时间", "美食", "日本 茶道 生活 饮茶 清晨", "温壶、倒茶，在一个清冷的早晨捧起茶杯。"),
+    "tennis": ("赛点", "运动", "体育 网球 球场 训练 发球", "从场边到球场上空，换个角度看每一次发球。"),
+    "skate": ("街头滑板", "运动", "体育 滑板 极限 街头 青春", "落板前的一瞬间，看看滑手如何掌握平衡。"),
+    "bike": ("骑行日记", "运动", "体育 公路 自行车 骑车 训练", "戴上风镜，蹬动脚踏，跟随车手穿过树林。"),
+    "dance": ("街舞时刻", "音乐", "街舞 舞蹈 霹雳舞 节奏", "从独舞到街头齐舞，感受节奏的变化。"),
+    "ballet": ("足尖的光", "音乐", "芭蕾 舞蹈 艺术 剪影", "侧光勾勒出舞者的身形，一次次踮起、旋转、落地。"),
+    "hike": ("向山野去", "旅行", "森林 徒步 河流 瀑布 丛林 户外", "穿过密林，沿河寻找山谷里的瀑布。"),
+    "sunny": ("追着落日走", "旅行", "夏天 海边 海岛 沙滩 夕阳 日落", "从棕榈树下望向海面，看最后一线阳光慢慢消失。"),
 }
 
 # The simulator uses known channel names, never a broadcaster's stream or real schedule.
 LINEUP = {
-    "ch_01": ("night", "tokyo"),
-    "ch_05": ("hoops", "pitch"),
-    "ch_06": ("spring", "charge"),
-    "ch_doc": ("earth", "reef"),
-    "ch_14": ("bunny", "pets"),
-    "ch_05p": ("coast", "snow"),
-    "ch_hn": ("stage", "keys"),
-    "ch_zj": ("alps", "falls"),
+    "ch_01": ("night", "shanghai", "tokyo", "china"),
+    "ch_05": ("hoops", "tennis", "pitch"),
+    "ch_06": ("spring", "sintel", "charge"),
+    "ch_doc": ("earth", "reef", "lava", "dunes", "luna"),
+    "ch_14": ("bunny", "lama", "pets", "lama2", "lama3"),
+    "ch_05p": ("coast", "skate", "snow", "bike"),
+    "ch_hn": ("stage", "dance", "keys", "ballet"),
+    "ch_zj": ("alps", "falls", "iceland", "hike"),
+    "world": ("paris", "italy", "london"),
+    "habitat": ("wild", "elephants", "rain"),
+    "taste": ("brunch", "barista", "wok", "sushi", "baking", "tea"),
+    "future": ("steel", "dream", "cosmos"),
+    "toons": ("wing", "glass", "coffee"),
+    "blue": ("shore", "sharks", "sunny", "birds"),
 }
+LOCAL_CHANNELS = {"world": "环球旅行", "habitat": "动物世界", "taste": "风味厨房",
+                  "future": "科幻影院", "toons": "动画剧场", "blue": "蓝色星球"}
 NUMBERS = {"ch_01": "1", "ch_05": "5", "ch_06": "6", "ch_doc": "9",
-           "ch_14": "14", "ch_05p": "5+", "ch_hn": "21", "ch_zj": "22"}
+           "ch_14": "14", "ch_05p": "5+", "ch_hn": "21", "ch_zj": "22",
+           "world": "31", "habitat": "32", "taste": "33", "future": "34", "toons": "35", "blue": "36"}
 
 
 @dataclass(frozen=True)
@@ -102,6 +172,7 @@ class Catalog:
         for path in sorted(paths, key=lambda p: (priority.get(p.stem, 999), p.name)):
             self.add_file(path)
         epg = {c["channel_id"]: c["channel_name"] for c in OFFLINE_EPG}
+        epg.update(LOCAL_CHANNELS)
         for cid, keys in LINEUP.items():
             if cid in self.channels:
                 continue
@@ -160,8 +231,19 @@ class Catalog:
                 if q in compact(" ".join([item.title, item.genre, item.tags, item.synopsis]))]
 
     def guide(self, at):
-        return [{"channel_id": ch.id, "name": ch.name, "number": ch.number,
-                 **ch.airing(at, self.items)} for ch in self.channels.values()]
+        rows = []
+        for ch in self.channels.values():
+            current = ch.airing(at, self.items)
+            cursor = current["start"] + self.items[current["id"]].seconds
+            index = ch.lineup.index(current["id"])
+            upcoming = []
+            for step in range(1, min(len(ch.lineup), 4)):
+                key = ch.lineup[(index + step) % len(ch.lineup)]
+                upcoming.append({"id": key, "start": cursor})
+                cursor += self.items[key].seconds
+            rows.append({"channel_id": ch.id, "name": ch.name, "number": ch.number,
+                         "upcoming": upcoming, **current})
+        return rows
 
     def public(self):
         return [asdict(item) for item in self.items.values()]

@@ -251,9 +251,11 @@ class LivingRoom(unittest.TestCase):
         catalog = Catalog(self.directory)
         for moment in (self.t, self.t+42, self.t+89):
             guide = catalog.guide(moment)
-            self.assertEqual(len(guide), 8)
-            self.assertEqual(len({ch["id"] for ch in guide}), 8)
+            self.assertEqual(len(guide), 14)
+            self.assertEqual(len({ch["id"] for ch in guide}), len(guide))
+            self.assertEqual({key for ch in catalog.channels.values() for key in ch.lineup}, set(PROGRAMMES))
             self.assertTrue(all(ch["next"] != ch["id"] for ch in guide))
+            self.assertTrue(all(ch["upcoming"][0]["id"] == ch["next"] for ch in guide))
 
     def test_local_service_seeking_and_tool_endpoints(self):
         server = new_server(0, self.session)

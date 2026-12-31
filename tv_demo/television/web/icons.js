@@ -1,4 +1,9 @@
 const drawing = {
+  timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m7 1 1.5-1.5M12 14l3-4"/>',
+  shuffle:'<path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-6q2-3 4-3h3m-3-3 3 3-3 3"/>',
+  info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',
+  reel:'<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 5v14M18 5v14M2 10h4M2 14h4m12-4h4m-4 4h4"/>',
+  compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5z"/>',
   play:'<path class="fill" d="M6 4.3c0-1 1-1.5 1.9-1l13 7.7c.8.5.8 1.6 0 2.1l-13 7.7c-.9.5-1.9 0-1.9-1.1Z"/>',
   pause:'<path class="fill" d="M5 4h5v16H5zm9 0h5v16h-5z"/>',
   power:'<path d="M12 2v9m-5.5-6a9 9 0 1 0 11 0"/>',

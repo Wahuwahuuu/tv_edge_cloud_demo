@@ -110,7 +110,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(events)
         if path.startswith("/media/"):
             return self._file(catalog.files.get(path), cache=True)
-        if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg"):
+        if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
+                    "/programmes.js", "/guide.js", "/timer.js"):
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 
@@ -148,8 +149,17 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "无法识别这个操作"}, 400)
 
 
+class TVServer(ThreadingHTTPServer):
+    def __init__(self, port, session):
+        self.session = session
+        super().__init__((HOST, port), partial(Handler, session=session))
+
+    def service_actions(self):
+        self.session.tick()
+
+
 def new_server(port, session):
-    return ThreadingHTTPServer((HOST, port), partial(Handler, session=session))
+    return TVServer(port, session)
 
 
 def model_process(args, port):

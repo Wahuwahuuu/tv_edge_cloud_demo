@@ -21,6 +21,20 @@ FILMS = {
     "bunny": "8/88/Big_Buck_Bunny_alt.webm",
     "charge": "transcoded/7/7a/Charge_-_Blender_Open_Movie-full_movie.webm/"
               "Charge_-_Blender_Open_Movie-full_movie.webm.1080p.vp9.webm",
+    "sintel": "f/f1/Sintel_movie_4K.webm",
+    "wing": "3/38/WING_IT%21_-_Blender_Open_Movie-full_movie.webm",
+    "coffee": "3/3f/Coffee_Run_-_Blender_Open_Movie-full_movie.webm",
+    "lama": "3/3d/Caminandes_-_Short_Movie.ogv",
+    "lama2": "8/8b/Caminandes%2C_Gran_Dillama_-_Blender_Foundation.webm",
+    "lama3": "a/ab/Caminandes_3_-_Llamigos_-_Blender_Animated_Short.webm",
+    "steel": "transcoded/1/10/Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm/"
+             "Tears_of_Steel_in_4k_-_Official_Blender_Foundation_release.webm.720p.vp9.webm",
+    "cosmos": "transcoded/3/36/Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm/"
+              "Cosmos_Laundromat_-_First_Cycle_-_Official_Blender_Foundation_release.webm.720p.vp9.webm",
+    "dream": "transcoded/a/a2/Elephants_Dream_%282006%29.webm/"
+             "Elephants_Dream_%282006%29.webm.720p.vp9.webm",
+    "glass": "transcoded/0/02/Glass_Half_-_Blender_Open_Movie-full_movie.webm/"
+             "Glass_Half_-_Blender_Open_Movie-full_movie.webm.1080p.vp9.webm",
 }
 # Camera footage from Mixkit's Free License collection. Each reel gets its own score.
 REELS = {
@@ -37,6 +51,33 @@ REELS = {
     "pets": [1779, 1550, 1778],
     "keys": [43776, 41682, 3279],
     "falls": [2359, 539],
+    "shanghai": [31089, 31066, 31061, 31063],
+    "china": [28611, 28699, 36314],
+    "paris": [4145, 4348, 4353, 31652],
+    "london": [4079, 4263, 4150, 4457],
+    "iceland": [31683, 8014, 48402, 8086],
+    "italy": [4167, 11039, 4161, 4646],
+    "elephants": [11062, 3668, 10998, 11088],
+    "wild": [11054, 11146, 6766, 7077],
+    "birds": [19179, 11007, 15209, 17978],
+    "shore": [48525, 51500, 15169],
+    "rain": [6890, 22729, 6806],
+    "lava": [49568, 49572, 49571, 4426],
+    "dunes": [4149, 4285, 47724, 46061],
+    "sharks": [4406, 22048, 12392, 22045],
+    "wok": [40524, 49231, 47555],
+    "barista": [4992, 41865, 236, 41859],
+    "sushi": [46007, 46008, 32522, 32518],
+    "tennis": [869, 877, 880, 23025],
+    "skate": [1366, 34382, 1364, 34389],
+    "bike": [40863, 40867, 40868, 48514],
+    "dance": [33899, 452, 33906, 51295],
+    "ballet": [40058, 40054, 3645, 3639],
+    "hike": [49337, 49333, 1218, 572],
+    "baking": [50038, 50037, 29330, 21927],
+    "brunch": [10434, 43925, 42910],
+    "tea": [46017, 9267, 25377],
+    "sunny": [2168, 1191, 44496],
 }
 ASSET_PATHS = {
     100415: "active_storage/video_items/100415/1724198576/100415-video-1080.mp4",
@@ -44,16 +85,28 @@ ASSET_PATHS = {
     100813: "tzwmz69lhykoioexhdzasder2p73",
     100814: "b97ynluhm8sgs184dgwbhd28w05p",
 }
-COVERS = {"spring": 232, "charge": 82, "bunny": 111, "tokyo": 6, "coast": 32, "snow": 7,
+MOON = "https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a003800/a003874/tour_720p30.mp4"
+COVERS = {**dict.fromkeys(REELS, 4),
+          "spring": 232, "charge": 82, "bunny": 111, "tokyo": 6, "coast": 32, "snow": 7,
           "pets": 3, "keys": 6, "falls": 4,
-          "pitch": 3, "stage": 4, "earth": 6, "reef": 4, "hoops": 2, "night": 10, "alps": 3}
+          "pitch": 3, "stage": 4, "earth": 6, "reef": 4, "hoops": 2, "night": 10, "alps": 3,
+          "sintel": 200, "wing": 149, "coffee": 52, "lama": 72, "lama2": 25, "lama3": 35,
+          "glass": 72, "steel": 424, "cosmos": 270, "dream": 124, "luna": 264, "ballet": 8}
 
 
 def source(key):
+    if key == "luna":
+        return "luna.mp4", MOON
     if key in FILMS:
-        return key + ".webm", COMMONS + FILMS[key]
+        return key + Path(FILMS[key]).suffix, COMMONS + FILMS[key]
     name = f"{key}.mp4"
-    resolution = 720 if key in (4033, 4148, 1779, 1550, 1778, 43776, 41682, 3279, 2359, 539) else 1080
+    resolution = 720 if key in (4033, 4148, 1779, 1550, 1778, 43776, 41682, 3279, 2359, 539,
+                              31089, 31066, 31061, 31063, 28611, 28699, 36314, 31652, 31683, 8014,
+                              48402, 8086, 11039, 11062, 10998, 11088, 11054, 11146, 6766, 7077,
+                              19179, 11007, 15209, 17978, 48525, 15169, 6890, 6806, 49568, 49572,
+                              49571, 47724, 46061, 22048, 12392, 22045, 49231, 47555, 46007, 46008,
+                              32522, 32518, 23025, 48514, 49337, 49333, 29330, 21927, 46017, 9267,
+                              25377) else 1080
     path = ASSET_PATHS.get(key, f"videos/{key}/{key}-{resolution}.mp4")
     return name, "https://assets.mixkit.co/" + path
 
@@ -74,11 +127,17 @@ def get_clip(key, work, fetch):
 
 
 def score(file, index):
-    """An original four-bar chord and bass loop. No music service or sample pack."""
+    """Original chord and bass loops. No music service or sample pack."""
     rate = 24000
-    beat = 60 / (74, 106, 88, 112, 62, 76, 92, 122, 118, 84, 101, 72, 60)[index]
+    tempos = (74, 106, 88, 112, 62, 76, 92, 122, 118, 84, 101, 72, 60,
+              94, 86, 77, 91, 57, 81, 63, 84, 64, 76, 55, 96, 68, 58, 99, 82, 78,
+              122, 110, 113, 119, 74, 85, 95, 71, 60, 65, 44)
+    beat = 60 / tempos[index]
     scale = (0, 2, 3, 5, 7, 8, 10)
     notes = (0, 5, 2, 6) if index % 2 else (5, 6, 0, 2)
+    if index >= 13:
+        patterns = [(0, 4, 5, 3), (5, 3, 0, 4), (3, 4, 2, 5), (0, 2, 3, 5)]
+        notes = patterns[index % 4] + patterns[(index + 1) % 4]
     samples = array.array("h")
     for bar, base in enumerate(notes):
         def freq(n):
@@ -95,7 +154,13 @@ def score(file, index):
             pluck *= math.exp(-10*local) * min(1, local * 150, (beat/2-local)*90)
             s = t % beat
             drum = math.sin(300*s + 8*(1-math.exp(-55*s))) * math.exp(-14*s)
-            samples.append(int(1150*pad + 3000*pluck + (2800 if index in (1, 3, 7, 8) else 700)*drum))
+            bass = 2800 if index in (1, 3, 7, 8) or beat < .58 else 700
+            if index >= 13 and beat > .85:
+                # Long tones and soft attacks on the nature and astronomy reels.
+                pluck *= .23
+                pad = pad * (1 + .2 * math.sin(math.tau*t / beat)) + math.sin(.5*w[0]*t)*env
+                bass = 0
+            samples.append(int(1150*pad + 3000*pluck + bass*drum))
     with wave.open(str(file), "wb") as out:
         out.setparams((1, 2, rate, 0, "NONE", "NONE"))
         out.writeframes(samples.tobytes())
@@ -115,30 +180,41 @@ def build(key, args, work, media):
     movie = media / (key + ".mp4")
     if not movie.exists() or args.rebuild:
         out = work / (key + ".new.mp4")
-        if key in FILMS:
+        if key == "luna":
+            audio = work / "luna.wav"
+            score(audio, len(REELS))
+            inputs = ["-i", get_clip(key, work, args.fetch), "-stream_loop", "-1", "-i", audio,
+                      "-map", "0:v:0", "-map", "1:a:0", "-shortest"]
+        elif key in FILMS:
             inputs = ["-threads", "3", "-i", get_clip(key, work, args.fetch), "-vf",
                       "scale='min(1664,iw)':-2,setsar=1"]
         else:
             parts, graph = [], []
+            length = 0
             for i, n in enumerate(REELS[key]):
-                parts.extend(["-threads", "2", "-i", get_clip(n, work, args.fetch)])
+                clip = get_clip(n, work, args.fetch)
+                length += duration(args.ffmpeg, Path(clip))
+                parts.extend(["-threads", "2", "-i", clip])
                 graph.append(f"[{i}:v]scale=1280:720:force_original_aspect_ratio=increase,"
                              f"crop=1280:720,setsar=1,fps=25,format=yuv420p,setpts=PTS-STARTPTS[v{i}]")
             audio = work / (key + ".wav")
             score(audio, list(REELS).index(key))
             count = len(REELS[key])
             graph.append("".join(f"[v{i}]" for i in range(count)) + f"concat=n={count}:v=1:a=0[v]")
-            inputs = parts + ["-stream_loop", "-1", "-i", audio, "-filter_complex", ";".join(graph),
-                              "-map", "[v]", "-map", f"{count}:a", "-shortest"]
+            # Limit the looping soundtrack at its input. An unbounded audio stream
+            # can fill the mux queue while a later segment is still decoding.
+            inputs = parts + ["-stream_loop", "-1", "-t", length, "-i", audio,
+                              "-filter_complex", ";".join(graph), "-map", "[v]", "-map", f"{count}:a",
+                              "-af", f"afade=t=out:st={max(0, length-1)}:d=1"]
         codec = ["-c:v", "h264_videotoolbox", "-b:v", "2900k"] if args.metal else [
             "-c:v", "libx264", "-preset", "fast", "-crf", "21"]
-        run(*inputs, *codec, "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+        run(*inputs, *codec, "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", "128k",
             "-movflags", "+faststart", out)
         out.replace(movie)
     seconds = duration(args.ffmpeg, movie)
     cover = media / (key + ".jpg")
     if not cover.is_file() or args.rebuild or args.covers:
-        run("-ss", min(seconds/1.05, COVERS[key]), "-i", movie, "-frames:v", 1, "-q:v", 2, cover)
+        run("-ss", max(0, min(seconds-.1, COVERS[key])), "-i", movie, "-frames:v", 1, "-q:v", 2, cover)
     print(key, seconds, flush=True)
     metadata = media / (key + ".json")
     data = json.loads(metadata.read_text(encoding="utf-8")) if metadata.exists() else {}
@@ -149,13 +225,14 @@ def build(key, args, work, media):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ffmpeg", default=os.environ.get("FFMPEG", "ffmpeg"))
+    parser.add_argument("--work", type=Path, default=ROOT / "work", help="Local source cache")
     parser.add_argument("--fetch", action="store_true", help="Download missing public video sources")
     parser.add_argument("--metal", action="store_true", help="Use macOS H.264 hardware encoder")
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--covers", action="store_true", help="Refresh cover frames only")
     parser.add_argument("--only", nargs="+", choices=list(COVERS))
     args = parser.parse_args()
-    work, media = ROOT / "work", ROOT / "media"
+    work, media = args.work, ROOT / "media"
     for directory in (work, media):
         directory.mkdir(parents=True, exist_ok=True)
     for key in args.only or COVERS:

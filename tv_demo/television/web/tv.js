@@ -1,26 +1,18 @@
 import {icon} from './icons.js';
 
+import {bar, clock, details, esc, filmCard, hero, highlights, liveCard, previewFeature,
+  shelves, stopTeaser, timecode} from './programmes.js';
+import {guideTarget, mountGuide, stopPreview, updateGuide} from './guide.js';
+import {timerPanel, updateTimer} from './timer.js';
+
 const $ = id => document.getElementById(id);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const screen = $('screen'), video = $('video'), input = $('command');
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
-const pad = n => String(n).padStart(2, '0');
-const clock = epoch => {
-  const date = new Date(epoch * 1000);
-  return pad(date.getHours()) + ':' + pad(date.getMinutes());
-};
-const timecode = t => {
-  const s = Math.floor(Math.max(0, t || 0));
-  return (s >= 3600 ? Math.floor(s/3600) + ':' : '') + pad(Math.floor(s/60)%60) + ':' + pad(s%60);
-};
-const duration = seconds => {
-  const s = Math.round(seconds);
-  return s ? (s >= 60 ? Math.floor(s/60) + ' 分 ' : '') + (s%60 ? s%60 + ' 秒' : '') : '';
-};
 const now = () => Date.now()/1000;
 let state, library = [], films = new Map(), featured = [], featureIndex = 0;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
-let browseOffset = 0, railOffset = 0, selectedFilm = '';
+let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
+let nextGenre = '', nextTab = '', previousTile = null;
 let modelName = '', processing = false, listening = false, reconnecting = false;
 const modes = {pure:'纯模型', guarded:'模型 + 规则'};
 let assistantMode = 'pure', comparing = '', connected = false;
@@ -28,10 +20,11 @@ let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = fal
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
   if (state?.playing?.id) return films.get(state.playing.id);
-  if (state?.page === 'home') return featured[featureIndex];
+  if (drawer==='detail') return films.get(detailId);
   const list = $$('#browse [data-film]');
   const current = list.find(el=>el.dataset.film === selectedFilm);
   if (current) return films.get(current.dataset.film);
+  if (state?.page === 'home') return featured[featureIndex];
   if (list.length === 1) return films.get(list[0].dataset.film);
 };
 const onPlayer = () => state?.page === 'player' && state?.power === 'ON';
@@ -149,62 +142,42 @@ async function ask(text) {
 }
 $('talk').onsubmit = e => { e.preventDefault(); ask(input.value); };
 
-function art(item) {
-  return item.cover ? `<img src="${esc(item.cover)}" alt="" draggable="false">` :
-    `<video src="${esc(item.video)}#t=0.1" aria-hidden="true" preload="metadata" muted playsinline></video>`;
-}
-function bar(value) {
-  return `<span class="bar"><i style="width:${Math.max(0, Math.min(100,value))}%"></i></span>`;
-}
-function card(item) {
-  const progress = state.resume[item.id];
-  const caption = progress ? '已看 ' + timecode(progress) : item.genre;
-  const length = item.seconds > 0 ? `<span class="timeTag">${timecode(item.seconds)}</span>` : '';
-  return `<button class="tile" data-film="${esc(item.id)}" aria-label="播放${esc(item.title)}">
-    ${art(item)}<span class="tileInner">${length}
-      <span class="tileTitle">${esc(item.title)}</span><span class="tileSub">${esc(caption)}</span>
-      ${progress && item.seconds ? bar(100*progress/item.seconds) : ''}
-    </span></button>`;
-}
-function channelCard(channel, details = false) {
-  const item = films.get(channel.id);
-  const later = films.get(channel.next);
-  return `<button class="tile" data-channel="${esc(channel.name)}" aria-label="收看${esc(channel.name)}">
-    ${art(item)}<span class="tileInner">
-    <span class="channelTag">${esc(channel.name)}</span>
-    <span class="tileTitle">${esc(item.title)}</span>
-    ${details ? `<span class="tileSub">接下来 · ${esc(later.title)}</span>` : ''}
-    <span class="bar"><i data-air="${channel.start}" data-len="${item.seconds}"></i></span>
-    </span></button>`;
-}
-function favorite(item) {
-  const saved = state.favorites.includes(item.id);
-  return `<button class="basic ${saved?'saved':''}" aria-pressed="${saved}" data-ui="favorite">
-          ${icon('heart')}${saved?'已收藏':'收藏'}</button>`;
-}
+const card = item=>filmCard(item,state.resume);
+const channelCard = channel=>liveCard(channel,films);
+
 function home() {
-  const item = featured[featureIndex];
-  if (!item) return empty('片库还没有影片', '在「片库」中添加本地影片即可开始播放。');
-  const progress = state.resume[item.id];
-  const metadata = [item.genre, item.tags.match(/\b(19|20)\d\d\b/)?.[0], duration(item.seconds)].filter(Boolean);
-  const picks = featured.map((p,i)=>`<button data-hero="${i}" aria-label="推荐 ${esc(p.title)}" class="${i===featureIndex?'current':''}"></button>`).join('');
-  return `<section class="hero" aria-label="精选影片">
-    <div class="heroScene" ${item.cover?`style="background-image:url('${esc(item.cover)}')"`:''}></div>
-    <div class="heroText">
-      <div class="kicker">今日精选</div><h1>${esc(item.title)}</h1>
-      <div class="meta">${metadata.map(esc).join('<i></i>')}</div>
-      <p>${esc(item.synopsis)}</p><div class="actions">
-      <button class="basic primary" data-film="${esc(item.id)}">${icon('play')}${progress?'继续播放':'立即播放'}</button>
-      ${favorite(item)}</div>
-    </div>
-    <div class="steps">${picks}</div>
-  </section>
-  <section class="shelf">
-    <div class="rowTitle"><h2>${icon(state.guide.length?'live':'tv')}${state.guide.length?'正在直播':'本地片库'}</h2>
-    <button class="more" data-page="${state.guide.length?'guide':'library'}">${state.guide.length?'全部频道':'全部影片'}${icon('right')}</button></div>
-    <div class="rail">${state.guide.length ? state.guide.map(ch=>channelCard(ch)).join('') : library.map(card).join('')}</div>
-  </section>`;
+  if (!featured.length) return empty('片库还没有影片','在「片库」中添加本地影片即可开始播放。');
+  return hero(featured,featureIndex,state) + shelves(state,library,films);
 }
+function markNavigation() {
+  const selected = state.page==='library' && ['电影','纪实'].includes(genre) ? genre : '';
+  $$('nav button').forEach(b=>{
+    const current = selected ? b.dataset.category===selected : b.dataset.page===state.page;
+    b.classList.toggle('current', current);
+    if (current) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  });
+}
+function alignHeader() {
+  screen.classList.toggle('scrolled', $('browse').scrollTop>20);
+  if ($('browse').scrollTop>20) stopTeaser();
+}
+$('browse').addEventListener('scroll',alignHeader,{passive:true});
+function updateRails() {
+  $$('.shelf').forEach(shelf=>{
+    const rail = shelf.querySelector('.rail');
+    const arrows = shelf.querySelector('.railArrows');
+    if (!rail || !arrows) return;
+    arrows.hidden = rail.scrollWidth<=rail.clientWidth+2;
+    arrows.firstElementChild.disabled = rail.scrollLeft<=2;
+    arrows.lastElementChild.disabled = rail.scrollLeft+rail.clientWidth>=rail.scrollWidth-2;
+  });
+}
+$('browse').addEventListener('scroll',e=>{
+  if (e.target.classList.contains('rail')) updateRails();
+},true);
+window.addEventListener('resize',updateRails);
+
 function empty(title, detail) {
   return `<div class="empty"><h2>${esc(title)}</h2><p>${esc(detail)}</p></div>`;
 }
@@ -216,26 +189,38 @@ function renderSearch() {
   const q = normalize(search);
   const matches = library.filter(item=>normalize([item.title,item.genre,item.tags,item.synopsis].join(' ')).includes(q));
   const channels = state.guide.filter(ch=>normalize(ch.name).replace('cctv-','cctv').includes(q.replace('cctv-','cctv')) || ch.number===q);
-  $('matches').innerHTML = `<div class="grid">${(q ? channels.map(ch=>channelCard(ch)).join('') : '') + matches.map(card).join('')}</div>` +
+  const topics = ['动画','科幻','旅行','体育','美食','海洋','太空','音乐']
+    .filter(key=>library.some(item=>[item.tags,item.genre].join(' ').includes(key)));
+  const topicsRow = q ? '' : `<div class="filters suggestions">${topics.map(k=>`<button data-topic="${k}">${k}</button>`).join('')}</div>`;
+  $('matches').innerHTML = topicsRow + `<div class="grid">${(q ? channels.map(ch=>channelCard(ch)).join('') : '') + matches.map(card).join('')}</div>` +
     (!matches.length && !channels.length ? empty('没有匹配的节目', '可以换个片名、频道名或类型再试。') : '');
 }
 function renderBrowse(focusSearch = false) {
   const root = $('browse'), page = state.page;
   let title, detail, content;
+  stopPreview();
+  stopTeaser();
+  markNavigation();
   if (page === 'player') return;
   if (page === 'home') {
+    const offsets = Object.fromEntries($$('.rail',root).map(rail=>[rail.id,rail.scrollLeft]));
     root.innerHTML = home();
+    $$('.rail',root).forEach(rail=>{ rail.scrollLeft = offsets[rail.id] || 0; });
+    updateRails();
   } else {
     if (page === 'guide') {
-      title = '电视直播';
-      detail = state.guide.length + ' 个本地模拟频道';
-      content = state.guide.length ? `<div class="grid">${state.guide.map(ch=>channelCard(ch,true)).join('')}</div>` :
-        empty('暂无频道','可先到片库点播本地视频。');
+      if (state.guide.length) {
+        mountGuide(root,state,films);
+        tickBars();
+        return;
+      }
+      title='电视直播'; detail='';
+      content=empty('暂无频道','可先到片库点播本地视频。');
     } else if (page === 'library') {
       title = '片库';
-      detail = library.length + ' 部影片 <button class="addFilm" data-ui="import">' + icon('plus') + '添加影片</button>';
       const genres = [['','全部'],...[...new Set(library.map(i=>i.genre))].map(g=>[g,g])];
       const list = library.filter(item=>!genre || genre===item.genre);
+      detail = list.length + ' 部影片 <button class="addFilm" data-ui="import">' + icon('plus') + '添加影片</button>';
       content = tabs(genres,'genre',genre) + `<div class="grid">${list.map(card).join('')}</div>`;
     } else if (page === 'saved') {
       title = '我的'; detail = '';
@@ -264,26 +249,38 @@ function tickBars() {
   });
 }
 
+function scheduleChanged(next) {
+  return next.guide.length!==state?.guide.length || next.guide.some((ch,i)=>
+    ch.id!==state.guide[i].id || Math.abs(ch.start-state.guide[i].start)>.2);
+}
 function accept(next, refresh = false) {
   if (state && next.rev < state.rev && !reconnecting) return;
   const prev = state;
   const pageChanged = prev?.page !== next.page;
   const sourceChanged = prev?.playing.id !== next.playing.id ||
+    (next.playing.mode==='live' && Math.abs(prev?.playing.start-next.playing.start)>.2) ||
     prev?.playing.serial !== next.playing.serial || prev?.channel !== next.channel;
   const favoritesChanged = JSON.stringify(prev?.favorites) !== JSON.stringify(next.favorites);
-  const guideChanged = prev?.guide.length !== next.guide.length || prev?.guide.some((ch,i)=>ch.id !== next.guide[i]?.id);
+  const guideChanged = scheduleChanged(next);
   state = next;
   if (pageChanged && onPlayer()) {
     lastBrowse = prev?.page || 'home';
     browseOffset = $('browse').scrollTop;
-    railOffset = document.querySelector('#browse .rail')?.scrollLeft || 0;
+    railOffsets = Object.fromEntries($$('#browse .rail').map(r=>[r.id,r.scrollLeft]));
   }
   const returning = pageChanged && prev?.page==='player' && next.page===lastBrowse;
   if (pageChanged) {
     $('browse').scrollTop = 0;
-    if (!returning && next.page === 'library') genre = '';
-    if (!returning && next.page === 'saved') myTab = 'favorites';
+    if (!returning && next.page === 'library') genre = nextGenre;
+    if (!returning && next.page === 'saved') myTab = nextTab || 'favorites';
     if (!onPlayer() && !returning) selectedFilm = '';
+  }
+  const subsetChanged = (nextGenre && next.page==='library') || (nextTab && next.page==='saved');
+  if (subsetChanged) {
+    if (nextGenre) genre = nextGenre;
+    if (nextTab) myTab = nextTab;
+    nextGenre = nextTab = '';
+    $('browse').scrollTop = 0;
   }
   if (next.page==='search' && (pageChanged || prev?.keyword !== next.keyword)) search = next.keyword;
   screen.dataset.view = next.page;
@@ -291,36 +288,46 @@ function accept(next, refresh = false) {
   $('sleep').hidden = next.power === 'ON';
   if (next.power !== 'ON') closeDrawer();
   $('display').style.filter = next.brightness === 65 ? '' : 'brightness(' + (.35 + next.brightness/100) + ')';
-  $$('nav button').forEach(b=>b.classList.toggle('current',b.dataset.page===next.page));
+  markNavigation();
+  updateTimer(state);
   paint($('net'), next.wifi_enabled ? 'wifi' : 'disconnected');
   $('cinema').hidden = !onPlayer();
-  const rebuild = pageChanged || favoritesChanged || prev?.keyword !== next.keyword || refresh;
+  const rebuild = pageChanged || subsetChanged || favoritesChanged || prev?.keyword !== next.keyword || refresh;
   if (rebuild) {
     renderBrowse(pageChanged);
     if (returning) {
       $('browse').scrollTop = browseOffset;
-      const rail = document.querySelector('#browse .rail');
-      if (rail) rail.scrollLeft = railOffset;
+      $$('#browse .rail').forEach(r=>{ r.scrollLeft = railOffsets[r.id] || 0; });
+      if (previousTile) {
+        const el = $$('button',$('browse')).find(b=>b.dataset[previousTile.prop]===previousTile.id &&
+          (b.closest('.rail')?.id||'')===previousTile.rail);
+        if (el && previousTile.keyboard) el.focus({preventScroll:true});
+      }
+      previousTile = null;
     }
   } else if (guideChanged && !onPlayer()) {
-    const rail = document.querySelector('.rail');
-    if (rail && next.page === 'home') {
-      const pos = rail.scrollLeft;
-      const active = document.activeElement?.dataset?.channel;
-      rail.innerHTML = next.guide.map(c=>channelCard(c)).join('');
-      rail.scrollLeft = pos;
-      if (active) $$('[data-channel]',rail).find(b=>b.dataset.channel===active)?.focus({preventScroll:true});
-      tickBars();
-    } else if (next.page === 'guide') {
-      const active = document.activeElement?.dataset?.channel;
-      renderBrowse();
-      if (active) $$('[data-channel]', $('browse')).find(b=>b.dataset.channel===active)?.focus({preventScroll:true});
+    if (next.page==='guide' && next.guide.length) updateGuide(next, films);
+    else if (next.page==='home' || next.page==='search') {
+      for (const button of $$('[data-channel]',$('browse'))) {
+        const ch = next.guide.find(c=>c.name===button.dataset.channel);
+        if (!ch) continue;
+        const old = prev?.guide.find(c=>c.name===ch.name);
+        if (ch.id!==old?.id || Math.abs(ch.start-old.start)>.2) {
+          const template = document.createElement('template');
+          template.innerHTML = channelCard(ch);
+          const fresh = template.content.firstElementChild;
+          button.innerHTML = fresh.innerHTML;
+          button.title = fresh.title;
+        }
+      }
     }
+    tickBars();
   }
+  alignHeader();
   syncSound();
   if (onPlayer()) {
     if (sourceChanged || refresh) loadVideo();
-    paint($('playToggle'),state.playing.paused?'play':'pause');
+    paint($('playToggle'),state.playing.paused || suspended()?'play':'pause');
     const saved = state.favorites.includes(state.playing.id);
     $('playerHeart').classList.toggle('saved',saved);
     $('playerHeart').setAttribute('aria-pressed',String(saved));
@@ -337,6 +344,7 @@ function accept(next, refresh = false) {
   if (drawer === 'channels' && (guideChanged || prev?.channel !== next.channel)) showDrawer('channels');
   if (pageChanged || sourceChanged || prev?.power!==next.power) wakeControls();
 }
+$('surf').innerHTML = icon('shuffle') + '随便看';
 function syncSound() {
   video.volume = state.volume / 100;
   video.muted = state.muted || mutedByBrowser;
@@ -354,13 +362,19 @@ function loadVideo() {
   const p = state.playing, item = films.get(p.id);
   if (!item) return videoNote('节目暂不可用');
   const isLive = p.mode === 'live';
-  $('nowType').textContent = isLive ? state.channel + '  ·  模拟直播' : '片库  /  ' + item.genre;
+  const nextShow = isLive && films.get(p.next);
+  $('nowType').textContent = isLive ? state.channel + '　·　模拟直播' + (nextShow && nextShow.id!==p.id ?
+    '　/　下档 '+clock(p.start+item.seconds)+' '+nextShow.title : '') : '片库  /  ' + item.genre;
+  $('station').hidden = !isLive;
+  $('station').textContent = isLive ? state.channel + (p.behind?'　时移':'　模拟直播') : '';
+  $('surf').hidden = !isLive;
   $('nowName').textContent = item.title;
   $('goLive').hidden = !isLive || !p.behind;
   videoNote('');
+  const receivedAt = state.time;
   const start = async () => {
     if (token !== playbackRequest) return;
-    const pos = p.position + (p.paused ? 0 : Math.max(0, now() - state.time));
+    const pos = p.position + (p.paused ? 0 : Math.max(0, now() - receivedAt));
     if (Math.abs(video.currentTime - pos) > .22) video.currentTime = Math.min(pos, Math.max(0, video.duration-.05));
     if (p.paused) {
       video.pause();
@@ -394,6 +408,32 @@ function loadVideo() {
   else video.onloadedmetadata = start;
 }
 video.onerror = () => { if (video.hasAttribute('src')) videoNote('节目文件无法打开，请切换节目'); };
+// WebViews can suspend media independently of the simulated TV (for instance
+// when its window is minimised). Do not report playing over a frozen frame.
+function suspended() {
+  return onPlayer() && !state.playing.paused && video.paused && !video.ended &&
+    !video.error && video.readyState>=1;
+}
+video.onpause = () => {
+  if (suspended()) {
+    paint($('playToggle'),'play');
+    videoNote('继续观看','unlock');
+  }
+};
+video.onplaying = () => {
+  if (onPlayer() && !state.playing.paused) {
+    paint($('playToggle'),'pause');
+    if (!mutedByBrowser) videoNote('');
+  }
+};
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return stopTeaser();
+  await refresh();
+  if (suspended()) {
+    if (state.playing.mode==='live') loadVideo();
+    else video.play().catch(()=>videoNote('继续观看','unlock'));
+  }
+});
 video.onended = async () => {
   if (!onPlayer()) return;
   if (state.playing.mode === 'live') {
@@ -457,7 +497,8 @@ function setting(key, title, image) {
   return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}"><b data-value="${key}">${state[key]}</b></label>`;
 }
 function settings() {
-  return modePanel() + setting('volume','音量','sound') + setting('brightness','亮度','sun') +
+  return modePanel() + `<button class="entry" data-ui="timer">${icon('timer')}定时关机<small data-remaining></small></button>` +
+    setting('volume','音量','sound') + setting('brightness','亮度','sun') +
     `<button data-ui="mute" class="entry">${icon('mute')}静音<small data-switch="muted"></small></button>
     <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
     <p class="fine">只控制模拟电视，电脑的网络、音量和电源不受影响。</p>
@@ -480,7 +521,7 @@ function remoteUI() {
     ['volDown','minus','音量减'], ['toggle','play','播放或暂停','ok'], ['prev','down','上一台'],
     ['rewind','rewind','快退十秒'], ['channels','tv','频道'], ['forward','forward','快进十秒']
   ];
-  return `<div class="pad">${byKey.map(parts=>key(...parts)).join('')}</div>` +
+  return btn('surf','随便看一个直播频道','shuffle') + btn('timer','定时关机','timer') + `<div class="pad">${byKey.map(parts=>key(...parts)).join('')}</div>` +
     setting('volume','音量','sound') + setting('brightness','亮度','sun') +
     `<div class="divider"></div>` +
     [['方向键 / 回车','移动焦点 / 确认'],['播放时 ↑ ↓','换台'],['播放时 ← →','快退 / 快进'],['输入数字','按台号选台'],['空格 / M','播放暂停 / 静音'],['+ / −','音量'],['/','输入电视指令'],['F / Esc','全屏 / 返回']].map(k=>`<div class="keys"><b>${k[0]}</b>${k[1]}</div>`).join('');
@@ -490,10 +531,11 @@ function credits() {
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
     <div class="divider"></div><h3>影片与音乐</h3>` +
     [...new Set(library.map(i=>i.credit))].map(c=>`<p class="fine">${esc(c)}</p>`).join('') +
-    `<p class="fine">影片仅转码、缩放并提取封面。CC BY 许可见 creativecommons.org/licenses/by/4.0/ 及 /3.0/。其他摄影素材来源见 mixkit.co/license/ 与项目说明。</p>`;
+    `<p class="fine">开放电影保留原片及片尾署名，转码并截取封面。CC BY 2.5、3.0、4.0 和 CC BY-SA 3.0 详见 creativecommons.org/licenses/。实拍选辑选用 Mixkit 免费许可素材，重新剪辑配乐。月球影像来自 svs.gsfc.nasa.gov/3874/。</p>`;
 }
 function ruleHint(info) {
   if (info.read_only) return '只开放查询工具';
+  if (info.kind==='unknown') return '未识别具体操作，收到模型提议后再审核';
   const target = {set_volume:'音量',set_brightness:'亮度'}[info.tool];
   if (target && info.kind==='explicit') {
     const {level,delta} = info.args;
@@ -505,10 +547,13 @@ function ruleHint(info) {
 }
 function traceDetail(entry) {
   const {comparison, ...e} = entry;
-  const label = e.source==='remote' ? '遥控器' : modes[e.mode];
+  const label = e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : modes[e.mode];
   const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接'};
   const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
   const name = e.tool?.name;
+  const command = name && name+'('+Object.entries(e.tool.args)
+    .map(([key,value])=>key+'='+JSON.stringify(value)).join(', ')+')';
+  const toolLabel = rejected ? '候选工具' : e.preview ? '副本工具' : '调用工具';
   const field = {set_volume:'volume',set_brightness:'brightness'}[name];
   const change = field && e.changes[field];
   const reply = change ? (field==='volume'?'音量':'亮度') + ' ' + change.join(' → ') : e.reply;
@@ -516,8 +561,9 @@ function traceDetail(entry) {
     <div class="traceLabel"><b>${esc(label)}</b><small>${e.preview?'对照 · 未写入':'现场'}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
     ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
     ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
-    <details><summary>${esc(name || '无工具调用')} · 查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
+    <details><summary>查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
   </div>`;
 }
 function traceRows(events) {
@@ -572,7 +618,8 @@ function closeDrawer() {
   wakeControls();
 }
 async function showDrawer(key) {
-  const titles = {settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
+  stopTeaser();
+  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
@@ -596,11 +643,18 @@ async function showDrawer(key) {
     } catch (e) { problem(e); }
   } else {
     const channel = document.activeElement?.dataset?.channel;
-    content.innerHTML = {settings, remote:remoteUI, channels:channelMenu, credits, import:addMedia}[key]();
+    content.innerHTML = {settings, remote:remoteUI, channels:channelMenu, credits, import:addMedia,
+      timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
+    updateTimer(state);
+    if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
     if (channel) $$('[data-channel]',content).find(el=>el.dataset.channel===channel)?.focus({preventScroll:true});
     updateSettings();
     if (key === 'settings') refreshModes();
   }
+}
+function schedule(minutes) {
+  closeDrawer();
+  return remote('set_sleep_timer', {minutes}, true);
 }
 function navigate(page) {
   closeDrawer();
@@ -623,6 +677,7 @@ function unlock() {
   mutedByBrowser = false;
   syncSound();
   videoNote('');
+  if (suspended() && state.playing.mode==='live') return loadVideo();
   if (onPlayer() && !state.playing.paused) video.play().catch(()=>videoNote('点击开始播放','unlock'));
 }
 function tune(channel) {
@@ -631,8 +686,14 @@ function tune(channel) {
 }
 function choose(key) {
   const item = activeFilm();
-  if (['settings','records','credits','channels','remote','import'].includes(key)) return showDrawer(key);
+  if (['settings','records','credits','channels','remote','import','timer'].includes(key)) return showDrawer(key);
   switch (key) {
+    case 'cancelTimer':
+      closeDrawer();
+      return remote('cancel_sleep_timer',{},true);
+    case 'surf':
+      closeDrawer();
+      return remote('play_live',{},true);
     case 'folder': return bridge?.postMessage('folder');
     case 'discover': return discover();
     case 'close': return closeDrawer();
@@ -649,6 +710,7 @@ function choose(key) {
     case 'goLive': return tune(state.channel);
     case 'forward': case 'rewind': return remote('skip',{seconds:key==='forward'?10:-10});
     case 'toggle':
+      if (suspended()) return unlock();
       if (onPlayer()) return remote(state.playing.paused?'resume':'pause');
       if (item) { closeDrawer(); return remote('watch',{id:item.id}); }
       break;
@@ -671,14 +733,16 @@ function choose(key) {
 }
 function pickFeature(i, focus) {
   featureIndex = (i + featured.length)%featured.length;
-  const rail = document.querySelector('.rail');
-  const x = rail?.scrollLeft;
-  renderBrowse();
-  if (rail) document.querySelector('.rail').scrollLeft = x;
+  selectedFilm = '';
+  const block = document.querySelector('.hero');
+  if (!block) return;
+  block.outerHTML = hero(featured,featureIndex,state);
+  previewFeature(featured[featureIndex]);
   if (focus) $$('#browse [data-hero]')[featureIndex].focus({preventScroll:true});
 }
 $('browse').addEventListener('focusin',e=>{
-  if (e.target.dataset.film) selectedFilm = e.target.dataset.film;
+  if (e.target.dataset.film || e.target.dataset.detail) selectedFilm = e.target.dataset.film || e.target.dataset.detail;
+  else if (e.target.closest('.hero')) selectedFilm = '';
 });
 document.addEventListener('click', e=>{
   if (!state) return;
@@ -691,10 +755,46 @@ document.addEventListener('click', e=>{
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.minutes) return schedule(+d.minutes);
+  if (d.scroll) {
+    const rail = el.closest('.shelf').querySelector('.rail');
+    return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:'smooth'});
+  }
   if (d.mode) return selectMode(d.mode);
+  if (d.category || d.history) {
+    nextGenre = d.category || '';
+    nextTab = d.history ? 'history' : '';
+    return navigate(d.category?'library':'saved');
+  }
+  if (d.topic) {
+    $('searchField').value = search = d.topic;
+    renderSearch();
+    $('matches').querySelector('button')?.focus();
+    return;
+  }
+  if (d.detail) { detailId=d.detail; return showDrawer('detail'); }
+  if (d.favorite) {
+    const origin = drawer;
+    return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
+      if (origin==='detail' && drawer==='detail') showDrawer('detail');
+    });
+  }
+  if (d.film || d.channel || d.restart) {
+    previousTile = {id:d.film || d.channel || d.restart, prop:d.channel?'channel':'film',
+      rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
+    closeDrawer();
+  }
+  if (d.restart) return remote('watch',{id:d.restart,start_over:true});
   if (d.compare) return compareTurn(el);
   if (d.ui) return choose(d.ui);
-  if (d.page) return navigate(d.page);
+  if (d.page) {
+    if (d.page===state.page) {
+      $('browse').scrollTo({top:0,behavior:'smooth'});
+      if (d.page==='library' && genre) { genre=''; renderBrowse(); }
+      return;
+    }
+    return navigate(d.page);
+  }
   if (d.film) return remote('watch',{id:d.film});
   if (d.channel) return tune(d.channel);
   if (d.hero!==undefined) return pickFeature(+d.hero, el.matches(':focus-visible'));
@@ -736,12 +836,47 @@ $('shade').addEventListener('wheel', wakeControls, {passive:true});
 function focusables(root) {
   return $$('button:not(:disabled), input, summary',root).filter(el=>el.offsetWidth && !el.closest('[inert]'));
 }
+function focusTile(target) {
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
+}
+function shelfTarget(key, here) {
+  const hero = here.closest('.hero');
+  if (hero && key==='ArrowDown') return document.querySelector('.rail .tile');
+  if (hero && key==='ArrowUp') return document.querySelector('nav .current');
+  const rail = here.closest('.rail');
+  if (!rail || !here.matches('.tile')) return;
+  const row = $$('.tile',rail);
+  if (key==='ArrowLeft' || key==='ArrowRight') {
+    return row[row.indexOf(here)+(key==='ArrowLeft'?-1:1)] || here;
+  }
+  const group = rail.closest('.shelf');
+  const sibling = key==='ArrowUp' ? group.previousElementSibling : group.nextElementSibling;
+  if (sibling?.matches('.hero')) return sibling.querySelector('.primary');
+  if (!sibling) return;
+  const x = here.getBoundingClientRect().left;
+  const distance = node=>Math.abs(node.getBoundingClientRect().left-x);
+  const next = $$('.tile', sibling);
+  return next.reduce((best,el)=>distance(el)<distance(best)?el:best,next[0]);
+}
 function move(key) {
   const root = drawer ? $('drawer') : screen;
-  const items = focusables(root);
+  const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
+  if (!drawer) {
+    if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
+      return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
+    }
+    const next = state.page==='guide' ? guideTarget(key,here) : shelfTarget(key,here);
+    if (next) return focusTile(next);
+    if (here.closest('header') && key==='ArrowDown') {
+      const first = document.querySelector('#browse .primary, #browse .filters .current, #browse .tile');
+      if (first) return focusTile(first);
+    }
+  }
   if (!items.includes(here)) {
-    const initial = drawer ? items[0] : document.querySelector('#browse .primary, #browse .tile, nav .current');
+    const initial = drawer ? items[0] : document.querySelector('#browse .primary, #browse .tile') ||
+      document.querySelector('nav .current');
     return initial?.focus();
   }
   const source = here.getBoundingClientRect();
@@ -757,10 +892,7 @@ function move(key) {
     const cost = dist + cross*2 + cross*cross/dist;
     if (cost < score) { target = el; score = cost; }
   }
-  if (target) {
-    target.focus({preventScroll:true});
-    target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
-  }
+  if (target) focusTile(target);
 }
 function digits(k) {
   clearTimeout(digitTimer);
@@ -778,6 +910,10 @@ document.addEventListener('keydown', e=>{
   const k = e.key;
   const active = document.activeElement;
   wakeControls();
+  if (active?.type==='number') {
+    if (k==='Escape') { e.preventDefault(); closeDrawer(); }
+    return;
+  }
   if (active?.type==='text') {
     if (k==='Escape') { e.preventDefault(); active.blur(); }
     if (k==='Enter' && active.id==='searchField') {
@@ -793,6 +929,11 @@ document.addEventListener('keydown', e=>{
     }
     return;
   }
+  if (k==='Enter' && active.dataset.hero!==undefined && +active.dataset.hero===featureIndex) {
+    e.preventDefault();
+    document.querySelector('.hero .primary')?.click();
+    return;
+  }
   if (k==='Enter' && ['BUTTON','SUMMARY'].includes(active.tagName)) return;
   if (active.type==='range' && ['ArrowLeft','ArrowRight','Home','End'].includes(k)) return;
   const run = task=>{ e.preventDefault(); task(); };
@@ -802,10 +943,17 @@ document.addEventListener('keydown', e=>{
     if (k==='Enter' || k===' ') return run(()=>choose('wake'));
     return;
   }
-  if (k==='Home') return run(()=>navigate('home'));
+  if (k==='Home') return run(()=>{
+    if (!drawer && state.page==='home') $('browse').scrollTo({top:0,behavior:'smooth'});
+    else navigate('home');
+  });
+  if (k.toLowerCase()==='i' && !drawer && !onPlayer() && activeFilm()) {
+    return run(()=>{ detailId=activeFilm().id; showDrawer('detail'); });
+  }
   if (k.startsWith('Arrow') && (drawer || !onPlayer())) return run(()=>move(k));
   if (k==='Enter' && !drawer && !onPlayer()) {
-    return run(()=>document.querySelector('#browse .primary, #browse .tile')?.click());
+    const selector = state.page==='guide' ? '.stations .tuned' : '#browse .primary, #browse .tile';
+    return run(()=>document.querySelector(selector)?.click());
   }
   if (/^\d$/.test(k)) return run(()=>digits(k));
   if (typed==='5' && k==='+') {
@@ -879,8 +1027,7 @@ function setLibrary(info) {
   modelName = info.model;
   library = info.programmes;
   films = new Map(library.map(i=>[i.id,i]));
-  featured = ['spring','charge','alps','tokyo','bunny'].map(k=>films.get(k)).filter(Boolean);
-  if (!featured.length) featured = library.slice(0,5);
+  featured = highlights(library,films);
   if (featureIndex>=featured.length) featureIndex = 0;
 }
 async function discover() {
@@ -908,7 +1055,7 @@ async function refresh() {
     const changed = next.library_size !== library.length;
     if (changed) setLibrary(await api('library'));
     if (reconnecting || !state || changed || next.rev > state.rev || next.playing.id !== state.playing.id ||
-        next.guide.some((ch,i)=>ch.id!==state.guide[i]?.id)) accept(next,reconnecting || !state);
+        scheduleChanged(next)) accept(next,reconnecting || !state);
     if (changed && !onPlayer()) renderBrowse();
     if (reconnecting) message('电视已重新连接');
     reconnecting = false;
@@ -919,6 +1066,7 @@ async function refresh() {
 }
 function tick() {
   $('clock').textContent = clock(now());
+  updateTimer(state);
   if (onPlayer() && state.playing.mode==='live' && state.playing.paused && now()-state.time>1) {
     $('goLive').hidden = false;
   }

@@ -34,7 +34,15 @@ def check_source(path):
 
 def build(args, work):
     def run(*cmd, cwd=work, **options):
-        subprocess.run(cmd, cwd=cwd, check=True, **options)
+        try:
+            subprocess.run(cmd, cwd=cwd, check=True, **options)
+        except subprocess.CalledProcessError:
+            log = cwd / "ffbuild/config.log"
+            if cmd[0] == "./configure" and log.is_file():
+                for line in log.read_text(errors="replace").splitlines()[-45:]:
+                    if any(key in line for key in ("undefined reference", "cannot find", "error:", "ERROR:")):
+                        print(line, file=sys.stderr)
+            raise
 
     args.sources.mkdir(exist_ok=True, parents=True)
     for name, (url, _) in SOURCES.items():
@@ -73,6 +81,9 @@ def build(args, work):
         "--disable-shared", "--disable-libyuv", cwd=vpx, env=env)
     for project in (opus, vpx):
         run("make", "-j4", "install", cwd=project, env=env)
+    if args.target != "macos-arm64":
+        # Static Opus needs its private link dependencies (notably libm on Linux).
+        flags.append("--pkg-config-flags=--static")
     run("./configure", "--disable-autodetect", "--disable-everything", "--disable-debug",
         "--disable-doc", "--disable-ffprobe", "--disable-ffplay", "--disable-avdevice",
         "--pkg-config=pkg-config", "--enable-libvpx", "--enable-libopus", "--enable-network",

@@ -12,6 +12,7 @@
 |---|---|---|
 | 看电视、连接本机小模型 | [tv_demo/television/](../tv_demo/television/) | `python3 -m tv_demo tv --open` |
 | 复测电视机指令 | [使用说明](电视机指令.md) · [评测器](../tv_demo/evaluation/tv_commands.py) | `python3 -B -m tv_demo commands` |
+| 复测家庭场景和多轮交互 | [题集、出处及用法](../cases/tv_household/README.md) · [扩展实测](家庭电视指令实测.md) | `python3 -B -m tv_demo household` |
 | 打开原有评测台、查看 API | [tv_demo/apps/web_app.py](../tv_demo/apps/web_app.py) | `python3 -m tv_demo web --backend mock --port 8766` |
 | 体验命令行对话 | [tv_demo/apps/demo.py](../tv_demo/apps/demo.py) | `python3 -m tv_demo demo --interactive` |
 | 检查模型规划、路由与门控 | [tv_demo/runtime/agent_runtime.py](../tv_demo/runtime/agent_runtime.py) | `python3 -m tv_demo smoke --backend mock` |

@@ -33,7 +33,17 @@ python3 -B -m tv_demo tv --open
 
 ## 电视机指令
 
-[公开开发回归集](cases/tv_commands_dev.json)覆盖 69 种说法、75 个起始场景。用同一批初态分别测试遥控器直调、纯模型和模型加规则。程序核对最终片目、页面、参数、状态或查询回执，并单列误写。测试不改正在使用的电视和观看记录。
+[家庭电视指令扩展评测](cases/tv_household/README.md)包含 1,150 个家庭单轮场景、190 项片库与频道核对、66 段连续对话。另可加载 MASSIVE 1.1 的 62 条中文原话。各分区独立计分，点击[本机实测记录](docs/家庭电视指令实测.md)查看完成、误操作、拦截和多轮结果。
+
+```bash
+# 无需下载视频或模型，验证设备能否完成预期步骤
+python3 -B -m tv_demo household --device-only --sample-catalog
+
+# 使用本机模型和媒体，默认运行前三个分区，生成可离线筛选的 HTML 和 CSV
+python3 -B -m tv_demo household
+```
+
+[原有快速回归集](cases/tv_commands_dev.json)覆盖 69 种说法、75 个起始场景。用同一批初态分别测试遥控器直调、纯模型和模型加规则。程序核对最终片目、页面、参数、状态或查询回执，并单列误写。测试不改正在使用的电视和观看记录。
 
 ```bash
 python3 -B -m tv_demo commands

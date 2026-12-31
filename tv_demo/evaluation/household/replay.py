@@ -1,0 +1,91 @@
+"""Re-score recorded turns without model access or a shared preference file."""
+from __future__ import annotations
+
+from tv_demo.television.device import Unavailable
+from .capture import TRACKS
+from .judge import assess, kind_of, reference
+from .scenarios import episode_key, fixture, lines, turns
+
+
+def prepare(episodes, catalog):
+    """Check every required fixture and executable target before paying for inference."""
+    refs = {}
+    for ep in episodes:
+        key = episode_key(ep)
+        try:
+            refs[key] = reference(ep, catalog)
+        except (Unavailable, ValueError, KeyError) as exc:
+            raise ValueError(f"{key} 设备直调失败，请检查用例与本机媒体目录。{exc}") from exc
+    return refs
+
+
+def recordings(episodes, root):
+    wanted = {episode_key(ep) for ep in episodes}
+    found = {}
+    for part in dict.fromkeys(ep["part"] for ep in episodes):
+        for record in lines(root / part / "raw.jsonl"):
+            key = episode_key(record)
+            if key in wanted:
+                if key in found:
+                    raise ValueError(f"重复采集 {key}")
+                found[key] = record
+    if wanted - found.keys():
+        raise ValueError(f"缺少 {len(wanted-found.keys())} 个场景，例如 {min(wanted-found.keys())}")
+    if len({r["model"] for r in found.values()}) != 1:
+        raise ValueError("本次结果混入不同模型")
+    return found
+
+
+def check_capture(ep, record, catalog):
+    key = episode_key(ep)
+    if any(record[k] != v for k, v in ep.items()) or record["initial"] != fixture(catalog, ep["scene"]).state():
+        raise ValueError(f"{key} 用例、初态或本机片库与采集时不同")
+    script = turns(ep["case"])
+    for mode in TRACKS:
+        stream = record["modes"][mode]
+        if len(stream) != len(script):
+            raise ValueError(f"{key} {mode} 轮次不完整")
+        last = record["initial"]
+        for req, rec in zip(script, stream):
+            tr = rec["trace"]
+            wait = req.get("wait", 0)
+            if (tr["mode"] != mode or tr["query"] != req["text"] or
+                    rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
+                raise ValueError(f"{key} {mode} 发言或状态不连续")
+            last = rec["after"]
+
+
+def score(episodes, catalog, refs, root=None):
+    raw = recordings(episodes, root) if root else {}
+    rows = []
+    for ep in episodes:
+        case, key = ep["case"], episode_key(ep)
+        record = raw.get(key)
+        if record:
+            check_capture(ep, record, catalog)
+        script = turns(case)
+        for i, (turn, ref) in enumerate(zip(script, refs[key])):
+            goal = turn["goal"]
+            row = {k: case[k] for k in ("id", "group", "source", "style")}
+            row.update(part=ep["part"], start=ep["start"], pair=case.get("pair", ""), turn=i+1,
+                       length=len(script), wait=turn.get("wait", 0), text=turn["text"], goal=goal,
+                       kind=kind_of(case, goal), device=ref["device"], modes={})
+            if record:
+                for mode in TRACKS:
+                    rec = record["modes"][mode][i]
+                    tr = rec["trace"]
+                    result = assess(goal, rec, catalog, ref["target"])
+                    result.update({k: tr.get(k) for k in ("plan", "tool", "stage", "result", "reply",
+                                                         "ms", "changes", "prefilter", "focus")})
+                    if tr["result"] == "invalid":
+                        result["invalid_output"] = tr.get("raw")
+                    # The application appends mute when building the model's user message.
+                    result["observation"] = tr["observation"] + ("，电视静音中" if rec["before"]["muted"] else "")
+                    before = rec["before"]
+                    result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
+                                                                    "wifi_enabled", "sleep_at", "channel", "playing")}
+                    result["calls"] = len(tr.get("attempts", [])) or 1
+                    row["modes"][mode] = result
+            rows.append(row)
+    model = next(iter(raw.values()))["model"] if raw else None
+    return rows, model

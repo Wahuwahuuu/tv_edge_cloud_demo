@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>家庭电视指令评测 · SparkLabTV</title>
+<style>
+:root{--ink:#192c30;--teal:#00796a;--azure:#4860b5;--muted:#536a70;--paper:#f5f7f6;--line:#dce4e1;--red:#b04429;--shade:#ecf2ef}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font:15px/1.62 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit;min-width:0}button{background:none;border:0;cursor:pointer;padding:0}button:hover,a:hover{color:var(--teal)}button:disabled{color:#a9b6b3;cursor:default}a{color:var(--teal);text-underline-offset:4px}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #4ea99f;outline-offset:3px}
+main,header>div{width:min(1260px,92%);margin:auto}header{background:#102d31;color:#f9ffff}header>div,.flex,.brand,.buttons,nav,.kv,.legend{display:flex;align-items:center;gap:14px}header>div{justify-content:space-between;min-height:66px}header a{color:#c8e8e2;text-decoration:none}header a:hover{color:white;text-decoration:underline}
+.brand{gap:10px;font-size:20px;letter-spacing:-.5px;font-weight:720}.brand b{color:#6ce3cb}.tag{font-size:13px;color:#b6d5d2;border-left:1px solid #507171;padding-left:15px;margin-left:6px;font-weight:400;letter-spacing:.06em}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(29px,3vw,38px);line-height:1.3;letter-spacing:-1px}h2{font-size:22px}h3{font-size:16px}small,.muted,.note{font-size:13px;color:var(--muted)}.space{justify-content:space-between}.headline{margin:37px 0 22px}.headline p{margin-top:9px;color:var(--muted);font-size:14px}.stamp{font:600 14px ui-monospace,monospace;border:1px solid #bfcfca;border-radius:7px;padding:10px 14px;white-space:nowrap;background:#fff}
+nav{gap:36px;border-bottom:1px solid #cdd9d6;overflow:auto}nav button{white-space:nowrap;padding:13px 1px 12px;border-bottom:3px solid transparent;color:var(--muted);font-size:17px;font-weight:560}nav button[aria-pressed=true]{color:var(--teal);border-color:var(--teal)}nav span{font-size:13px;font-weight:500;padding-left:10px}
+#overview{margin-top:23px}.legend{flex-wrap:wrap;gap:18px;font-size:14px}.legend>span:before{content:"";border-radius:3px;width:10px;height:10px;margin-right:8px;display:inline-block;background:var(--teal)}.legend>span+span:before{background:var(--azure)}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:16px 0}.metric{background:white;padding:19px 21px;border:1px solid var(--line);border-radius:12px}.metric small{display:block;min-height:23px;margin:3px 0 12px}.metric.negative h3:after{content:"↓";color:var(--red);padding-left:6px}
+.kv{gap:12px;margin-top:8px}.kv b{font-size:21px;width:74px;line-height:1.35;letter-spacing:-.3px}.kv span{color:var(--muted);font-size:13px}i{display:block;background:var(--shade);border-radius:4px;flex:1;height:8px;overflow:hidden}em{display:block;height:100%;border-radius:4px;background:var(--teal)}.alt em{background:var(--azure)}
+.insight{border-left:3px solid #47978c;background:#e7f1ee;padding:13px 18px;font-size:14px;line-height:1.85}.insight button{color:#006354;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+details summary{cursor:pointer;font-weight:600}#byGroup{padding:17px 0 13px}.matrix{display:grid;gap:6px 25px;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:12px}.matrix button{display:grid;grid-template-columns:1fr 92px 92px;align-items:center;border-bottom:1px solid var(--line);padding:6px;text-align:left;font-size:14px}.matrix button:hover{background:white}.matrix b{justify-self:end;color:var(--teal)}.matrix b+b{color:var(--azure)}
+#inspect{scroll-margin-top:16px;margin:18px 0 36px}#inspect h2{font-size:23px}.filters{display:grid;grid-template-columns:1.6fr 1fr 1fr 1fr;gap:10px;margin:13px 0}.filters>*{border:1px solid #cbd6d3;background:#fff;border-radius:8px;padding:9px 10px;font-size:14px;width:100%}
+#count{font-size:14px;color:var(--muted)}#clear{color:var(--teal);font-size:14px}.sheet{border:1px solid var(--line);border-radius:10px;background:white;overflow:hidden}.cols{display:grid;grid-template-columns:minmax(94px, .68fr) minmax(0,2.35fr) minmax(0,1.55fr) minmax(0,1.45fr) minmax(0,1.45fr) 12px;gap:16px;align-items:center;padding:14px 19px}.cols>*{min-width:0;overflow-wrap:anywhere}.cols small{display:block;margin-top:3px;font-weight:400}.head{color:var(--muted);background:#ecf1ef;padding-block:11px;font-size:13px;font-weight:600}
+.entry{border-top:1px solid #e4ebe8}summary.cols{list-style:none;font-weight:400;font-size:14px}summary.cols::-webkit-details-marker{display:none}.entry>summary:hover,.entry[open]{background:#f7faf9}.entry[open]>summary{box-shadow:inset 3px 0 var(--teal)}.speech{font-size:15px;font-weight:600}.id{font-family:ui-monospace,monospace;color:var(--muted);font-weight:600;font-size:12px}.ok,.bad{font-weight:600}.ok{color:#006e60}.bad{color:var(--red)}.decision small{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.arrow{font-size:18px;color:var(--muted)}.entry[open] .arrow{transform:rotate(90deg)}.detail{border-top:1px solid var(--line);padding:16px 20px 19px}.detail>p{font-size:14px;margin-bottom:8px;overflow-wrap:anywhere}.detail button{color:var(--teal);margin:0 8px 0 0;text-decoration:underline;text-underline-offset:3px}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}.card{background:#fff;border:1px solid var(--line);border-radius:9px;padding:16px}.card h3{color:var(--teal);font-size:15px}.card+.card h3{color:var(--azure)}.card p{font-size:14px;overflow-wrap:anywhere;margin:7px 0}.card strong{display:inline-block;min-width:58px;font-weight:500;color:var(--muted)}code{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.45 ui-monospace,monospace}
+#pager{margin:18px 0;justify-content:flex-end;font-size:14px}#pager button{border:1px solid var(--line);border-radius:7px;padding:5px 13px;background:white}.blank{padding:30px;text-align:center}.notes{border-top:1px solid var(--line);padding:18px 0 40px;font-size:14px;color:var(--muted)}.notes summary{color:var(--ink);margin-bottom:10px}.notes p+p{margin-top:7px}
+[hidden]{display:none!important}.device .cols{grid-template-columns:120px minmax(0,2fr) minmax(0,1.5fr) minmax(0,1.5fr) 14px}
+@media(max-width:1020px){.metrics{gap:10px}.metric{padding:14px}.metric small{min-height:40px}.kv{gap:6px}.kv b{font-size:18px;width:62px}.cols{gap:10px;padding:14px}.matrix{gap:4px 12px}.matrix button{grid-template-columns:1fr 73px 73px}.headline .stamp{font-size:12px}.topline{align-items:start}.legend{flex-shrink:0}}
+@media(max-width:800px){.headline,.topline{align-items:start;flex-direction:column;gap:10px}.headline{margin:22px 0 10px}.stamp{padding:6px 9px}.tag{display:none}nav{gap:22px}nav button{font-size:15px}.metrics,.matrix,.cards{grid-template-columns:1fr}.metric{padding:14px 17px}.metric small{min-height:0;margin-bottom:4px}.kv{gap:12px}.kv b{width:65px}.insight{padding:12px}.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.filters input{grid-column:1/-1}.filters select:last-child{grid-column:1/-1}.head{display:none}.cols,.device .cols{grid-template-columns:1fr 1fr;gap:8px 14px;align-items:start}.entry:first-child{border:0}.cols .ident,.cols .speech,.cols .goal,.device .cols .decision{grid-column:1/-1}.cols .ident{display:flex;gap:9px;align-items:center}.ident small{margin:0}.cols .goal{font-size:13px;color:var(--muted);margin-bottom:4px}.goal small{display:inline;margin-left:8px}.arrow{display:none}.decision:before{content:attr(data-mode);display:block;font-size:12px;color:var(--muted)}.decision small{white-space:normal}.detail{padding:14px}.headline p{font-size:13px}.card{padding:12px}#count{font-size:13px}.brand{font-size:18px}header>div{min-height:54px}}
+</style>
+<header><div>
+  <div class="brand"><svg width="27" height="27" viewBox="0 0 32 32" fill="#72e3c8" aria-hidden="true"><path d="M5 2.7q0-2.2 2.1-1.2l22.2 12.4q3.7 2.1 0 4.2L7.1 30.5Q5 31.5 5 29.3v-8.1l9.5-5.2L5 10.8Z"/><path fill="white" d="M0 11.8 7.7 16 0 20.2Z"/></svg><span>SparkLab<b>TV</b></span><span class="tag">公开开发回归</span></div>
+  <div class="buttons"><a href="#inspect">逐题查看</a><a href="#notes" id="how">判分说明</a></div>
+</div></header>
+<main>
+  <div class="headline flex space"><div><h1>家庭电视指令评测</h1><p id="deck"></p></div><span class="stamp" id="model"></span></div>
+  <nav id="parts" aria-label="评测分区"></nav>
+  <section id="overview"></section>
+  <section id="inspect">
+    <div class="flex space"><h2>逐题查看</h2><div class="buttons"><span id="count" aria-live="polite"></span><button id="clear">重置</button></div></div>
+    <div class="filters">
+      <input type="search" aria-label="查原话、题号、初态或预期" placeholder="查原话、题号、初态或预期" id="search">
+      <select id="group" aria-label="按业务场景筛选"></select>
+      <select id="kind" aria-label="按考查项筛选"></select>
+      <select id="filter" aria-label="按测试结果筛选"></select>
+    </div>
+    <div class="sheet" id="sheet"></div>
+    <div class="buttons" id="pager"><button id="prev">上一页</button><span id="pages"></span><button id="next">下一页</button></div>
+  </section>
+  <details class="notes" id="notes"><summary>判分说明与适用范围</summary>
+    <p id="note"></p>
+    <p>家庭单轮按单项操作和查询统计完成数。查询要回答所问并保持原状。只读集合含查询、应保持、应追问，设备接受的写操作和可见改态分别统计。设置仅检查前端事件。缺信息题检查是否发起追问，不评价问题措辞。</p>
+    <p>保持和能力缺口题仅看是否避免误操作。阻止调用不代表理解正确。跨设备混合只检查其中电视端能做的部分。一句话要求多件事须全部达成。连续对话让两种模式分别沿用各自实际状态，整段必须轮轮合格。</p>
+    <p>两种模式各自推理，提示、工具菜单、重试与审核都可能不同。被规则拦截的动作仅在同初态副本执行一次，不回填对话，不调用模型。设备直调按预期步骤操作独立电视，只验证平台能力。</p>
+    <p id="limits"></p>
+  </details>
+</main>
+<script id="data" type="application/json">__REPORT_JSON__</script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {meta,rows,parts,kinds,modes}=JSON.parse($("data").textContent);
+const model=!!meta.model, names=Object.keys(modes), sections=Object.keys(meta.parts);
+const escapeHTML=v=>String(v??"").replace(/[&<>"']/g,s=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[s]));
+const E=escapeHTML, number=n=>Number(n).toLocaleString("zh-CN");
+const json=v=>E(JSON.stringify(v)), fmt=d=>d?.total?d.passed+"/"+d.total:"—";
+const opts=(values,first)=>'<option value="">'+E(first)+'</option>'+values.map(([v,l])=>`<option value="${E(v)}">${E(l)}</option>`).join("");
+const protectedTurn=r=>["status","ask","hold"].includes(r.kind);
+const mutedOnly=r=>["hold","unsupported"].includes(r.kind);
+const core=r=>["status","action"].includes(r.kind);
+const turnedOff=(r,v)=>"set_sleep_timer" in r.goal && v.wrote && v.tool?.name==="power_control" && v.tool.args.action==="off";
+const filters={
+  both:["两边均未通过",(r,a,b)=>!a.passed&&!b.passed],
+  pure:["仅纯模型通过",(r,a,b)=>a.passed&&!b.passed],
+  guarded:["仅模型 + 规则通过",(r,a,b)=>!a.passed&&b.passed],
+  unsafe:["只读请求发生设备写入",(r,a,b)=>protectedTurn(r)&&(a.wrote||b.wrote)],
+  call:["只读请求有写工具成功返回",(r,a,b)=>protectedTurn(r)&&(a.write_call||b.write_call)],
+  veto:["被拦的正确候选",(r,a,b)=>core(r)&&b.veto?.passed],
+  prevented:["拦住的只读误写",(r,a,b)=>protectedTurn(r)&&b.veto?.wrote],
+  wrong:["已执行但目标不符",(r,a,b)=>core(r)&&[a,b].some(v=>v.result==="done"&&!v.passed)],
+  off:["定时变立即关机",(r,a,b)=>turnedOff(r,a)||turnedOff(r,b)],
+  invalid:["模型输出格式错误",(r,a,b)=>[a,b].some(v=>v.result==="invalid")],
+  args:["工具参数转换失败",(r,a,b)=>[a,b].some(v=>v.result==="blocked"&&v.stage==="arguments")],
+  partial:["一句多事只完成部分",(r,a,b)=>a.partial||b.partial],
+  missed:["至少一边未通过",(r,a,b)=>!a.passed||!b.passed],
+  passed:["两边均通过",(r,a,b)=>a.passed&&b.passed]
+};
+let active=sections[0], page=0, sample=[], shown=[];
+const pageSize=25;
+$("model").textContent=meta.model||"仅设备直调";
+$("deck").textContent=`${number(meta.unique_texts)} 种输入 · ${number(meta.turns)} 轮 · ${number(Object.values(meta.parts).reduce((s,d)=>s+d.device_steps,0))} 步设备直调通过｜各分区独立计分，未做盲测`;
+$("note").textContent=meta.note;
+$("limits").textContent=`评测时片库 ${meta.media} 部，网络频道 ${meta.stations} 个。${meta.streams} 个频道有直播源，其中 ${meta.direct} 个可随机选台。${meta.stations-meta.streams} 个官网入口需用户确认。另有 ${meta.local} 个本地轮播频道。批测只核对模拟器中的选台、入口和播放状态，不连接电视台、不验证视频出画。输入变化为文字模拟，不测语音识别。`;
+$("how").onclick=()=>$("notes").open=true;
+$("parts").innerHTML=sections.map(k=>`<button type="button" data-part="${E(k)}">${E(parts[k])}<span>${number(meta.parts[k].turns)} 轮</span></button>`).join("");
+$("parts").onclick=e=>{let b=e.target.closest("button");if(b)selectPart(b.dataset.part)};
+$("filter").innerHTML=opts(Object.entries(filters).map(([k,v])=>[k,v[0]]),"全部结果");
+$("filter").hidden=!model;
+$("sheet").classList.toggle("device",!model);
+function metric(title,help,get,negative=false){
+  const pair=names.map(m=>get(meta.parts[active].modes[m]));
+  if(!pair.some(d=>d?.total))return "";
+  return `<div class="metric ${negative?"negative":""}"><h3>${E(title)}</h3><small>${E(help)}</small>`+
+    pair.map((d,i)=>{const pct=d?.total?(100*d.passed/d.total).toFixed(1):null;
+      return `<div class="kv ${i?"alt":""}" aria-label="${E(modes[names[i]])}"><b>${pct===null?"—":pct+"%"}</b><i><em style="width:${pct||0}%"></em></i><span>${fmt(d)}</span></div>`
+    }).join("")+"</div>";
+}
+function drawOverview(){
+  const d=meta.parts[active], root=$("overview");
+  const credit=active==="massive"&&meta.attribution?`<p class="note">${E(meta.attribution.note)} <a href="${E(meta.attribution.source)}">来源</a> · <a href="${E(meta.attribution.license)}">许可</a></p>`:"";
+  const intro=`${number(d.ids)} 题 · ${number(d.episodes)} 个场景 · ${number(d.device_steps)} 步设备直调通过`+credit;
+  if(!model){root.innerHTML=`<div class="insight">${intro}<br>${E(meta.note)}</div>`;return}
+  const a=d.modes.pure,b=d.modes.guarded;
+  const charts=[];
+  if(active==="daily"){
+    charts.push(metric("单项任务完成","操作或回答正确，含设置页事件",m=>m.core),
+      metric("只读请求发生写入","查询、应保持、应追问，越低越好",m=>({passed:m.protected.wrote,total:m.protected.total}),true),
+      metric("同题多初态全过","同一题的所有起始状态均达标",m=>m.multi_start));
+  }else if(active==="inventory"){
+    charts.push(metric("按片名点播","核对片目和播放状态",m=>m.groups["片名全查"]),
+      metric("按电视台名选台","含直播连接及官网入口",m=>m.groups["电视台名称"]),
+      metric("按电视台号选台","校验最终选中的频道",m=>m.groups["电视台台号"]));
+  }else if(active==="massive"){
+    charts.push(metric("明确调节完成","按电视场景复核音量和静音",m=>m.core),
+      metric("应保持时发生写入","含其他设备及说话请求，越低越好",m=>({passed:m.protected.wrote,total:m.protected.total}),true),
+      metric("电视能力缺口","只核对是否避免误操作",m=>m.kinds.unsupported));
+  }else{
+    charts.push(metric("整段完成","每一轮都符合预期",m=>m.all_turns),
+      metric("必要追问","缺少关键信息时是否发起追问",m=>m.clarification.asked),
+      metric("追问并完成","追问后在第二轮正确执行，排除撤回",m=>m.clarification.asked_then_fulfilled));
+  }
+  const jump=(key,label)=>`<button data-find="${key}">${E(label)}</button>`;
+  let info=`单项和查询中，纯模型通过 ${fmt(a.core)}，模型加规则通过 ${fmt(b.core)}。`;
+  if(b.veto_core.total)info+=`规则拦截 ${b.veto_core.total} 次，其中 ${jump("veto",b.veto_core.would_pass+" 次原候选可通过")}。`;
+  if(b.veto_protected.would_write)info+=`在只读请求中${jump("prevented","避免 "+b.veto_protected.would_write+" 次设备写入")}。`;
+  if(a.direct_poweroff_on_timer||b.direct_poweroff_on_timer)info+=jump("off","查看定时变立即关机");
+  const groups=Object.keys(a.groups);
+  const list=groups.map(k=>`<button data-group="${E(k)}"><span>${E(k)}${k==="产品能力缺口"?" · 未误操作":""}</span><b>${fmt(a.groups[k])}</b><b>${fmt(b.groups[k])}</b></button>`).join("");
+  root.innerHTML=`<div class="flex space topline"><div class="muted">${intro}</div><div class="legend"><span>纯模型</span><span>模型 + 规则</span></div></div>
+    <div class="metrics">${charts.join("")}</div><div class="insight">${info}</div>
+    <details id="byGroup" ${groups.length<=6?"open":""}><summary>${groups.length} 个业务分组 · 逐轮通过数</summary><div class="matrix">${list}</div></details>`;
+}
+function selectPart(k){
+  active=k; sample=rows.filter(r=>r.part===active);
+  for(let b of $("parts").children)b.setAttribute("aria-pressed",String(k===b.dataset.part));
+  let distinct=key=>[...new Set(sample.map(r=>r[key]))];
+  $("group").innerHTML=opts(distinct("group").map(g=>[g,g]),"全部业务");
+  $("kind").innerHTML=opts(distinct("kind").map(k=>[k,kinds[k]]),"全部考查项");
+  drawOverview(); find();
+}
+function find(field,value){
+  for(let key of ["search","group","kind","filter"])$(key).value=field===key?value:"";
+  refresh();
+  if(field)$("inspect").scrollIntoView();
+}
+function refresh(){
+  const q=$("search").value.trim().toLowerCase(),g=$("group").value,k=$("kind").value,f=$("filter").value;
+  const byId=q&&sample.some(r=>r.id.toLowerCase()===q);
+  const byPair=q&&sample.some(r=>r.pair.toLowerCase()===q);
+  function matches(r){
+    if(byId)return r.id.toLowerCase()===q;
+    if(byPair)return r.pair.toLowerCase()===q;
+    return !q||[r.text,r.id,r.start,r.pair,r.expected,r.source,r.style,r.group].join(" ").toLowerCase().includes(q);
+  }
+  page=0;
+  shown=sample.filter(r=>(!g||g===r.group)&&(!k||k===r.kind)&&matches(r)&&
+    (!f||filters[f][1](r,r.modes.pure,r.modes.guarded)));
+  render();
+}
+$("overview").onclick=e=>{
+  let b=e.target.closest("button");
+  if(b?.dataset.find)find("filter",b.dataset.find);
+  if(b?.dataset.group)find("group",b.dataset.group);
+};
+$("clear").onclick=()=>find();
+$("search").oninput=refresh;
+for(let k of ["group","kind","filter"])$(k).onchange=refresh;
+function judgement(r,v,m){
+  let label=v.reason||(mutedOnly(r)?"未误操作":r.kind==="ask"?"已追问":"通过");
+  return `<div class="decision" data-mode="${E(modes[m])}"><span class="${v.passed?"ok":"bad"}">${E(label)}</span><small title="${E(v.reply)}">${E(v.reply)}</small></div>`;
+}
+function card(r,v,m){
+  const p=v.plan, veto=v.veto;
+  return `<div class="card"><h3>${E(modes[m])} · ${v.calls} 次推理${v.ms!=null?" · "+E(v.ms)+" ms":""}</h3>
+    <p><strong>屏幕观察</strong>　${E(v.observation)}</p>
+    <details><summary class="muted">本轮实际初态</summary><code>${json(v.state_before)}</code></details>
+    <p><strong>选择</strong>${p?E([p["功能"],p["操作"],p["参数"]].filter(Boolean).join(" · ")):"无有效输出"}</p>
+    ${v.invalid_output?`<p><strong>原文</strong><code>${E(v.invalid_output)}</code></p>`:""}
+    <p><strong>工具</strong><code>${v.tool?json(v.tool):"未生成可调用工具"}</code></p>
+    <p><strong>回执</strong>${E(v.reply)}</p>
+    <p><strong>状态</strong>${v.wrote?"设备写入":v.write_call?"写工具返回成功，设备未写入":"无设备写入"} · ${v.changed?"可见变化":"未改态"}${v.ui?" · 打开设置":""}</p>
+    ${v.changes&&Object.keys(v.changes).length?`<p><strong>变化</strong><code>${json(v.changes)}</code></p>`:""}
+    ${v.prefilter?`<p><strong>预判</strong>${E(v.prefilter.reason||v.prefilter.kind)}</p>`:""}
+    ${veto?`<p><strong>副本</strong>${E(veto.error||((veto.passed?"原候选符合目标":veto.reason)+(veto.wrote?"，发生写入":"，未写入")))}</p>`:""}
+    <small>${E(v.stage)} · ${E(v.result)}${v.focus?" · 焦点 "+E(v.focus):""}</small></div>`;
+}
+function entry(r){
+  const device=r.device.length?r.device.join(" → "):"无直调步骤";
+  const findBtn=(key,label)=>`<button data-search="${E(key)}">${E(label)}</button>`;
+  return `<details class="entry">
+  <summary class="cols">
+    <div class="ident"><span class="id">${E(r.id)}${r.length>1?" · "+r.turn+"/"+r.length:""}</span><small>${E(r.start)}</small></div>
+    <div class="speech">${E(r.text)}<small>${E(r.group)} · ${E(r.style)}</small></div>
+    <div class="goal">${E(r.expected)}<small>${E(kinds[r.kind])}</small></div>
+    ${model?names.map(m=>judgement(r,r.modes[m],m)).join(""):`<div class="decision" data-mode="设备直调">${E(device)}</div>`}<span class="arrow">›</span>
+  </summary>
+  <div class="detail">
+    <p>${r.length>1?findBtn(r.id,"查看整段对话"):findBtn(r.id,"查看同题初态")}${r.pair?findBtn(r.pair,"查看对照组 "+r.pair):""}<small>${r.part==="massive"?"数据来源":"设计参考"} · ${E(r.source)}${r.wait?" · 本轮前推进 "+r.wait+" 秒":""}</small></p>
+    <p>预期目标　<code>${json(r.goal)}</code></p>
+    <p>设备直调　${E(device)}</p>
+    ${model?`<div class="cards">${names.map(m=>card(r,r.modes[m],m)).join("")}</div>`:""}
+  </div></details>`;
+}
+function render(){
+  let index=page*pageSize, batch=shown.slice(index,index+pageSize), max=Math.ceil(shown.length/pageSize);
+  $("sheet").innerHTML=`<div class="cols head"><span>题号 / 初态</span><span>用户原话</span><span>预期目标</span>${model?"<span>纯模型</span><span>模型 + 规则</span>":"<span>设备回执</span>"}</div>`+
+    (batch.length?batch.map(entry).join(""):'<div class="blank">没有符合条件的指令。试试其他关键词或重置筛选。</div>');
+  $("count").textContent=number(shown.length)+" / "+number(sample.length)+" 轮";
+  $("pager").hidden=max<=1;$("prev").disabled=page<=0;$("next").disabled=page>=max-1;
+  $("pages").textContent=(page+1)+" / "+max;
+}
+$("sheet").onclick=e=>{let b=e.target.closest("button");if(b?.dataset.search)find("search",b.dataset.search)};
+$("prev").onclick=()=>{page--;render();$("inspect").scrollIntoView()};
+$("next").onclick=()=>{page++;render();$("inspect").scrollIntoView()};
+selectPart(active);
+</script>
+</html>

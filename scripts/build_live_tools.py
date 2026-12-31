@@ -82,8 +82,9 @@ def build(args, work):
     for project in (opus, vpx):
         run("make", "-j4", "install", cwd=project, env=env)
     if args.target != "macos-arm64":
-        # Static Opus needs its private link dependencies (notably libm on Linux).
-        flags.append("--pkg-config-flags=--static")
+        # Opus uses libm. FFmpeg 8.1.4 OpenSSL and Schannel reference UDP helpers
+        # even in TLS-only builds. The application keeps its narrower URL allowlist.
+        flags.extend(["--pkg-config-flags=--static", "--enable-protocol=udp"])
     run("./configure", "--disable-autodetect", "--disable-everything", "--disable-debug",
         "--disable-doc", "--disable-ffprobe", "--disable-ffplay", "--disable-avdevice",
         "--pkg-config=pkg-config", "--enable-libvpx", "--enable-libopus", "--enable-network",

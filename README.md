@@ -6,13 +6,15 @@
 
 ## 快速开始
 
-**拿到完整迁移包请先解压。** 配置与故障排查见[跨平台运行指南](docs/跨平台运行.md)。
+**拿到分平台候选包，只需解压与你的电脑匹配的一个 ZIP。** 每个包包含 Qwen3-0.6B、29 部节目和 14 个本地轮播频道。可选的 `media-extra` 包能把片库补齐到 54 部。选包、校验与启动条件见[跨平台运行指南](docs/跨平台运行.md#按平台选包)。这些包在本机构建，尚未发布到 GitHub。
 
-| 系统 | 迁移包入口 | 在源码仓库启动 |
+| 系统与包名后缀 | 解压后启动 | 在源码仓库启动 |
 |---|---|---|
-| Windows | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
-| Linux | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
-| macOS | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
+| Windows 10/11 · `windows-x64.zip` | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
+| Linux · `linux-x64.zip` | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
+| macOS 13+ Apple 芯片 · `macos-arm64.zip` | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
+
+原有完整迁移包仍可按上表启动。要制作候选包，见[本地构建与验收](docs/跨平台运行.md#构建候选版本)。
 
 也可以在仓库中运行以下命令。Windows 可把 `python3` 换成 `py -3`。
 

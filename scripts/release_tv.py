@@ -1,0 +1,196 @@
+"""Build local, versioned SparkLabTV release candidates. Never upload, tag or publish."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import zipfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts import build_tv_app, package_tv as package
+from tv_demo.television.catalog import LINEUP, PROGRAMMES
+from tv_demo.television.server import HOME, MODEL
+
+# GitHub release assets must be strictly smaller than 2 GiB, including ZIP overhead.
+ASSET_LIMIT = 2 * 1024**3
+# https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/main/Qwen3-0.6B-Q8_0.gguf
+MODEL_SHA256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
+# Fixed across platforms. Each local channel keeps a real next programme, and
+# every genre is present even when the optional media ZIP is never downloaded.
+STARTER = frozenset("""
+    shanghai china   hoops pitch    charge spring   reef earth dunes
+    pets lama        snow bike      stage keys      alps falls
+    london italy     wild rain      tea brunch      dream cosmos
+    wing glass       sunny sharks
+""".split())
+EXTRA = PROGRAMMES.keys() - STARTER
+EXTRA_DIR = "SparkLabTV-Media-Extra"
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as src:
+        for block in iter(lambda: src.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def media(home, keys):
+    entries = {}
+    for path, rel in package.media_files(home, keys):
+        item = package.checked(path, home)
+        if path.suffix in (".mp4", ".jpg"):
+            with path.open("rb") as source:
+                header = source.read(12)
+            if path.suffix == ".mp4" and header[4:8] != b"ftyp":
+                raise ValueError(f"节目不是 MP4 文件 {path.name}")
+            if path.suffix == ".jpg" and not header.startswith(b"\xff\xd8\xff"):
+                raise ValueError(f"封面不是 JPEG 文件 {path.name}")
+        else:
+            # A user may have edited a film's tags, description or other fields.
+            # The stock titles and credits already live in PROGRAMMES.
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            seconds = meta.get("seconds") if isinstance(meta, dict) else None
+            if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+                raise ValueError(f"节目时长无效 {path.name}")
+            item = json.dumps({"seconds": seconds}).encode()
+        entries[rel.name] = item
+    return entries
+
+
+def platform_files(home, target, version, model, starter, work):
+    description = (f"{version} · {target} · 本机审查包，含 {MODEL} 和 {len(STARTER)} 部节目。\r\n"
+                   f"可选片库为 SparkLabTV-{version}-media-extra.zip。将 {EXTRA_DIR} 中的文件复制到 "
+                   f"{package.DATA}/media 后重启。请勿覆盖同名文件。候选包仅供审查。")
+    entries = package.app_files([target], description)
+    license_path = package.MODEL_LICENSE
+    entries[license_path.as_posix()] = package.checked(package.ROOT / license_path, package.ROOT)
+    if target == "macos-arm64":
+        app = work / "SparkLabTV.app"
+        build_tv_app.build_macos(app, "arm64", version[1:].split("-")[0])
+        for rel in package.APP_FILES:
+            path = app / "Contents" / rel
+            entries[f"{package.DATA}/SparkLabTV.app/Contents/{rel}"] = package.checked(path, work)
+    for path, rel in package.runtime_files(home, target, include_app=False):
+        entries[f"{package.DATA}/{rel.as_posix()}"] = package.checked(path, home)
+    entries[f"{package.DATA}/models/{MODEL}.gguf"] = model
+    for name, item in starter.items():
+        entries[f"{package.DATA}/media/{name}"] = item
+    return entries
+
+
+def check_size(name, size):
+    if size >= ASSET_LIMIT:
+        raise ValueError(f"{name} 达到或超过 2 GiB 限制，请调整片库拆分后重新构建")
+
+
+def asset(directory, version, target, files):
+    prefix = EXTRA_DIR if target == "media-extra" else "SparkLabTV"
+    path = directory / f"SparkLabTV-{version}-{target}.zip"
+    # Fail early on large stored inputs, then enforce the limit on the actual ZIP.
+    check_size(path.name, sum(item.stat().st_size for item in files.values()
+                              if isinstance(item, Path) and item.suffix in (".mp4", ".gguf")))
+    package.write_zip(path, files, prefix)
+    size = path.stat().st_size
+    check_size(path.name, size)
+    with zipfile.ZipFile(path) as archive:
+        bad = archive.testzip()
+        if bad:
+            raise ValueError(f"{path.name} 校验失败 {bad}")
+    result = {"file": path.name, "target": target, "bytes": size, "sha256": sha256(path)}
+    print(path.name, f"{size / 1024**3:.3f} GiB", flush=True)
+    return result
+
+
+def write_notes(directory, version, assets):
+    instructions = {key: item[2] for key, item in package.LAUNCHERS.items()}
+    instructions["media-extra"] = f"三端通用，另加 {len(EXTRA)} 部节目"
+    rows = [f"| `{a['file']}` | {a['bytes'] / 1024**3:.3f} GiB | {instructions[a['target']]} |"
+            for a in assets]
+    table = "\n".join(rows)
+    notes = f"""# SparkLabTV {version} · 本机候选包
+
+**先选与你电脑对应的一个平台包。** 每包都有 {MODEL}、推理引擎、FFmpeg、{len(STARTER)} 部节目和 {len(LINEUP)} 个本地轮播频道。
+解压到可写目录，进入 `SparkLabTV` 后启动。首次加载模型需要一点时间。按 `/` 试试「放个动画片」。
+
+| 文件 | 大小 | 用法 |
+|---|---:|---|
+{table}
+
+Windows 10/11 x64 包内含免安装 Python。Linux x64 推荐 Ubuntu 24.04，macOS 13+ 需 Apple 芯片，两者需要 Python 3.9+。
+网络台需要联网。运行条件和故障排查见包内 `docs/跨平台运行.md`。
+
+## 可选的完整片库
+
+退出电视，单独解压同版本的 `media-extra` 包。把 `{EXTRA_DIR}` **里面的文件**复制到平台包的
+`SparkLabTV/{package.DATA}/media/`，保留原有目录和文件。若遇同名文件，请先核对版本和个人影片。
+重启后共有 {len(PROGRAMMES)} 部节目。只用平台包也可正常点播和换台。
+
+## 核对下载
+
+将所选文件的 SHA-256 与 `SHA256SUMS.txt` 对照。Windows 用 `Get-FileHash 文件名.zip`，
+Linux 用 `sha256sum 文件名.zip`，macOS 用 `shasum -a 256 文件名.zip`。
+
+这些文件仅供本机审查，尚未发布。分发前需另行确认模型、节目及第三方软件的许可、对应源码和发布范围。
+"""
+    (directory / "RELEASE.md").write_text(notes, encoding="utf-8")
+    manifest = {"version": version, "model": MODEL, "model_sha256": MODEL_SHA256,
+                "starter": sorted(STARTER), "extra": sorted(EXTRA), "assets": assets}
+    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    checksums = [f"{a['sha256']}  {a['file']}" for a in assets]
+    checksums.extend(f"{sha256(directory / name)}  {name}" for name in ("manifest.json", "RELEASE.md"))
+    (directory / "SHA256SUMS.txt").write_bytes(("\n".join(checksums) + "\n").encode("ascii"))
+
+
+def build(home, output, version, targets):
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version):
+        raise ValueError("版本格式应为 v0.1.0 或 v0.1.0-rc.1")
+    dest = output / version
+    if dest.exists() or dest.is_symlink():
+        raise FileExistsError(f"保留已有目录 {dest}，请选择新的版本或输出目录")
+    if not STARTER < PROGRAMMES.keys() or any(len(STARTER.intersection(ids)) < 2 for ids in LINEUP.values()):
+        raise ValueError("请检查基础片库和轮播编排，每个频道至少应有两个节目")
+    if {PROGRAMMES[k][1] for k in STARTER} != {row[1] for row in PROGRAMMES.values()}:
+        raise ValueError("请检查基础片库，应覆盖全部节目分类")
+    model = package.checked(home / "models" / (MODEL + ".gguf"), home)
+    if sha256(model) != MODEL_SHA256:
+        raise ValueError(f"{model.name} 与官方 Q8_0 权重的 SHA-256 不一致")
+    starter, extra = media(home, STARTER), media(home, EXTRA)
+    output.mkdir(parents=True, exist_ok=True)
+    # Move the set into view only when every input, ZIP and checksum is ready.
+    with TemporaryDirectory(dir=output) as work:
+        platforms = {t: platform_files(home, t, version, model, starter, Path(work)) for t in targets}
+        stage = Path(work) / version
+        stage.mkdir()
+        assets = [asset(stage, version, t, entries) for t, entries in platforms.items()]
+        assets.append(asset(stage, version, "media-extra", extra))
+        write_notes(stage, version, assets)
+        stage.rename(dest)
+    return dest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True, help="版本号，如 v0.1.0-rc.1")
+    parser.add_argument("--home", type=Path, default=HOME, help="已备齐模型、影片及运行文件的数据目录")
+    parser.add_argument("--out-dir", type=Path, help="版本目录的父目录，默认为 <home>/releases")
+    parser.add_argument("--target", choices=package.LAUNCHERS, help="只构建一个平台及通用扩展包，默认三端")
+    args = parser.parse_args()
+    if args.target in (None, "macos-arm64") and sys.platform != "darwin":
+        parser.error("构建 Mac 原生窗口需要 macOS 和 Swift。其他系统可用 --target 选择单个平台。")
+    try:
+        result = build(args.home.resolve(), args.out_dir or args.home / "releases", args.version,
+                       [args.target] if args.target else package.LAUNCHERS)
+    except (OSError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
+        parser.error(str(error))
+    print("本机候选包已就绪", result)
+
+
+if __name__ == "__main__":
+    main()

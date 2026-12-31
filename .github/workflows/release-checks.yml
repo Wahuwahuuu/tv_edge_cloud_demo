@@ -103,4 +103,4 @@ jobs:
           target=$(python -B -c "from tv_demo.television.desktop import target; print(target())" | tr -d '\r')
           gh release download "$VERSION" --dir "$VERSION" --pattern "*-$target.zip" --pattern '*-media-extra.zip' --pattern manifest.json
           unset GH_TOKEN
-          python -B -m tests.platform_package --release "$VERSION"
+          python -B -m tests.platform_package --release "$VERSION" --test-model

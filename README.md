@@ -6,15 +6,15 @@
 
 ## 快速开始
 
-**拿到分平台候选包，只需解压与你的电脑匹配的一个 ZIP。** 每个包包含 Qwen3-0.6B、29 部节目和 14 个本地轮播频道。可选的 `media-extra` 包能把片库补齐到 54 部。选包、校验与启动条件见[跨平台运行指南](docs/跨平台运行.md#按平台选包)。这些包在本机构建，尚未发布到 GitHub。
+**[下载 SparkLabTV v0.1.0](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)**。选择下表中与你电脑匹配的一个 ZIP，校验后完整解压到可写目录。每个包包含 Qwen3-0.6B、29 部节目和 14 个本地轮播频道。另有[通用扩展片库](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-media-extra.zip)，可将片库补齐到 54 部。校验和启动条件见[跨平台运行指南](docs/跨平台运行.md#按平台选包)。
 
-| 系统与包名后缀 | 解压后启动 | 在源码仓库启动 |
+| 系统与下载 | 解压后启动 | 在源码仓库启动 |
 |---|---|---|
-| Windows 10/11 · `windows-x64.zip` | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
-| Linux · `linux-x64.zip` | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
-| macOS 13+ Apple 芯片 · `macos-arm64.zip` | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
+| [Windows 10/11 x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-windows-x64.zip) | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
+| [Linux x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-linux-x64.zip) | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
+| [macOS 13+ Apple 芯片](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-macos-arm64.zip) | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
 
-原有完整迁移包仍可按上表启动。要制作候选包，见[本地构建与验收](docs/跨平台运行.md#构建候选版本)。
+Windows 包含免安装 Python。Linux 和 macOS 需要 Python 3.9+。Linux 推荐 Ubuntu 24.04，随包直播工具需要 glibc 2.35+。Mac 原生窗口支持 macOS 13.0+，随包推理引擎需要 macOS 13.3+。Mac 应用临时签名，未经 Apple 公证。原有完整迁移包仍可按上表启动。开发者可参考[本地构建与验收](docs/跨平台运行.md#构建候选版本)。
 
 也可以在仓库中运行以下命令。Windows 可把 `python3` 换成 `py -3`。
 

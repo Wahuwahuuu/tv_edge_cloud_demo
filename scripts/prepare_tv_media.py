@@ -83,12 +83,6 @@ REELS = {
     "tea": [46017, 9267, 25377],
     "sunny": [2168, 1191, 44496],
 }
-ASSET_PATHS = {
-    100415: "active_storage/video_items/100415/1724198576/100415-video-1080.mp4",
-    100812: "8xupt02njtmgtp35siszann1k5hm",
-    100813: "tzwmz69lhykoioexhdzasder2p73",
-    100814: "b97ynluhm8sgs184dgwbhd28w05p",
-}
 MOON = "https://assets.science.nasa.gov/content/dam/science/cds/svs/a000000/a003800/a003874/tour_720p30.mp4"
 COVERS = {**dict.fromkeys(REELS, 4),
           "spring": 232, "charge": 82, "bunny": 111, "tokyo": 6, "coast": 32, "snow": 7,
@@ -103,21 +97,15 @@ def source(key):
         return "luna.mp4", MOON
     if key in FILMS:
         return key + Path(FILMS[key]).suffix, COMMONS + FILMS[key]
-    name = f"{key}.mp4"
-    resolution = 720 if key in (4033, 4148, 1779, 1550, 1778, 43776, 41682, 3279, 2359, 539,
-                              31089, 31066, 31061, 31063, 28611, 28699, 36314, 31652, 31683, 8014,
-                              48402, 8086, 11039, 11062, 10998, 11088, 11054, 11146, 6766, 7077,
-                              19179, 11007, 15209, 17978, 48525, 15169, 6890, 6806, 49568, 49572,
-                              49571, 47724, 46061, 22048, 12392, 22045, 49231, 47555, 46007, 46008,
-                              32522, 32518, 23025, 48514, 49337, 49333, 29330, 21927, 46017, 9267,
-                              25377) else 1080
-    path = ASSET_PATHS.get(key, f"videos/{key}/{key}-{resolution}.mp4")
-    return name, "https://assets.mixkit.co/" + path
+    # Mixkit User Terms §9 prohibit scripted bulk downloads of stock footage.
+    return f"{key}.mp4", None
 
 
 def get_clip(key, work, fetch):
     name, url = source(key)
     file = work / name
+    if not file.is_file() and url is None:
+        raise FileNotFoundError(f"请按 docs/节目来源.md 确认许可，将素材 {key} 保存到 {file}")
     if not file.exists() and fetch:
         print("Fetching", name, flush=True)
         with urllib.request.urlopen(url, timeout=120) as res, tempfile.NamedTemporaryFile(
@@ -231,7 +219,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ffmpeg", default=os.environ.get("FFMPEG"))
     parser.add_argument("--work", type=Path, default=ROOT / "work", help="Local source cache")
-    parser.add_argument("--fetch", action="store_true", help="Download missing public video sources")
+    parser.add_argument("--fetch", action="store_true", help="Download missing open movies and the NASA video")
     parser.add_argument("--metal", action="store_true", help="Use macOS H.264 hardware encoder")
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--covers", action="store_true", help="Refresh cover frames only")

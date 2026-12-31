@@ -164,7 +164,7 @@ def write_zip(target, files, prefix="SparkLabTV"):
             rel = Path(name)
             executable = rel.suffix in (".sh", ".command") or rel.name in ("llama-server", "ffmpeg", "SparkLabTV")
             info.external_attr = (0o100755 if executable else 0o100644) << 16
-            info.compress_type = (zipfile.ZIP_STORED if rel.suffix in (".mp4", ".jpg", ".gguf", ".zip")
+            info.compress_type = (zipfile.ZIP_STORED if rel.suffix in (".mp4", ".jpg", ".gguf", ".zip", ".xz", ".gz")
                                   else zipfile.ZIP_DEFLATED)
             if isinstance(source, bytes):
                 archive.writestr(info, source)

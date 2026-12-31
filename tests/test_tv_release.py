@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from scripts import package_tv as package, release_tv as release
+from scripts import build_live_tools, package_tv as package, prepare_tv_media, release_tv as release
 from tv_demo.television.catalog import Catalog, LINEUP, PROGRAMMES
 
 
@@ -125,6 +125,40 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual({k: v.lineup for k, v in full.channels.items()}, LINEUP)
             self.assertTrue(all(p.seconds > 0 and p.cover for p in full.items.values()))
 
+    def test_stable_package_requires_source_and_omits_the_standalone_vc_installer(self):
+        tools = self.home / "release-tools"
+        for target in package.LAUNCHERS:
+            binary = "ffmpeg.exe" if target == "windows-x64" else "ffmpeg"
+            for file in (binary, *build_live_tools.LICENSES):
+                write(tools / "runtime" / target / file, b"live")
+        with self.assertRaises(FileNotFoundError):
+            self.build(version="v0.1.0")
+        source = tools / "source" / "source.tar.xz"
+        write(source, b"wrong")
+        digest = hashlib.sha256(b"official").hexdigest()
+        with patch.object(build_live_tools, "SOURCES", {source.name: ("https://example.org", digest)}):
+            with self.assertRaisesRegex(ValueError, "Wrong source archive"):
+                self.build(version="v0.1.0")
+            write(source, b"official")
+            dest = self.build(version="v0.1.0")
+        readme = (dest / "RELEASE.md").read_text(encoding="utf-8")
+        self.assertNotIn("候选包", readme)
+        self.assertNotIn("尚未发布", readme)
+        self.assertIn("/releases/download/v0.1.0/", readme)
+        for target in package.LAUNCHERS:
+            with ZipFile(next(dest.glob(f"*-{target}.zip"))) as app:
+                self.assertFalse(any(s.endswith("vc_redist.x64.exe") for s in app.namelist()))
+                self.assertEqual(app.read("SparkLabTV/docs/sources/source.tar.xz"), b"official")
+                self.assertIn("SparkLabTV/docs/sources/build_live_tools.py", app.namelist())
+                self.assertNotIn("审查", app.read("SparkLabTV/先读我.txt").decode())
+                directory = DATA + f"bin/{target}/"
+                self.assertIn(digest, app.read(directory + "SOURCES.txt").decode())
+                self.assertEqual(app.read(directory + "LICENSE-FFmpeg.txt"), b"live")
+                self.assertEqual(app.read(directory + ("ffmpeg.exe" if target == "windows-x64" else "ffmpeg")), b"live")
+        with ZipFile(next(dest.glob("*-media-extra.zip"))) as extra:
+            self.assertEqual(len(extra.namelist()), 3 * len(release.EXTRA) + 1)
+            self.assertIn("Mixkit", extra.read(release.EXTRA_DIR + "/节目来源.md").decode())
+
     def test_single_platform_does_not_need_other_runtimes_or_overwrite(self):
         (self.home / "bin/windows-x64/llama.dll").rename(self.home / "missing.dll")
         with self.assertRaises(FileNotFoundError):
@@ -183,6 +217,17 @@ class ReleaseTests(unittest.TestCase):
         backing.symlink_to(self.root / "private")
         with self.assertRaisesRegex(ValueError, "目录外"):
             self.build(["macos-arm64"], "v0.1.0-rc.2")
+
+    def test_reels_require_local_clips_even_with_fetch(self):
+        with patch("urllib.request.urlopen") as fetch:
+            with self.assertRaises(FileNotFoundError):
+                prepare_tv_media.get_clip(4396, self.home, True)
+            clip = self.home / "4396.mp4"
+            write(clip)
+            self.assertEqual(prepare_tv_media.get_clip(4396, self.home, True), str(clip))
+            fetch.assert_not_called()
+        self.assertTrue(prepare_tv_media.source("spring")[1].startswith("https://upload.wikimedia.org/"))
+        self.assertTrue(prepare_tv_media.source("luna")[1].startswith("https://assets.science.nasa.gov/"))
 
     def test_legacy_bundles_remain_available(self):
         for full in (True, False):

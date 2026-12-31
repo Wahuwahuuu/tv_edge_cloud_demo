@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from . import model_tools
 from .agent import GUARDED, PURE, InvalidPlan, ModelUnavailable, authorize, resolve
-from .device import Command, Unavailable
+from .device import Command, PICTURE, Unavailable
 
 
 class Session:
@@ -46,7 +46,25 @@ class Session:
         with self.lock:
             count = self.tv.catalog.discover() if discover else 0
             return {"programmes": self.tv.catalog.public(), "app": "tv-local",
+                    "picture": PICTURE,
+                    "stations": [s.public() for s in self.tv.catalog.stations],
                     "model": self.agent.model, "added": count}
+
+    def signal(self, body):
+        with self.lock:
+            self.tick()
+            if not self.tv.receive(body):
+                return {"ok": False}
+            state = self.tv.state()
+            for entry in self.events:
+                change = entry["changes"].get("playing")
+                if change and change[1].get("serial") == self.tv.tune_serial:
+                    entry["reception"] = {"channel": state["channel"], **state["playing"]}
+                    frames = body.get("frames")
+                    if body["signal"] == "playing" and type(frames) is int and frames > 0:
+                        entry["reception"]["presented_frames"] = frames
+                    break
+            return {"ok": True, "state": self.state(guide=True)}
 
     def checkpoint(self, body, save=True):
         with self.lock:
@@ -59,7 +77,7 @@ class Session:
         s = self.state(guide=True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
         fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
-                  "favorites", "sleep_at")
+                  "favorites", "saved_stations", "sleep_at", *PICTURE)
         trace["changes"] = {key: [before[key], s[key]] for key in fields if before[key] != s[key]}
         if before["playing"]["serial"] != s["playing"]["serial"]:
             trace["changes"]["playing"] = [before["playing"], s["playing"]]
@@ -145,7 +163,7 @@ class Session:
             playing = before["playing"]
             if playing.get("id") and playing["paused"]:
                 observation += "（暂停中）"
-            focus = playing.get("id") or body.get("focus", "")
+            focus = "" if playing["mode"] == "broadcast" else playing.get("id") or body.get("focus", "")
             if not isinstance(focus, str):
                 raise Unavailable("当前影片标识无效")
             history = list(self.history) if self.history_mode == mode else []

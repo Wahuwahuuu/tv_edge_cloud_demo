@@ -17,7 +17,8 @@ import webbrowser
 
 from tv_demo import PROJECT_ROOT
 from .agent import LocalAgent
-from .catalog import Catalog
+from .broadcasts import STATIONS, with_local_stations
+from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
 from .session import Session
 
@@ -111,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/media/"):
             return self._file(catalog.files.get(path), cache=True)
         if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
-                    "/programmes.js", "/guide.js", "/timer.js"):
+                    "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css"):
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 
@@ -142,6 +143,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.session.remote(body))
             if self.path == "/api/position":
                 return self._json({"ok": self.session.checkpoint(body)})
+            if self.path == "/api/signal":
+                return self._json(self.session.signal(body))
             self.send_error(404)
         except Unavailable as exc:
             self._json({"error": str(exc)}, 400)
@@ -185,6 +188,7 @@ def main():
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--media", type=Path, default=HOME / "media")
     parser.add_argument("--preferences", type=Path, help="指定单独的收藏、进度与设置文件")
+    parser.add_argument("--stations", type=Path, help="本机授权直播源 JSON 频道表")
     parser.add_argument("--weights", type=Path, default=HOME / "models" / (MODEL + ".gguf"))
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--engine", type=Path)
@@ -199,7 +203,16 @@ def main():
     preferences = args.preferences
     if preferences is None and args.media.resolve() == (HOME / "media").resolve():
         preferences = HOME / "runtime" / "preferences.json"
-    tv = Television(Catalog(args.media), preferences)
+    source_file = args.stations or HOME / "runtime" / "stations.json"
+    stations = STATIONS
+    if args.stations or source_file.exists():
+        try:
+            stations = with_local_stations(source_file, reserved=PLAYLIST_KEYS)
+        except (ValueError, OSError) as exc:
+            if args.stations:
+                parser.error(str(exc))
+            print("自选频道表未加载，使用内置频道。", exc, flush=True)
+    tv = Television(Catalog(args.media, stations=stations), preferences)
     session = Session(tv, LocalAgent(port, args.model))
     try:
         server = new_server(args.port, session)

@@ -13,10 +13,17 @@ from typing import Optional
 from tv_demo.runtime.tv_policy import valid_write_args
 from tv_demo.simulator.tools import execute_tv_tool
 from tv_demo.simulator.tv_state import MockTVState
+from .broadcasts import Station
 from .catalog import Catalog
 
 PAGES = {"home": "首页", "guide": "直播节目单", "library": "点播片库", "saved": "我的", "search": "搜索"}
 HARDWARE = {"set_volume", "set_brightness", "power_control", "toggle_wifi", "switch_channel"}
+PICTURE = {"picture_mode": ("标准", "电影", "鲜艳", "柔和"),
+           "picture_fit": ("原比例", "放大裁切", "拉伸铺满")}
+SIGNALS = {"tuning": "正在连接", "playing": "直播中", "waiting": "正在缓冲",
+           "unlock": "请按确认键继续播放",
+           "failed": "暂时无法播放", "unsupported": "需要支持直播的播放器",
+           "paused": "已暂停", "offline": "电视 Wi-Fi 已关闭", "portal": "需要前往央视频收看"}
 
 
 class Unavailable(ValueError):
@@ -41,13 +48,22 @@ class Television:
         self.preferences = preferences
         self.clock = clock
         self.tv = MockTVState(volume=25, brightness=65, current_app="首页")
-        if catalog.channels:
+        if catalog.direct:
+            self.tv.channel = catalog.direct[0].name
+        elif catalog.channels:
             self.tv.channel = next(iter(catalog.channels.values())).name
         self.revision = 0
         self.page = "home"
         self.keyword = ""
         self.muted = False
+        self.picture = {key: choices[0] for key, choices in PICTURE.items()}
         self.favorites = []
+        self.saved_stations = []
+        self.recent_stations = []
+        self.signal = ""
+        self.resolution = ""
+        self.alternates = ()
+        self.tune_serial = 0
         self.resume = {}
         self.mode = ""
         self.movie = ""
@@ -59,7 +75,13 @@ class Television:
         self.tuner = random.Random()
         if preferences and preferences.exists():
             saved = json.loads(preferences.read_text(encoding="utf-8"))
+            for key, choices in PICTURE.items():
+                if saved.get(key) in choices:
+                    self.picture[key] = saved[key]
             self.favorites = [k for k in saved.get("favorites", []) if k in catalog.items]
+            valid = {ch.id for ch in catalog.stations}
+            self.saved_stations = [k for k in saved.get("saved_stations", []) if k in valid]
+            self.recent_stations = [k for k in saved.get("recent_stations", []) if k in valid]
             self.resume = {k: v for k, v in saved.get("resume", {}).items() if k in catalog.items}
             for attr in ("volume", "brightness", "wifi_enabled"):
                 if attr in saved:
@@ -69,7 +91,9 @@ class Television:
         if self.preferences:
             self.preferences.parent.mkdir(parents=True, exist_ok=True)
             data = {k: getattr(self.tv, k) for k in ("volume", "brightness", "wifi_enabled")}
-            data.update(favorites=self.favorites, resume=self.resume)
+            data.update(self.picture)
+            data.update(favorites=self.favorites, resume=self.resume,
+                        saved_stations=self.saved_stations, recent_stations=self.recent_stations)
             tmp = self.preferences.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.preferences)
@@ -84,6 +108,9 @@ class Television:
         other.tv = copy(self.tv)
         other.tv.mutation_log = list(self.tv.mutation_log)
         other.favorites = self.favorites.copy()
+        other.picture = self.picture.copy()
+        other.saved_stations = self.saved_stations.copy()
+        other.recent_stations = self.recent_stations.copy()
         other.resume = self.resume.copy()
         # Programme and channel objects are immutable. Discovery can add new keys.
         other.catalog = copy(self.catalog)
@@ -98,6 +125,9 @@ class Television:
         return self.offset + (0 if self.paused else max(0, now - self.anchor))
 
     def playback(self, now):
+        if self.mode == "broadcast":
+            return {"station": self.channel().id, "signal": self.signal, "resolution": self.resolution,
+                    "tune": self.tune_serial}
         if self.mode == "live":
             # In live mode offset is an absolute broadcast time. Pausing freezes it.
             at = self.position(now)
@@ -110,21 +140,31 @@ class Television:
 
     def state(self):
         now = self.clock()
-        return {**self.tv.snapshot(), "rev": self.revision, "page": self.page, "keyword": self.keyword,
+        return {**self.tv.snapshot(), **self.picture, "rev": self.revision, "page": self.page, "keyword": self.keyword,
                 "sleep_at": self.sleep_at,
                 "muted": self.muted, "favorites": list(self.favorites), "resume": dict(self.resume),
+                "saved_stations": list(self.saved_stations), "recent_stations": list(self.recent_stations),
                 "playing": {**self.playback(now), "mode": self.mode, "paused": self.paused,
                             "serial": self.media_serial}, "time": now}
 
     def _start(self, mode, key, offset):
         self.mode, self.movie = mode, key
         self.page = "player"
-        self.tv.apply_changes("player", {"current_app": "电视直播" if mode == "live" else "点播"})
+        self.tv.apply_changes("player", {"current_app": "点播" if mode == "vod" else "电视直播"})
         self._transport(offset, False)
 
     def _transport(self, offset, paused):
         self.offset, self.paused, self.anchor = offset, paused, self.clock()
         self.media_serial += 1
+        self.alternates = ()
+        self.resolution = ""
+        if self.mode == "broadcast":
+            self.signal = "paused" if paused else "tuning"
+            if not self.channel().streams:
+                self.signal = "portal"
+            if not self.tv.wifi_enabled:
+                self.signal = "offline"
+            self.tune_serial = self.media_serial
 
     def checkpoint(self, serial, key, position):
         """Prefer the player's actual playhead over elapsed wall time, including buffering."""
@@ -150,17 +190,59 @@ class Television:
         self.tv.apply_changes("navigate", {"current_app": PAGES[page]})
         self._transport(0, True)
 
-    def _tune(self, channel):
+    def _tune(self, channel, alternates=()):
         if not channel:
-            raise Unavailable("当前没有这个模拟频道")
+            raise Unavailable("没有找到这个频道")
         self._remember()
-        execute_tv_tool(self.tv, "switch_channel", {"channel": channel.name})
+        # The catalogue resolved the exact station. The legacy EPG's substring
+        # fallback would, for instance, turn CCTV-13 into CCTV-1 on some inputs.
+        self.tv.apply_changes("switch_channel", {"channel": channel.name})
+        if isinstance(channel, Station):
+            self._start("broadcast", "", 0)
+            self.alternates = alternates
+            return channel.name + " · " + SIGNALS[self.signal]
         self._start("live", "", self.clock())
         current = self.playback(self.clock())
-        return channel.name + " · " + self.catalog.items[current["id"]].title
+        return ("本地轮播 · " if self.catalog.stations else "") + channel.name + " · " + self.catalog.items[current["id"]].title
+
+    def receive(self, event):
+        """Only the active decoder can confirm reception, never a tune command."""
+        if (self.mode != "broadcast" or self.paused or not self.tv.wifi_enabled or
+                event.get("serial") != self.media_serial or event.get("station") != self.channel().id
+                or not self.channel().streams):
+            return False
+        signal = event.get("signal")
+        if signal not in ("playing", "waiting", "failed", "unsupported", "unlock"):
+            raise Unavailable("未知的播放状态")
+        if signal == "playing":
+            width = bounded_int(event.get("width"), 1, 16384)
+            height = bounded_int(event.get("height"), 1, 16384)
+            self.resolution = f"{width}×{height}"
+            self.alternates = ()  # Never change a successfully watched station on a stall.
+            key = self.channel().id
+            if self.recent_stations[:1] != [key]:
+                self.recent_stations = [key] + [k for k in self.recent_stations if k != key][:7]
+                self.save()
+        elif signal == "failed" and self.alternates:
+            original = self.tune_serial
+            self._tune(self.alternates[0], self.alternates[1:])
+            self.tune_serial = original
+            self.revision += 1
+            return True
+        self.signal = signal
+        return True
 
     def _play_live(self):
         """Tune now, without needing a channel name or opening a guide first."""
+        if self.catalog.stations:
+            choices = list(self.catalog.direct)
+            if not choices:
+                raise Unavailable("暂无可直接收看的网络频道")
+            if self.mode == "broadcast" and len(choices) > 1 and self.channel() in choices:
+                choices.remove(self.channel())
+            self.tuner.shuffle(choices)
+            # A random tune may try two more signals. An explicit tune never does.
+            return self._tune(choices[0], tuple(choices[1:3]))
         options = list(self.catalog.channels.values())
         if not options:
             raise Unavailable("还没有可播放的频道，请先添加有时长的节目")
@@ -184,6 +266,10 @@ class Television:
         return f"将在 {end} 关机，还剩 {left} 分钟"
 
     def _hardware(self, name, args):
+        if name == "switch_channel" and self.catalog.stations:
+            if set(args) != {"channel"}:
+                raise Unavailable("频道参数无效")
+            return self._tune(self.catalog.channel(args["channel"]))
         if not valid_write_args(name, args):
             raise Unavailable("电视参数无效")
         if name == "switch_channel":
@@ -191,6 +277,7 @@ class Television:
         if name == "power_control" and args["action"] != "on":
             self.sleep_at = None
             self._browse("home")
+        wifi = self.tv.wifi_enabled
         result = execute_tv_tool(self.tv, name, args)
         if not result["ok"]:
             raise Unavailable("电视没有完成操作")
@@ -200,12 +287,21 @@ class Television:
         if name == "set_brightness":
             return f"亮度 {self.tv.brightness}"
         if name == "toggle_wifi":
+            if self.mode == "broadcast" and wifi != self.tv.wifi_enabled:
+                self._transport(0, self.paused)
             return "电视 Wi-Fi 已" + ("开启" if self.tv.wifi_enabled else "关闭")
         return {"ON": "已开机", "OFF": "已关机", "STANDBY": "已待机"}[self.tv.power]
 
     def _transport_key(self, name, args):
         if not self.mode:
             raise Unavailable("请先选择一部影片或一个频道")
+        if self.mode == "broadcast":
+            if not self.channel().streams or not self.tv.wifi_enabled:
+                raise Unavailable(SIGNALS[self.signal])
+            if name not in ("pause", "resume"):
+                raise Unavailable("网络直播不提供回看或快进")
+            self._transport(0, name == "pause")
+            return "已暂停，继续时回到直播" if self.paused else "正在重新连接直播"
         now = self.clock()
         pos = self.position(now)
         if name in ("pause", "resume"):
@@ -233,10 +329,18 @@ class Television:
             ch = self.catalog.channel(channel)
             if not ch:
                 raise Unavailable("没有找到这个频道")
+            if isinstance(ch, Station):
+                status = SIGNALS[self.signal] if self.mode == "broadcast" and ch == self.channel() else (
+                    "网络直播" if ch.streams else "请前往央视频收看")
+                return f"{ch.name} · {status} · {ch.provider}"
             air = ch.airing(self.clock(), self.catalog.items)
             return f"{ch.name} 正在播放《{self.catalog.items[air['id']].title}》，接下来是《{self.catalog.items[air['next']].title}》"
         current = self.playback(self.clock())
-        if self.mode:
+        if self.mode == "broadcast":
+            program = self.tv.channel + " · " + SIGNALS[self.signal]
+            if self.signal == "playing" and self.resolution:
+                program += " · " + self.resolution
+        elif self.mode:
             label = self.tv.channel if self.mode == "live" else "点播"
             title = self.catalog.items[current["id"]].title
             program = f"{label}《{title}》" + ("（已暂停）" if self.paused else "")
@@ -276,6 +380,12 @@ class Television:
             return self.describe(args.get("channel", ""), args.get("field", ""))
         if name in HARDWARE:
             reply = self._hardware(name, args)
+        elif name == "set_picture":
+            key = next(iter(args), None)
+            if len(args) != 1 or key not in PICTURE or args[key] not in PICTURE[key]:
+                raise Unavailable("请选择支持的画面模式或显示比例")
+            self.picture[key] = args[key]
+            reply = ("画面模式 · " if key == "picture_mode" else "画面比例 · ") + args[key]
         elif name == "play_live":
             reply = self._play_live()
         elif name == "set_sleep_timer":
@@ -296,12 +406,20 @@ class Television:
             reply = "已静音" if self.muted else "已取消静音"
         elif name == "step_channel":
             step = bounded_int(args.get("step"), -1, 1)
-            channels = list(self.catalog.channels.values())
+            channels = (list(self.catalog.direct) if self.catalog.stations and self.mode != "live"
+                        else list(self.catalog.channels.values()))
             if not channels:
                 raise Unavailable("暂无频道")
-            reply = self._tune(channels[(channels.index(self.channel()) + step) % len(channels)])
+            index = channels.index(self.channel()) if self.channel() in channels else (-1 if step > 0 else 0)
+            reply = self._tune(channels[(index + step) % len(channels)])
         elif name == "return_channel":
-            reply = self._tune(self.catalog.channel(self.tv.get_previous_channel() or ""))
+            if self.mode == "broadcast":
+                last = next((key for key in self.recent_stations if key != self.channel().id), "")
+                if not last:
+                    raise Unavailable("还没有收看过其他频道")
+            else:
+                last = self.tv.get_previous_channel() or ""
+            reply = self._tune(self.catalog.channel(last))
         elif name == "watch":
             key = args.get("id")
             if key not in self.catalog.items:
@@ -311,6 +429,14 @@ class Television:
             reply = f"播放《{self.catalog.items[key].title}》"
         elif name in ("pause", "resume", "seek", "skip", "restart"):
             reply = self._transport_key(name, args)
+        elif name == "favorite" and self.mode == "broadcast" and not args.get("id"):
+            if type(args.get("enabled")) is not bool:
+                raise Unavailable("请选择收藏或取消收藏")
+            key = self.channel().id
+            self.saved_stations = [k for k in self.saved_stations if k != key]
+            if args["enabled"]:
+                self.saved_stations.insert(0, key)
+            reply = ("已收藏 " if args["enabled"] else "已取消收藏 ") + self.channel().name
         elif name == "favorite":
             key = args.get("id") or self.playback(self.clock()).get("id")
             if key not in self.catalog.items or type(args.get("enabled")) is not bool:

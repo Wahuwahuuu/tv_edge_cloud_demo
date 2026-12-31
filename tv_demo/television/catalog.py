@@ -1,14 +1,15 @@
-"""Local film library and time-based, simulated broadcast schedules."""
+"""Local film schedules and the independent, optional network tuner."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from tv_demo.runtime.tv_policy import channel_id, compact
 from tv_demo.simulator.tv_state import OFFLINE_EPG
+from .broadcasts import Station
 
 
 # id: localised title, category, search terms, synopsis, credit
@@ -98,7 +99,8 @@ PROGRAMMES = {
     "sunny": ("追着落日走", "旅行", "夏天 海边 海岛 沙滩 夕阳 日落", "从棕榈树下望向海面，看最后一线阳光慢慢消失。"),
 }
 
-# The simulator uses known channel names, never a broadcaster's stream or real schedule.
+# The original offline fixture uses known station identifiers. In the app all
+# local playlists get their own names and channel numbers, including offline.
 LINEUP = {
     "ch_01": ("night", "shanghai", "tokyo", "china"),
     "ch_05": ("hoops", "tennis", "pitch"),
@@ -120,6 +122,12 @@ LOCAL_CHANNELS = {"world": "环球旅行", "habitat": "动物世界", "taste": "
 NUMBERS = {"ch_01": "1", "ch_05": "5", "ch_06": "6", "ch_doc": "9",
            "ch_14": "14", "ch_05p": "5+", "ch_hn": "21", "ch_zj": "22",
            "world": "31", "habitat": "32", "taste": "33", "future": "34", "toons": "35", "blue": "36"}
+PLAYLISTS = {
+    "ch_01": ("51", "城市漫游"), "ch_05": ("52", "运动时刻"), "ch_06": ("53", "动画电影"),
+    "ch_doc": ("54", "探索自然"), "ch_14": ("55", "少儿乐园"), "ch_05p": ("56", "极限运动"),
+    "ch_hn": ("57", "音乐现场"), "ch_zj": ("58", "山野旅行"),
+}
+PLAYLIST_KEYS = set(LINEUP) | set(LOCAL_CHANNELS.values()) | {label for _, label in PLAYLISTS.values()}
 
 
 @dataclass(frozen=True)
@@ -156,8 +164,10 @@ class Channel:
 
 
 class Catalog:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, stations=()):
         self.directory = directory
+        self.stations = tuple(stations)
+        self.direct = tuple(ch for ch in self.stations if ch.surfable)
         self.files = {}
         self.items = {}
         self.channels = {}
@@ -180,7 +190,10 @@ class Catalog:
             if cid == "ch_01" and not valid:
                 valid = tuple(p.id for p in self.items.values() if p.seconds)
             if valid:
-                self.channels[cid] = Channel(cid, epg[cid], NUMBERS[cid], valid)
+                number, label = NUMBERS[cid], epg[cid]
+                if self.stations and cid in PLAYLISTS:
+                    number, label = PLAYLISTS[cid]
+                self.channels[cid] = Channel(cid, label, number, valid)
         return len(self.items) - before
 
     def add_file(self, path):
@@ -216,9 +229,16 @@ class Catalog:
                 break
         self.items[key] = Programme(key, seconds=seconds, video=video, cover=cover, **data)
 
-    def channel(self, value: str) -> Optional[Channel]:
+    def channel(self, value: str) -> Optional[Union[Channel, Station]]:
+        if not isinstance(value, str) or not value.strip():
+            return None
+        if self.stations:
+            exact = channel_id(value)
+            for station in self.stations:
+                if station.matches(value) or exact == station.name:
+                    return station
         for ch in self.channels.values():
-            if value in (ch.id, ch.number) or channel_id(value) == ch.name:
+            if value in (ch.id, ch.number, ch.name) or (not self.stations and channel_id(value) == ch.name):
                 return ch
         return None
 
@@ -241,7 +261,7 @@ class Catalog:
                 key = ch.lineup[(index + step) % len(ch.lineup)]
                 upcoming.append({"id": key, "start": cursor})
                 cursor += self.items[key].seconds
-            rows.append({"channel_id": ch.id, "name": ch.name, "number": ch.number,
+            rows.append({"channel_id": ch.id, "name": ch.name, "number": ch.number, "group": "本地轮播",
                          "upcoming": upcoming, **current})
         return rows
 

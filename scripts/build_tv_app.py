@@ -42,7 +42,7 @@ def main():
     for d in (bin_dir, resources):
         d.mkdir(parents=True, exist_ok=True)
     run("xcrun", "swiftc", "-swift-version", "5", "-target", platform.machine()+"-apple-macosx13.0",
-        "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift",
+        "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift", SOURCE / "macos/ProviderView.swift",
         "-o", bin_dir / NAME)
     info = {
         "CFBundleName": NAME, "CFBundleDisplayName": NAME,

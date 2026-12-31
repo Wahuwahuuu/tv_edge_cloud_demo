@@ -11,7 +11,7 @@ export function timecode(t) {
   return (s >= 3600 ? Math.floor(s/3600) + ':' : '') + pad(Math.floor(s/60)%60) + ':' + pad(s%60);
 }
 function duration(seconds) {
-  const s = Math.round(seconds);
+  const s = Math.floor(seconds);
   return s ? (s >= 60 ? Math.floor(s/60) + ' 分 ' : '') + (s%60 ? s%60 + ' 秒' : '') : '';
 }
 
@@ -39,6 +39,28 @@ export function filmCard(item, resume) {
       aria-label="${esc(item.title)}详情">${icon('info')}</button>
     </div>`;
 }
+// Channel idents are fixed artwork, never presented as a programme still.
+const identCovers = {cctv4:'shanghai',gstv:'dunes',vtibet:'snow',cgtn:'earth',cgdoc:'wild',
+  jiangning:'china',tdm:'night',tdmnews:'shore',tdmsport:'pitch',tdmshow:'stage',
+  ysp_1:'night',ysp_2:'shanghai',ysp_3:'stage',ysp_20:'china',ysp_5:'hoops','ysp_5+':'tennis',
+  ysp_6:'sintel',ysp_7:'luna',ysp_8:'spring',ysp_9:'reef',ysp_10:'earth',ysp_11:'dance',
+  ysp_12:'london',ysp_13:'tokyo',ysp_14:'bunny',ysp_15:'keys',ysp_16:'pitch',ysp_17:'tea',
+  ysp_21:'dance',ysp_22:'falls',ysp_24:'shanghai'};
+export function stationTile(station, saved=false, films) {
+  const {name,channel_id:id,number,portal} = station;
+  const cover = films?.get(identCovers[id])?.cover;
+  const label = name.split(' ');
+  const primary = label[0], secondary = id==='cctv4'?'中文国际 · 美洲':label.slice(1).join(' ');
+  return `<button class="tile stationCard${primary.length>8?' longName':''}" data-service="${esc(id)}" data-channel="${esc(name)}"
+    title="${esc(station.provider)}" aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}">
+    ${cover?`<img class="identCover" src="${esc(cover)}" alt="" draggable="false">`:''}
+    <span class="dial">${esc(pad(number))}</span>
+    <span class="stationWord">${esc(primary)}${secondary?`<small>${esc(secondary)}</small>`:''}</span>
+    ${saved?`<span class="saved">${icon('heart')}</span>`:''}
+    ${portal?'<span class="externalTag">央视频 ↗</span>':station.limited?'<span class="externalTag">分时播出</span>':''}
+  </button>`;
+}
+
 export function liveCard(ch, films) {
   const item = films.get(ch.id);
   return `<button class="tile broadcast" data-channel="${esc(ch.name)}" aria-label="收看${esc(ch.name)}"
@@ -118,8 +140,8 @@ export function hero(featured, index, state) {
   return `<section class="hero" aria-label="精选影片">
     <div class="heroScene" data-art="${esc(item.id)}" ${item.cover?`style="background-image:url('${esc(item.cover)}')"`:''}></div>
     <div class="heroText">
-      <div class="kicker">今日精选<i></i><span>${esc(title)}</span></div>
-      <h1 class="${item.title.length>7?'long':''}">${esc(item.title)}</h1>
+      <div class="kicker">精选推荐<i></i><span>${esc(title)}</span></div>
+      <h1 data-title="${esc(item.id)}" class="${item.title.length>7?'long':''}">${esc(item.title)}</h1>
       <div class="meta">${metadata(item)}</div>
       <p>${esc(item.synopsis)}</p><div class="actions">
         <button class="basic primary" data-film="${esc(item.id)}">${icon('play')}${progress?'继续播放':'立即播放'}</button>
@@ -143,24 +165,36 @@ function shelf(name, id, content, extra='', glyph='') {
     <div class="rail" id="${id}">${content}</div>
   </section>`;
 }
-export function shelves(state, library, films) {
+export function shelves(state, library, films, stations) {
   const ids = Object.keys(state.resume).reverse().filter(id=>films.has(id));
   const all = (field,label)=>`<button class="more" ${field}>${label}${icon('right')}</button>`;
-  const live = shelf('正在直播','liveRail',state.guide.map(ch=>liveCard(ch,films)).join(''),
-    `<button class="surf" data-ui="surf">${icon('shuffle')}随便看</button>`+all('data-page="guide"','全部频道'),'live');
-  const recent = shelf('继续观看','resumeRail',ids.map(id=>filmCard(films.get(id),state.resume)).join(''),
-    all('data-history="true"','观看记录'),'time');
+  const direct = stations.filter(s=>s.surfable);
+  const portalLinks = stations.some(s=>s.portal) ?
+    '<button class="stationGroup" data-section="web">央视 ↗</button><button class="stationGroup" data-section="satellite">卫视 ↗</button>' : '';
+  const live = shelf('电视直播','liveRail',direct.map(ch=>stationTile(ch,state.saved_stations.includes(ch.channel_id),films)).join(''),
+    `<button class="surf" data-ui="surf">${icon('shuffle')}随便看</button>`+portalLinks+all('data-page="guide"','全部频道'),'live');
+  const rotation = shelf('本地轮播','rotationRail',state.guide.map(ch=>liveCard(ch,films)).join(''),
+    all('data-ui="rotations"','节目单'),'tv');
+  // Fold short histories into the first shelf. Only watched titles have progress.
+  const shortHistory = ids.length > 0 && ids.length < 5;
+  const recent = shortHistory ? '' : shelf('继续观看','resumeRail',
+    ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
     ['电影放映厅',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
     ['动画与童趣',['动画','少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
     const entries = library.filter(item=>genres.includes(item.genre));
+    if (shortHistory && i===0) {
+      const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
+      return shelf('接着看 · 电影精选','collection0',picks.map(item=>filmCard(item,state.resume)).join(''),
+        all('data-history="true"','观看记录'));
+    }
     return shelf(title, 'collection'+i, entries.map(item=>filmCard(item,state.resume)).join(''),
       genres.length===1?all(`data-category="${genres[0]}"`,'更多'):'');
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
-  return live+recent+lists.join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
+  return live+recent+lists.slice(0,2).join('')+rotation+lists.slice(2).join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
 }
 
 export function details(item, state) {

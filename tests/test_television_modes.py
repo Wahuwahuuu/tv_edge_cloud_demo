@@ -62,7 +62,7 @@ class ModelModes(unittest.TestCase):
                    "optional": "", "text": "测试", "empty": ""}
         for (feature, action), kind in model_tools.ARGUMENTS.items():
             with self.subTest(feature=feature, action=action):
-                arg = "CCTV-1" if action == "切换" else samples[kind]
+                arg = "CCTV-1" if feature == "频道" and kind == "text" else samples[kind]
                 cmd = model_tools.resolve({"功能": feature, "操作": action, "参数": arg},
                                           self.tv.catalog, "spring")
                 self.assertTrue(cmd.name)

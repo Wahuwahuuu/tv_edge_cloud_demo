@@ -15,7 +15,7 @@ MENU = {
     "静音 WiFi": [("打开 关闭 查询", "empty")],
     "电源": [("关机 开机 待机 查询", "empty"), ("定时关机", "duration"),
            ("取消定时关机 查询定时关机", "empty")],
-    "频道": [("切换", "text"), ("下一台 上一台 返回原频道", "empty"), ("查询", "optional")],
+    "频道": [("切换 打开 播放", "text"), ("下一台 上一台 返回原频道", "empty"), ("查询", "optional")],
     "播放": [("播放", "optional"), ("暂停 继续", "empty"), ("快进 快退", "seconds"),
            ("从头播放 查询", "empty")],
     "收藏": [("收藏 取消收藏", "empty")],
@@ -107,11 +107,11 @@ def resolve(plan, catalog, focus=""):
         if not (0 if action == "设为" else 1) <= value <= limit:
             raise Unavailable("模型给出的数值超出工具范围")
     arg = arg.strip()
-    if feature == "频道" and action in ("切换", "查询") and arg:
+    if feature == "频道" and action in ("切换", "打开", "播放", "查询") and arg:
         channel = catalog.channel(arg)
         if not channel:
             raise Unavailable("节目单中没有这个频道")
-        return Command("switch_channel" if action == "切换" else "status", {"channel": channel.name})
+        return Command("status" if action == "查询" else "switch_channel", {"channel": channel.name})
     if action == "查询":
         return Command("status", {"field": feature})
     if feature in ("音量", "亮度"):

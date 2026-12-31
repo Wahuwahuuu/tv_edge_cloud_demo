@@ -1,0 +1,252 @@
+/* The remote and assistant float over the picture. They do not reserve a
+   permanent control deck on a television. */
+:root{--night:#090b11;--ice:#76efd6;--edge:4.7vw;--radius:.7rem}
+#browse{bottom:0}
+#backdrop{background:radial-gradient(ellipse at 32% 0,#17242e,transparent 72%),var(--night)}
+header{gap:2.1vw}
+nav{position:static;transform:none;gap:2vw;flex:1;justify-content:center}
+nav button{font-size:1.16rem;white-space:nowrap;color:#e5e8efc9}
+nav button.current:after{width:1.4em;bottom:-.04em}
+.brand{font-size:1.32rem}
+.indicators{gap:.8vw}
+.askKey,.indicators .askKey{background:#ffffff16;padding:.55em .95em;min-height:2.48rem;gap:.55em;border-radius:2em;white-space:nowrap;backdrop-filter:blur(20px)}
+.askKey b{font-weight:550;font-size:.96rem}
+.askKey .icon{width:1.28rem;height:1.28rem;color:var(--ice)}
+kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ffffffc2;border:1px solid #ffffff4d;display:inline-block}
+#dock,#screen[data-view=player] #dock{background:linear-gradient(0deg,#03060bf5 28%,#040711cd 66%,transparent);height:calc(var(--dock) + 3.1rem);padding-top:2.8rem;padding-bottom:.9rem;grid-template-columns:1fr minmax(330px,49%) 1fr;box-shadow:none}
+#talk{border-radius:1.2rem;padding-inline:1.2rem .6rem;background:#151b26e6}
+#talk input{font-size:1.12rem}
+#talk:focus-within{box-shadow:0 0 0 1.5px #ffffffb0;border-color:#ffffff80}
+#modelStatus,#modelStatus b{font-size:.93rem;color:#e2e7ec}
+#floating{bottom:5vh}
+#screen.asking #floating{bottom:calc(var(--dock) + 1.2rem)}
+#screen[data-view=player] #floating{bottom:10rem}
+#screen[data-view=player].asking #floating{bottom:calc(var(--dock) + 9rem)}
+#screen.asking .playerPad{margin-bottom:calc(var(--dock) + 1rem)}
+#screen .shortcuts{gap:1.15rem;white-space:nowrap}
+#screen .shortcuts [data-ui=dismiss]{background:#ffffff1c;border-radius:50%;width:2.2rem;height:2.2rem}
+#screen:not(.asking).idle #floating{bottom:6%}
+#feedback,#meter{font-size:1.13rem;border:none;border-radius:.8rem}
+#feedback small{margin-bottom:.24em}
+#screen[data-view=home] header{background:linear-gradient(180deg,#070a11c9,transparent)}
+#screen[data-view=home].scrolled header{background:#090c13ed}
+.hero{height:clamp(23rem,60vh,42vw);padding-bottom:1.2rem}
+.heroScene{inset:0 0 -16%;background-position:center 40%}
+.heroScene:after{background:linear-gradient(90deg,#060910ed,#06091399 24%,#07091508 65%),linear-gradient(0deg,var(--night) 0%,#090b11a8 15%,transparent 49%)}
+.heroText{max-width:42vw}
+.hero h1{letter-spacing:.03em;margin:.22em 0 .15em -.02em;font-weight:900}
+.hero h1[data-title=charge],.hero h1[data-title=wing]{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:800;letter-spacing:.018em;transform:skewX(-7deg);transform-origin:0 100%}
+.hero h1[data-title=shanghai]{letter-spacing:.12em}
+.heroText .kicker{font-size:.91rem;font-weight:600;letter-spacing:.12em;color:#f5f8f9}
+.kicker i{width:1px;height:.9em;color:white;opacity:.6}
+.kicker span{font-size:.86rem;font-weight:500;color:#fff9}
+.previewing .kicker:after{display:none}
+.heroText p{font-size:1.04rem;max-width:24em;color:#e9e9e9;margin:.62em 0 1.18em;line-height:1.6;text-wrap:balance}
+.heroText .meta{font-size:1.03rem}
+.hero .basic{min-height:3.05rem;padding:0 1.4rem;font-size:1.08rem}
+.hero .circle{width:3.22rem;height:3.22rem}
+.hero .primary{background:#fff;color:#0b0f13}
+.hero .primary:is(:hover,:focus-visible){background:var(--ice)}
+.steps{bottom:8.8%;gap:.68vw}
+.steps button{border-radius:.4rem;opacity:.74;box-shadow:none}
+.steps button span{font-size:.8rem}
+.steps button[aria-pressed=true]{box-shadow:0 0 0 2.5px #fff,0 4px 16px #0005}
+.liveIntro{padding:calc(var(--bar) + 2rem) var(--edge) 3rem}
+.liveIntro h1{margin-bottom:1.5rem}
+.liveIntro button{margin-right:.8rem}
+.shelf{margin-bottom:1.08rem}
+.rowTitle h2{font-size:1.42rem;letter-spacing:.01em;gap:.4em}
+.rowTitle .more{font-size:1rem;color:#d5d9df}
+.rowTitle .surf{font-size:.95rem;font-weight:500;color:#f6f6f8;background:#ffffff16;border:0}
+.rowTitle .surf:hover{background:white;color:#0a1118}
+.rowTitle .stationGroup{font-size:.98rem;color:#d5d9df;padding:.46em .72em;border-radius:1.3em;white-space:nowrap}
+.rowTitle .stationGroup:hover{color:white;background:#ffffff1c}
+#liveRail{padding-top:.56rem}
+#liveRail .stationCard{width:calc((100vw - var(--edge) * 2 - 5 * var(--gap))/6);aspect-ratio:1.98}
+.tile.stationCard{justify-content:center;align-items:center;text-align:center;background:#192635;border:1px solid #ffffff17}
+.stationCard .identCover{object-fit:cover;filter:saturate(.88);opacity:.77}
+.stationCard:after{background:linear-gradient(115deg,#020714a8 0%,#08101954 70%),linear-gradient(0deg,#0406145e,transparent)}
+.stationCard[data-service=cctv4]:after{background:linear-gradient(105deg,#210008c7,#24040b28),linear-gradient(0deg,#61031b7d,transparent)}
+.stationCard[data-service=gstv]:after{background:linear-gradient(120deg,#451803a3,#7e240738)}
+.stationCard[data-service=vtibet]:after{background:linear-gradient(135deg,#101947bb,#2b789955)}
+.stationCard[data-service^=ysp_]:after{background:linear-gradient(128deg,#26396199,#0f172774 60%,#0e1425ee)}
+.stationCard .stationWord{font-weight:720;font-size:1.45rem;line-height:1.05;letter-spacing:.03em;text-shadow:0 2px 12px #0008;transform:translateY(.12em);white-space:nowrap}
+.stationCard .stationWord small{font-size:.86rem;letter-spacing:.16em;display:block;margin-top:.5em;font-weight:550}
+.stationCard[data-service=cctv4] .stationWord,.stationCard[data-service^=cg] .stationWord{font:800 1.72rem/1 system-ui;letter-spacing:-.02em}
+.stationCard[data-service=cctv4] .stationWord{font-style:italic}
+.stationCard[data-service=cctv4] small,.stationCard[data-service^=cg] small{font-family:"PingFang SC",sans-serif;font-style:normal}
+.stationCard .dial{position:absolute;top:.58rem;left:.76rem;font:600 .8rem/1 system-ui;letter-spacing:.03em;color:#eff4f9d4;text-shadow:0 1px 6px #0006}
+.stationCard .saved{position:absolute;top:.5rem;right:.55rem}
+.stationCard .saved .icon{width:1rem;height:1rem}
+.externalTag{font-size:.82rem;position:absolute;bottom:.64rem;right:.9rem;opacity:.77}
+.stationCard[data-service=vtibet] .stationWord,.stationCard[data-service=jiangning] .stationWord{font-size:1.23rem}
+.stationCard.longName .stationWord{max-width:92%;font-size:1.03rem;white-space:normal;text-wrap:balance;line-height:1.35}
+.rail .tile:focus-visible,.grid .tile:focus-visible{outline:3px solid #fff;outline-offset:2px;transform:scale(1.025)}
+.channelTag:before{display:none}
+#rotationRail .tile{aspect-ratio:1.78}
+#screen[data-view=guide] #browse{padding-bottom:2rem}
+.guideHead{padding:.8rem 0 1.55rem}
+.guideTabs{display:flex;gap:.38rem}
+.guideTabs button{font-size:1.03rem;padding:.65em 1.24em;color:#c1c8d0;border-radius:2em;white-space:nowrap;font-weight:500}
+.guideTabs button.current,.guideTabs button.current:hover:not(:disabled){background:#f5f7fa;color:#0d1119;font-weight:620}
+.guideHead .primary{color:#f7f8fa;font-size:1.02rem;background:#ffffff17}
+.guideHead .primary:hover,.guideHead .primary:focus-visible{background:var(--ice);color:var(--night)}
+.guideBody{grid-template-columns:minmax(0,43fr) minmax(0,55fr);gap:2.4vw}
+.channelSheet{padding-left:.2rem}
+.stationHead,.stations button{grid-template-columns:2.1em 1.24fr 1.28fr .78fr 1em;font-size:1.05rem;gap:.64rem;padding-inline:1rem}
+.stations button{min-height:clamp(54px,9.45vh,115px);background:transparent;margin:0;border-radius:.54rem}
+.stations button:not(.tuned){border-bottom:1px solid #ffffff0d}
+.stations button.tuned{background:#ffffff14;border:1px solid #ffffff1c}
+.stations button.tuned:focus-visible{background:#e9f1fa;color:#0b1220;outline:none}
+.stations button.tuned:focus-visible :is(.stationSource,.stationNumber,.stationNext,.icon){color:#243041}
+.stationSource{color:var(--sub);font-size:.93rem;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stationNext{display:flex;align-items:center;gap:.45em;font-size:.87rem}
+.stations .onAirHeart .icon{opacity:1;color:var(--ice);fill:currentColor}
+.previewMedia,.previewMedia video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:-2}
+.previewStation:before{display:none}
+.previewStation.onAir:before{display:inline-block}
+.previewNote{color:#c4ccd5}
+.previewBox.external{background:radial-gradient(ellipse at 72% 22%,#34405a,#151d30 60%,#131928)}
+.previewBox.external .previewNote{font:700 clamp(16px,2.1vw,40px)/1.15 system-ui;color:#fff;letter-spacing:-.02em}
+.previewBox.external .previewStation{background:#ffffff18;color:#e7ebfa}
+.previewBox.external .previewTitle{font-size:.99rem;color:#ccdae5;font-weight:550}
+.previewInfo{margin-top:1rem;display:grid;gap:.58rem;line-height:1.6}
+.previewInfo strong{font-size:1.12rem;font-weight:600}
+.previewInfo span{color:var(--sub);font-size:.98rem}
+#signalHost,#signalHost video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#screen[data-fit="放大裁切"] #cinema video{object-fit:cover}
+#screen[data-fit="拉伸铺满"] #cinema video{object-fit:fill}
+#screen[data-picture="电影"]{--tone:sepia(.17) saturate(.92) contrast(1.09) brightness(.95)}
+#screen[data-picture="鲜艳"]{--tone:saturate(1.38) contrast(1.12) brightness(1.06)}
+#screen[data-picture="柔和"]{--tone:saturate(.88) contrast(.94) brightness(.84) sepia(.12)}
+#screen :is(#cinema video,.previewMedia video,.hero img,.hero video){filter:var(--tone,none)}
+.pictureSetting{margin:1.25rem 0}
+.pictureSetting h3{font-size:1rem;font-weight:530;margin-bottom:.65rem}
+.pictureSetting [role=group]{display:flex;gap:.4rem}
+.pictureSetting button{flex:1;background:#ffffff0d;min-height:2.55rem;white-space:nowrap;font-size:.95rem;color:#d2d9df;border-radius:.62rem}
+.pictureSetting button[aria-pressed=true]{background:#76efd623;color:var(--ice);font-weight:620}
+.pictureSetting button:hover:not(:disabled){background:#ffffff20}
+.broadcasting #playerUI{justify-content:flex-end;background:linear-gradient(0deg,#04070cf8,rgba(3,7,13,.72) 23%,transparent 48%)}
+.broadcasting .movieTop{padding:0 var(--edge) .65rem;gap:.86rem}
+.broadcasting .movieTop #nowName{font-size:1.74rem}
+.broadcasting #tunerNotice:not([hidden])~#playerUI{justify-content:space-between;background:linear-gradient(0deg,#04080ed9,transparent 33%)}
+.broadcasting #tunerNotice:not([hidden])~#playerUI .movieTop{padding-top:1.85rem}
+.broadcasting #tunerNotice:not([hidden])~#playerUI .movieTop>div,.broadcasting #tunerNotice:not([hidden])~#playerUI .signalLine{visibility:hidden}
+.broadcasting:has(#shade[data-panel=channels]) #playerUI{visibility:hidden}
+.broadcasting .movieTop button{background-color:#ffffff30}
+.broadcasting .movieTop .askKey{border-radius:2em}
+.playerPad{margin-bottom:1.7rem}
+#tunerNotice{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:1.1rem;flex-direction:column;background:radial-gradient(ellipse at 50% 90%,#1e333f,#060b11 75%)}
+#tunerNotice.pending{pointer-events:none;color:#cdd2d9}
+#tunerNotice.buffering{background:#02040966}
+#tunerNotice .callSign{font:700 2.25rem/1 system-ui;letter-spacing:.08em;color:var(--ice)}
+#tunerNotice h2{font-size:2rem}
+#tunerNotice p{color:#bec5cb}
+#tunerNotice .actions{margin-top:.3rem}
+.spin{width:2.15rem;height:2.15rem;border:3px solid #ffffff29;border-top-color:white;border-radius:50%;animation:tuneSpin .86s linear infinite}
+@keyframes tuneSpin{to{transform:rotate(360deg)}}
+.signalLine,.transport .channelStep,.broadcasting .progressTime,.broadcasting .transportCenter :is([data-ui=rewind],[data-ui=forward]){display:none}
+.broadcasting .signalLine{display:flex;align-items:center;gap:.85em;border-bottom:1px solid #ffffff35;padding-bottom:.76rem;margin-bottom:.36rem}
+#signalBadge{font-size:1.1rem;font-weight:570;display:inline-flex;align-items:center;gap:.56em}
+#signalBadge.onAir:before{content:"";width:.62em;height:.62em;background:#f13e55;border-radius:50%}
+#signalDetail{font:500 .91rem/1.1 system-ui;color:#d6dce4;letter-spacing:.03em}
+.tvHelp{margin-left:auto;color:#d8dfe5;font-size:.92rem}
+.broadcasting .channelStep{display:flex;min-width:3.25em;min-height:2.5em;border-radius:1.25em;font:640 1.06rem/1 system-ui;font-variant-numeric:tabular-nums}
+#shade[data-panel=channels] #drawer{width:min(24rem,89vw);padding:1.35rem 1.55rem;scroll-padding-block:4.3rem 1rem;background:#060b12e8;scrollbar-width:none}
+#shade[data-panel=channels] .drawerTop{position:sticky;top:-1.36rem;padding:1rem 0 .9rem;margin-top:-1rem;background:#0c1016f5;z-index:2}
+#drawer .stationRow{flex-direction:row;align-items:center;gap:1rem;padding:.83rem .75rem;background:none}
+#drawer .stationRow b{font-weight:540;font-size:1.13rem}
+#drawer .stationRow small{margin:0;min-width:2em;color:inherit;opacity:.62;font:580 .98rem/1 system-ui}
+#drawer .stationRow .icon{width:1.2rem}
+#drawer .stationRow.currentChannel{color:var(--ice)}
+#drawer .stationRow:is(:focus-visible,:hover){outline:0;background:white;color:#0b1117}
+#drawer .dialGroup{padding:.86rem 0 .58rem;color:#9eabb7;font-weight:500;font-size:.94rem}
+
+@media(min-width:1500px){
+  .heroText{align-self:center}
+  #liveRail .stationCard{aspect-ratio:1.94}
+}
+@media(max-width:1160px){
+  .indicators{gap:.4vw}
+  nav{gap:1.55vw}
+  .askKey kbd{display:none}
+  .askKey,.indicators .askKey{padding:.5em .75em;gap:.42em}
+  .brand{font-size:1.25rem}
+  .stationHead,.stations button{font-size:1rem;gap:.36rem;padding-inline:.75rem}
+  #liveRail .stationCard{width:calc((100vw - var(--edge) * 2 - 4 * var(--gap))/5)}
+  .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
+}
+@media(max-width:1000px){
+  :root{--edge:3.65vw}
+  .indicators #net,.indicators [data-ui=fullscreen]{display:none}
+  .askKey b{font-size:.88rem}
+  nav button{font-size:1.03rem}
+  header{gap:1vw}
+  nav{gap:1.34vw}
+  .heroText{max-width:46vw}
+  .stationSource{font-size:.86rem}
+  .stationHead,.stations button{grid-template-columns:1.85em 1.14fr 1fr .9em}
+  .stationNext,.stationHead span:last-child{display:none}
+  .guideTabs button{padding:.54em .95em}
+  .indicators:has(.timerBadge:not([hidden])) #clock{display:none}
+  #dock,#screen[data-view=player] #dock{grid-template-columns:1fr minmax(275px,48%) 1fr}
+  #screen .shortcuts{gap:.72rem}
+  .stationCard .stationWord{font-size:1.25rem}
+  .stationCard[data-service=cctv4] .stationWord,.stationCard[data-service^=cg] .stationWord{font-size:1.46rem}
+  .stationCard .dial{font-size:.72rem;top:.42rem;left:.55rem}
+}
+@media(max-width:885px){
+  .guideTabs{gap:0}
+  .guideTabs button{padding-inline:.94em}
+  .guideHead .primary{white-space:nowrap}
+  nav [data-category="纪实"]{display:none}
+  .indicators .timerBadge:not([hidden])~.askKey b{display:none}
+  .askKey,.indicators .askKey{padding:.55em}
+  #modelStatus b{font-size:.84rem}
+  .shortcuts .timerKey{font-size:0!important}
+}
+@media(max-width:680px){
+  .rowTitle .stationGroup{display:none}
+  .hero{height:62vh;min-height:425px;padding-bottom:7rem}
+  .heroText{max-width:100%}
+  .heroText p{font-size:1rem}
+  .heroScene:after{background:linear-gradient(0deg,var(--night),#030713b5 53%,transparent 85%)}
+  .steps{bottom:1.4rem}
+  header{gap:.4rem}
+  nav{position:absolute;gap:7vw;left:50%;transform:translateX(-50%)}
+  .askKey kbd,.askKey b,#net,.movieTop [data-ui=remote],.tvHelp,.indicators [data-ui=remote]{display:none}
+  .indicators [data-ui=fullscreen]{display:flex}
+  .indicators .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
+  #liveRail .stationCard{width:39vw;min-width:134px}
+  .guideHead{gap:.6em;overflow:auto}
+  .guideTabs{overflow:auto;scrollbar-width:none}
+  .guideTabs button{font-size:.9rem;padding:.52em .72em}
+  .guideHead .primary{padding:.5rem .86rem;white-space:nowrap;font-size:.9rem}
+  .guideBody{display:flex;flex-direction:column;gap:.55rem}
+  .epgSide{width:100%;min-height:0;flex:none}
+  .previewBox{max-height:27vh}
+  .previewInfo,.epgSide .upcoming{display:none}
+  .channelSheet{flex:1}
+  .stationHead,.stations button{grid-template-columns:1.8em 1fr 1fr 1em}
+  .stationNext{display:none}
+  .movieTop{gap:.5rem}
+  #tunerNotice p{text-align:center;padding:0 1.1rem}
+  .transportCenter{gap:.56rem}
+  .broadcasting .channelStep{min-width:2.85em}
+  .broadcasting #surf{display:none}
+  #dock,#screen[data-view=player] #dock{display:flex}
+  #screen .shortcuts button:not([data-ui=dismiss]){display:none}
+}
+@media(max-height:620px) and (min-width:681px){
+  .hero{height:59vh;min-height:275px}
+  .heroText p{font-size:.96rem;margin:.46rem 0 .85rem;line-height:1.45}
+  .hero .basic,.hero .circle{min-height:2.6rem;font-size:.97rem}
+  .hero .circle{width:2.65rem;height:2.65rem}
+  .steps{bottom:6%}
+  .guideHead{padding:.65rem 0 .95rem}
+  .previewInfo{margin-top:.5rem}
+  .movieTop{padding:1.13rem var(--edge)}
+  .broadcasting #playerUI{background:linear-gradient(0deg,#04070cf8,rgba(3,7,13,.76) 28%,transparent 60%)}
+  .playerPad{margin-bottom:.82rem}
+}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}

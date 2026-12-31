@@ -6,6 +6,7 @@ import array
 import json
 import math
 import os
+import sys
 from pathlib import Path
 import re
 import shutil
@@ -14,7 +15,10 @@ import tempfile
 import urllib.request
 import wave
 
-ROOT = Path(__file__).resolve().parents[1] / "outputs" / "television"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tv_demo.television import desktop
+
+ROOT = desktop.data_home()
 COMMONS = "https://upload.wikimedia.org/wikipedia/commons/"
 FILMS = {
     "spring": "a/a5/Spring_-_Blender_Open_Movie.webm",
@@ -167,7 +171,8 @@ def score(file, index):
 
 
 def duration(ffmpeg, file):
-    result = subprocess.run([ffmpeg, "-hide_banner", "-i", str(file)], capture_output=True, text=True)
+    result = subprocess.run([ffmpeg, "-hide_banner", "-i", str(file)], capture_output=True,
+                            encoding="utf-8", errors="replace")
     match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", result.stderr)
     if not match:
         raise ValueError(f"Cannot read duration of {file.name}")
@@ -224,7 +229,7 @@ def build(key, args, work, media):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ffmpeg", default=os.environ.get("FFMPEG", "ffmpeg"))
+    parser.add_argument("--ffmpeg", default=os.environ.get("FFMPEG"))
     parser.add_argument("--work", type=Path, default=ROOT / "work", help="Local source cache")
     parser.add_argument("--fetch", action="store_true", help="Download missing public video sources")
     parser.add_argument("--metal", action="store_true", help="Use macOS H.264 hardware encoder")
@@ -232,6 +237,11 @@ def main():
     parser.add_argument("--covers", action="store_true", help="Refresh cover frames only")
     parser.add_argument("--only", nargs="+", choices=list(COVERS))
     args = parser.parse_args()
+    args.ffmpeg = desktop.executable("ffmpeg", ROOT, args.ffmpeg)
+    if not args.ffmpeg:
+        parser.error("缺少 FFmpeg，请传 --ffmpeg 或放在项目的 bin 目录下。")
+    if args.metal and sys.platform != "darwin":
+        parser.error("--metal 仅适用于 macOS。其他平台请使用默认编码器。")
     work, media = args.work, ROOT / "media"
     for directory in (work, media):
         directory.mkdir(parents=True, exist_ok=True)

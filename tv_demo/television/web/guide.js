@@ -59,7 +59,7 @@ export function stopPreview() {
 
 export function takePreview(channel) {
   const v = preview?.video;
-  if (!v || v.error || v.ended || channel?.name!==chosen || !channel.streams.includes(v.src)) return;
+  if (!v || v.error || v.ended || channel?.name!==chosen || channel.channel_id!==v.dataset.station) return;
   return preview.detach();
 }
 

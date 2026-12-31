@@ -89,20 +89,34 @@ class InvalidPlan(ModelUnavailable):
 
 class LocalAgent:
     """Only talks to the configured loopback port. No fallback on model errors."""
-    def __init__(self, port, model="Qwen3-0.6B-Q8_0"):
+    def __init__(self, port, model="Qwen3-0.6B-Q8_0", process=None):
         self.port = port
         self.model = model
+        self._starting = process
+
+    @property
+    def loading(self):
+        process = self._starting
+        return process is not None and process.poll() is None
 
     def _request(self, path, data=None, timeout=35):
+        if not self.port:
+            raise ModelUnavailable("本机模型未启动，可使用遥控器")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=timeout)
         try:
             body = json.dumps(data, ensure_ascii=False).encode() if data else None
             conn.request("POST" if data else "GET", path, body, {"Content-Type": "application/json"})
             res = conn.getresponse()
             if res.status != 200:
+                if res.status == 503 and self.loading:
+                    raise ModelUnavailable("本机模型正在加载，就绪后请重新发送")
                 raise ModelUnavailable(f"本机推理服务返回 {res.status}，未执行")
-            return json.loads(res.read())
+            response = json.loads(res.read())
+            self._starting = None
+            return response
         except (OSError, http.client.HTTPException, ValueError) as exc:
+            if self.loading:
+                raise ModelUnavailable("本机模型正在加载，就绪后请重新发送") from exc
             raise ModelUnavailable("本机模型暂未连接，可继续使用遥控器") from exc
         finally:
             conn.close()

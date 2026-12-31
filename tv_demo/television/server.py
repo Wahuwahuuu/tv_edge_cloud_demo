@@ -4,29 +4,37 @@ from __future__ import annotations
 import argparse
 from contextlib import contextmanager
 from functools import partial
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import socket
 import subprocess
+import threading
+import time
 from urllib.parse import urlsplit
-import webbrowser
 
-from tv_demo import PROJECT_ROOT
+from . import desktop
 from .agent import LocalAgent
 from .broadcasts import STATIONS, with_local_stations
 from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
+from .live_stream import LiveStreams, stop_process
 from .session import Session
 
-HOME = PROJECT_ROOT / "outputs" / "television"
+HOME = desktop.data_home()
 WEB = Path(__file__).with_name("web")
 MODEL = "Qwen3-0.6B-Q8_0"
 HOST = "127.0.0.1"
+# Windows may map .js to text/plain in the registry. Browsers require an
+# explicit JavaScript MIME type for ES modules, regardless of OS associations.
+TYPES = {".js": "text/javascript; charset=utf-8", ".html": "text/html; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".mp4": "video/mp4",
+         ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 
 
 def byte_range(header, size):
@@ -74,7 +82,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         self.send_response(206 if request_range else 200)
-        self.send_header("Content-Type", mimetypes.guess_type(str(file))[0] or "application/octet-stream")
+        self.send_header("Content-Type", TYPES.get(file.suffix.lower())
+                         or mimetypes.guess_type(str(file))[0] or "application/octet-stream")
         self.send_header("Content-Length", str(stop - start))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "private, max-age=3600" if cache else "no-cache")
@@ -96,16 +105,81 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError):
                 pass  # Player switched streams or sought elsewhere.
 
+    def _local_request(self):
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host")
+        allowed = {f"{name}:{self.server.server_port}" for name in (HOST, "localhost")}
+        return (host in allowed and (not origin or origin == "http://" + host)
+                and self.headers.get("Sec-Fetch-Site") not in ("cross-site", "same-site"))
+
+    def _library(self, discover=False):
+        payload = self.session.library(discover)
+        payload["platform"] = {"os": desktop.system_name(), "managed_window": self.server.desktop,
+                               "ffmpeg": bool(self.server.streams.binary), "live_format": self.server.live_format}
+        return self._json(payload)
+
+    def _live(self):
+        streams = self.server.streams
+        if not self._local_request():
+            return self.send_error(403)
+        if self.path not in streams.sources:
+            return self.send_error(404)
+        if not self.session.state()["wifi_enabled"]:
+            return self.send_error(409)
+        fmt = streams.sources[self.path][1]
+
+        def headers():
+            self.send_response(200)
+            self.send_header("Content-Type", "video/" + fmt)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Accept-Ranges", "none")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+        if self.command == "HEAD":
+            return headers()
+        started = False
+        try:
+            with streams.connect(self.path, self.connection) as video:
+                started = True
+                headers()
+                while chunk := video.read(65536):
+                    self.wfile.write(chunk)
+        except OSError:
+            if not started:
+                self.send_error(503)
+
+    def _window(self):
+        if not self.server.desktop or not self._local_request() or self.command != "GET":
+            return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        with self.server.window():
+            try:
+                while not self.server.closing.is_set():
+                    self.wfile.write(b": connected\n\n")
+                    self.server.closing.wait(1)
+            except OSError:
+                pass
+
     def do_GET(self):
         path = urlsplit(self.path).path
         session = self.session
         catalog = session.tv.catalog
+        if path.startswith("/live/"):
+            return self._live()
+        if path == "/api/window":
+            return self._window()
         if path == "/api/state":
             return self._json(session.state(guide=True))
         if path == "/api/library":
-            return self._json(session.library())
+            return self._library()
         if path == "/api/model":
-            return self._json({"model": session.agent.model, "online": session.agent.online()})
+            return self._json({"model": session.agent.model, "online": session.agent.online(),
+                               "loading": session.agent.loading})
         if path == "/api/events":
             with session.lock:
                 events = list(session.events)
@@ -121,10 +195,7 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        origin = self.headers.get("Origin")
-        host = self.headers.get("Host")
-        allowed = {f"{name}:{self.server.server_port}" for name in (HOST, "localhost")}
-        if host not in allowed or (origin and origin != "http://" + host):
+        if not self._local_request():
             return self._json({"error": "仅接受本机电视操作"}, 403)
         if self.headers.get_content_type() != "application/json":
             return self._json({"error": "请使用 JSON 请求"}, 415)
@@ -140,7 +211,15 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/compare":
                 return self._json(self.session.compare(body))
             if self.path == "/api/discover":
-                return self._json(self.session.library(discover=True))
+                return self._library(discover=True)
+            if self.path == "/api/folder":
+                if body:
+                    return self._json({"error": "只能打开电视片库目录"}, 400)
+                try:
+                    desktop.open_media(self.session.tv.catalog.directory)
+                except OSError:
+                    return self._json({"error": "请手动打开 " + str(self.session.tv.catalog.directory)}, 503)
+                return self._json({"ok": True})
             if self.path == "/api/remote":
                 return self._json(self.session.remote(body))
             if self.path == "/api/position":
@@ -155,106 +234,187 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class TVServer(ThreadingHTTPServer):
-    def __init__(self, port, session):
+    request_queue_size = 64
+    # Never let a second server steal an occupied port on Windows.
+    allow_reuse_address = os.name != "nt"
+
+    def __init__(self, port, session, *, ffmpeg=None, managed_window=False, live_format="auto"):
         self.session = session
+        self.live_format = live_format
+        self.streams = LiveStreams(None if live_format == "hls" else ffmpeg, session.tv.catalog.stations)
+        self.desktop = managed_window
+        self.closing = threading.Event()
+        self._windows = 0
+        self._window_lock = threading.Lock()
+        self._exit_at = None
         super().__init__((HOST, port), partial(Handler, session=session))
+
+    @contextmanager
+    def window(self):
+        # A short grace period lets users reload the last window. Unlike a
+        # JavaScript timer this works with background tab throttling.
+        with self._window_lock:
+            self._windows += 1
+            self._exit_at = None
+        try:
+            yield
+        finally:
+            with self._window_lock:
+                self._windows -= 1
+                if not self._windows:
+                    self._exit_at = time.monotonic() + 4
 
     def service_actions(self):
         self.session.tick()
+        self.streams.reap(offline=not self.session.tv.tv.wifi_enabled)
+        with self._window_lock:
+            if self._exit_at and time.monotonic() >= self._exit_at:
+                self._exit_at = None
+                # shutdown must run off the serve_forever thread.
+                threading.Thread(target=self.shutdown, daemon=True).start()
+
+    def server_close(self):
+        self.closing.set()
+        self.streams.reap(close=True)
+        super().server_close()
 
 
-def new_server(port, session):
-    return TVServer(port, session)
+def new_server(port, session, **options):
+    return TVServer(port, session, **options)
 
 
 def model_process(args, port, log_name="llama.log"):
-    if args.connect_port:
+    if args.connect_port or getattr(args, "no_model", False):
         return None
-    local = HOME / "bin/llama/llama-server"
-    binary = args.engine or (local if local.is_file() else shutil.which("llama-server") or local)
-    if not Path(binary).is_file() or not args.weights.is_file():
-        print("未找到本机模型或 llama-server，遥控器可用。启动说明见 README。", flush=True)
+    home = getattr(args, "home", HOME)
+    binary = desktop.executable("llama-server", home, args.engine)
+    if not binary or not args.weights.is_file():
+        print("本机模型未就绪，遥控器可用。用 tv --doctor 查看缺少的文件。", flush=True)
         return None
-    logs = HOME / "logs"
-    logs.mkdir(parents=True, exist_ok=True)
-    with (logs / log_name).open("w") as out:
-        return subprocess.Popen([
-            str(binary), "--offline", "--host", HOST, "--port", str(port), "--no-ui",
-            "-m", str(args.weights), "--alias", args.model, "-c", "4096", "-np", "1",
-            "-b", "512", "-ub", "256", "--reasoning", "off", "-ngl", "99",
-        ], stdin=subprocess.DEVNULL, stdout=out, stderr=out)
+    logs = home / "logs"
+    try:
+        logs.mkdir(parents=True, exist_ok=True)
+        with (logs / log_name).open("wb") as out:
+            return subprocess.Popen([
+                str(binary), "--offline", "--host", HOST, "--port", str(port), "--no-ui",
+                "-m", str(args.weights.resolve()), "--alias", args.model, "-c", "4096", "-np", "1",
+                "-b", "512", "-ub", "256", "--reasoning", "off", "-ngl", str(getattr(args, "gpu_layers", 99)),
+            ], stdin=subprocess.DEVNULL, stdout=out, stderr=out, **desktop.child_options())
+    except OSError as exc:
+        print("本地推理引擎未启动，仍可使用遥控器。", exc, flush=True)
+        return None
 
 
 @contextmanager
 def running_model(args, log_name="llama.log"):
     """The app and the command suite share the engine options and lifetime."""
-    with socket.socket() as probe:
-        probe.bind((HOST, 0))
-        port = args.connect_port or probe.getsockname()[1]
+    port = args.connect_port
+    if not port and not getattr(args, "no_model", False):
+        with socket.socket() as probe:
+            probe.bind((HOST, 0))
+            port = probe.getsockname()[1]
     process = model_process(args, port, log_name)
     try:
-        yield LocalAgent(port, args.model)
+        yield LocalAgent(port if args.connect_port or process else None, args.model, process=process)
     finally:
-        if process and process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=6)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+        stop_process(process)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="本机电视与本地智能体")
-    parser.add_argument("--port", type=int, default=8767)
-    parser.add_argument("--media", type=Path, default=HOME / "media")
+def options(argv=None):
+    parser = argparse.ArgumentParser(description="SparkLabTV 本机电视与本地智能体")
+    parser.add_argument("--port", type=int, default=8767, help="本机服务端口，0 表示自动选择")
+    parser.add_argument("--home", type=Path, default=HOME, help="片库、模型、工具及设置所在的目录")
+    parser.add_argument("--media", type=Path, help="指定片库目录")
     parser.add_argument("--preferences", type=Path, help="指定单独的收藏、进度与设置文件")
     parser.add_argument("--stations", type=Path, help="本机授权直播源 JSON 频道表")
-    parser.add_argument("--weights", type=Path, default=HOME / "models" / (MODEL + ".gguf"))
+    parser.add_argument("--weights", type=Path)
     parser.add_argument("--model", default=MODEL)
-    parser.add_argument("--engine", type=Path)
-    parser.add_argument("--connect-port", type=int, help="使用已有的本机 llama-server")
-    parser.add_argument("--open", action="store_true", help="打开电视主页")
-    args = parser.parse_args()
-    url = f"http://{HOST}:{args.port}/"
-    preferences = args.preferences
-    if preferences is None and args.media.resolve() == (HOME / "media").resolve():
-        preferences = HOME / "runtime" / "preferences.json"
-    source_file = args.stations or HOME / "runtime" / "stations.json"
+    parser.add_argument("--engine", type=Path, help="本机 llama-server 可执行文件")
+    parser.add_argument("--gpu-layers", type=int, default=99, help="卸载至 GPU 的模型层数，0 表示 CPU")
+    parser.add_argument("--ffmpeg", type=Path, default=os.getenv("FFMPEG") or None,
+                        help="为不支持原生 HLS 的浏览器指定已有 FFmpeg")
+    parser.add_argument("--live-format", choices=("auto", "hls", "mp4", "webm"), default="auto",
+                        help="直播播放方式，默认优先原生 HLS，MP4 和 WebM 需本机 FFmpeg")
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument("--connect-port", type=int, help="使用已有的本机 llama-server")
+    model.add_argument("--no-model", action="store_true", help="只用遥控器，不启动本机模型")
+    window = parser.add_mutually_exclusive_group()
+    window.add_argument("--open", action="store_true", help="在浏览器打开，服务持续运行到 Ctrl+C")
+    window.add_argument("--desktop", action="store_true", help="打开电视窗口，最后一个窗口关闭后退出")
+    window.add_argument("--no-open", action="store_true", help="只启动本地服务")
+    parser.add_argument("--doctor", action="store_true", help="输出本机配置检查并退出，不下载任何资源")
+    args = parser.parse_args(argv)
+    if not 0 <= args.port <= 65535 or (args.connect_port is not None and not 1 <= args.connect_port <= 65535):
+        parser.error("端口号无效")
+    if args.gpu_layers < 0:
+        parser.error("--gpu-layers 不能小于 0")
+    args.home = args.home.expanduser().resolve()
+    args.media = (args.media or args.home / "media").expanduser().resolve()
+    args.weights = (args.weights or args.home / "models" / (MODEL + ".gguf")).expanduser().resolve()
+    if args.preferences is None and args.media == (args.home / "media").resolve():
+        args.preferences = args.home / "runtime" / "preferences.json"
+    return args
+
+
+def already_running(port):
+    conn = http.client.HTTPConnection(HOST, port, timeout=2)
+    try:
+        conn.request("GET", "/api/library")
+        response = conn.getresponse()
+        return response.status == 200 and json.loads(response.read(1024 * 1024)).get("app") == "tv-local"
+    except (OSError, http.client.HTTPException, ValueError, AttributeError):
+        return False
+    finally:
+        conn.close()
+
+
+def main(argv=None):
+    args = options(argv)
+    if args.doctor:
+        desktop.describe(args)
+        return
+    source_file = args.stations or args.home / "runtime" / "stations.json"
     stations = STATIONS
     if args.stations or source_file.exists():
         try:
             stations = with_local_stations(source_file, reserved=PLAYLIST_KEYS)
         except (ValueError, OSError) as exc:
             if args.stations:
-                parser.error(str(exc))
+                raise SystemExit(str(exc)) from exc
             print("自选频道表未加载，使用内置频道。", exc, flush=True)
-    tv = Television(Catalog(args.media, stations=stations), preferences)
-    session = Session(tv, None)
     try:
-        server = new_server(args.port, session)
-    except OSError:
-        if args.open:
-            import http.client
-            conn = http.client.HTTPConnection(HOST, args.port, timeout=2)
-            conn.request("GET", "/api/library")
-            if json.loads(conn.getresponse().read()).get("app") == "tv-local":
-                webbrowser.open(url)
-                return
-        raise
+        tv = Television(Catalog(args.media, stations=stations), args.preferences)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc
+    session = Session(tv, None)
+    ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
+    try:
+        server = new_server(args.port, session, ffmpeg=ffmpeg, managed_window=args.desktop,
+                            live_format=args.live_format)
+    except OSError as exc:
+        if (args.open or args.desktop) and already_running(args.port):
+            url = f"http://{HOST}:{args.port}/"
+            print("打开已经启动的 SparkLabTV", url, flush=True)
+            desktop.open_tv(url, args.desktop)
+            return
+        raise SystemExit(f"无法监听本机端口 {args.port}，可用 --port 0 自动选取空闲端口。{exc}") from exc
     with server, running_model(args) as agent:
         session.agent = agent
+        url = f"http://{HOST}:{server.server_port}/"
         try:
-            print("电视主页", url, flush=True)
-            if args.open:
-                webbrowser.open(url)
-            signal.signal(signal.SIGTERM, lambda *_: exit_server())
+            print("电视主页", url, "　按 Ctrl+C 退出服务", flush=True)
+            if args.open or args.desktop:
+                if not desktop.open_tv(url, args.desktop):
+                    print("未自动打开窗口，请在本机浏览器访问上面的地址。", flush=True)
+            signal.signal(signal.SIGTERM, exit_server)
+            if hasattr(signal, "SIGBREAK"):
+                signal.signal(signal.SIGBREAK, exit_server)
             server.serve_forever()
         except KeyboardInterrupt:
             pass
 
 
-def exit_server():
+def exit_server(*_):
     raise KeyboardInterrupt
 
 

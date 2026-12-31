@@ -3,7 +3,7 @@ import {icon} from './icons.js';
 import {bar, clock, details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser, timecode} from './programmes.js';
 import {collection, collectionTarget, selectedProgramme, selectSubject} from './collections.js';
-import {BroadcastPlayer, drawBroadcast, reception, sources, visitProvider} from './broadcast.js';
+import {BroadcastPlayer, drawBroadcast, liveFormat, reception, sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
 import {matchesChannel, mountChannelPicker} from './channel_picker.js';
@@ -14,13 +14,14 @@ const screen = $('screen'), video = $('video'), input = $('command');
 const now = () => Date.now()/1000;
 let state, stations = [], library = [], films = new Map(), featured = [], featureIndex = 0;
 let pictureOptions, genreAliases = {};
+let platform = {}, desktopWindow;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
 let updateDial;
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
 let modelName = '', processing = false, listening = false, reconnecting = false;
 const modes = {pure:'纯模型', guarded:'模型 + 规则'};
-let assistantMode = 'pure', comparing = '', connected = false;
+let assistantMode = 'pure', comparing = '', connected = false, loadingModel = false;
 let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = false;
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
@@ -128,7 +129,7 @@ function refreshModes() {
   });
   $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
   const status = $('modelStatus');
-  status.dataset.short = connected ? modes[assistantMode] : '离线';
+  status.dataset.short = connected ? modes[assistantMode] : loadingModel ? '加载中' : '离线';
   status.setAttribute('aria-label',status.textContent + '，' + modes[assistantMode] + '，查看操作记录与同句对比');
 }
 function selectMode(mode) {
@@ -190,7 +191,11 @@ async function ask(text) {
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
     if (['set_volume','set_brightness','mute'].includes(tr.tool?.name) && data.ok) meter(tr.tool.name);
-    if (tr.result === 'offline') refreshModel();
+    if (tr.result === 'offline') {
+      // Preserve an unsent command, but never run it automatically on reconnect.
+      if (!input.value) input.value = text;
+      refreshModel();
+    }
     const reply = assistantReply(tr);
     message(reply, text, !data.ok, reply.length > 21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
@@ -681,7 +686,8 @@ function settings() {
 }
 function addMedia() {
   return '<p class="fine">把本地视频复制到片库文件夹，文件名会成为片名。推荐使用 H.264 编码的 MP4。</p>' +
-    (bridge ? btn('folder','在访达中打开片库','tv') : '<p class="fine">默认目录为项目内的 outputs/television/media/</p>') +
+    btn('folder', platform.os==='windows' ? '在文件资源管理器中打开片库' :
+      platform.os==='macos' ? '在访达中打开片库' : '打开本机片库文件夹','tv') +
     '<p class="fine">复制完成后，点下方按钮。新片可以立即搜索和点播，原有的节目和进度保持不变。</p>' +
     btn('discover','查找新增影片','search');
 }
@@ -699,7 +705,10 @@ function remoteUI() {
     [['方向键 / 回车','移动焦点 / 确认'],['播放时 ↑ ↓','换台'],['直播时 ← →','频道列表 / 返回上一台'],['直播时确认','频道列表'],['点播时 ← →','快退 / 快进'],['输入数字','按台号选台'],['空格 / M','播放暂停 / 静音'],['+ / −','音量'],['/','输入电视指令'],['F / Esc','全屏 / 返回']].map(k=>`<div class="keys"><b>${k[0]}</b>${k[1]}</div>`).join('');
 }
 function credits() {
-  return `<h3>SparkLabTV</h3><p class="fine">直播从各频道的网络服务直接播放，可用性受网络、地区和节目版权影响。标有 ↗ 的频道由央视频官方页面提供。本地轮播只使用片库素材。</p>
+  const os = {macos:'macOS',windows:'Windows',linux:'Linux'}[platform.os] || '本机';
+  const format = liveFormat(video,platform);
+  const decoder = {hls:'原生 HLS',mp4:'本机 FFmpeg · MP4',webm:'本机 FFmpeg · WebM'}[format];
+  return `<h3>SparkLabTV · ${os}</h3><p class="fine">${decoder?'直播播放方式为 '+decoder+'。':'当前窗口不支持 HLS，请检查本机 FFmpeg 和浏览器。'}可用性受网络、地区和节目版权影响。标有 ↗ 的频道由央视频官方页面提供。本地轮播只使用片库素材。</p>
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
     <div class="divider"></div><h3>网络频道</h3>
     ${stations.filter(ch=>ch.streams.length).map(ch=>`<p class="fine">${esc(ch.name)}　·　${esc(ch.provider)}</p>`).join('')}
@@ -914,7 +923,7 @@ function choose(key) {
     case 'surf':
       closeDrawer();
       return remote('play_live',{},true);
-    case 'folder': return bridge?.postMessage('folder');
+    case 'folder': return api('folder',{}).catch(e=>message(e.message,'片库',true,7500));
     case 'discover': return discover();
     case 'close': return closeDrawer();
     case 'back': return back();
@@ -1299,19 +1308,25 @@ async function voice() {
       return;
     }
   } catch { /* Never try a network-based recognizer. */ }
-  speechUpdate('error', '此浏览器没有本地中文听写，请用键盘输入或在 SparkLabTV 应用中尝试语音。');
+  speechUpdate('error', '此窗口暂时无法使用本地中文听写，请用键盘输入。');
 }
 
+let checkingModel = false;
 async function refreshModel() {
+  if (checkingModel) return;
+  checkingModel = true;
   let online = false;
   try {
     const info = await api('model');
     modelName = info.model;
     online = info.online;
-  } catch {}
+    loadingModel = info.loading;
+  } catch { loadingModel = false; }
+  finally { checkingModel = false; }
   const status = $('modelStatus');
   status.classList.toggle('ready',online);
-  status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') : '模型未连接';
+  status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') :
+    loadingModel ? '正在加载模型…' : '模型未连接';
   connected = online;
   refreshModes();
 }
@@ -1319,7 +1334,11 @@ let polling = false;
 function setLibrary(info) {
   modelName = info.model;
   pictureOptions = info.picture;
-  stations = info.stations || [];
+  platform = info.platform || {};
+  if (platform.managed_window && !desktopWindow && window.EventSource) {
+    desktopWindow = new EventSource('/api/window');
+  }
+  stations = (info.stations || []).map(ch=>({...ch,platform}));
   library = info.programmes;
   genreAliases = info.genre_aliases || {};
   films = new Map(library.map(i=>[i.id,i]));
@@ -1361,6 +1380,7 @@ async function refresh() {
   } finally { polling = false; }
 }
 function tick() {
+  if (loadingModel) refreshModel();
   $('clock').textContent = clock(now());
   updateTimer(state);
   if (onPlayer() && state.playing.mode==='live' && state.playing.paused && now()-state.time>1) {
@@ -1374,3 +1394,10 @@ setInterval(tick, 1000);
 setInterval(refreshModel, 5500);
 setInterval(savePosition, 4500);
 window.addEventListener('pagehide',savePosition);
+window.addEventListener('pagehide',()=>{
+  desktopWindow?.close();
+  desktopWindow=undefined;
+  stopPreview();
+  player.close();
+});
+window.addEventListener('pageshow',e=>{ if (e.persisted) { reconnecting=true; refresh(); } });

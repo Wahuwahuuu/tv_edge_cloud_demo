@@ -1,8 +1,17 @@
 import {icon} from './icons.js';
 import {esc, pad} from './programmes.js';
 
-// Native HLS only. One decoder per view. Neither the TV service nor the
-// language model downloads, relays or rewrites the broadcaster's media.
+// Prefer native HLS. Other browsers can consume a stream from the local
+// FFmpeg process by channel ID and source index, never a caller-supplied URL.
+export function liveFormat(video, {ffmpeg,live_format:mode='auto'}={}, native=true) {
+  if ((mode==='hls' || mode==='auto') && native && (video.canPlayType('application/vnd.apple.mpegurl') ||
+      video.canPlayType('application/x-mpegURL'))) return 'hls';
+  if (!ffmpeg || mode==='hls') return '';
+  if (mode!=='webm' && video.canPlayType('video/mp4; codecs="avc1.4d401f, mp4a.40.2"')) return 'mp4';
+  if (mode!=='mp4' && video.canPlayType('video/webm; codecs="vp8, opus"')) return 'webm';
+  return '';
+}
+
 export const reception = {
   tuning:'正在连接', waiting:'正在缓冲', playing:'直播中', paused:'已暂停',
   failed:'信号暂不可用', offline:'电视 Wi-Fi 已关闭', portal:'前往央视频收看',
@@ -48,16 +57,21 @@ export class BroadcastPlayer {
       this.video.muted = muted;
     }
   }
-  watch(station, key, {preview, index=0, reconnected=false}={}) {
+  watch(station, key, {preview, index=0, reconnected=false, native=true}={}) {
     this.close();
     this.key = key;
-    if (preview) index = station.streams.indexOf(preview.src);
-    const src = station.streams[index];
+    if (preview) index = Number(preview.dataset.streamIndex);
     const v = preview || document.createElement('video');
-    if (!v.canPlayType('application/vnd.apple.mpegurl') && !v.canPlayType('application/x-mpegURL')) {
+    const format = preview?.dataset.streamFormat || liveFormat(v,station.platform,native);
+    if (!format || !station.streams[index]) {
       this.report(key,'unsupported');
       return;
     }
+    v.dataset.station = station.channel_id;
+    v.dataset.streamIndex = String(index);
+    v.dataset.streamFormat = format;
+    const src = format==='hls' ? station.streams[index] :
+      `/live/${encodeURIComponent(station.channel_id)}/${index}.${format}`;
     this.video = v;
     v.playsInline = true;
     v.setAttribute('aria-label',station.name);
@@ -74,12 +88,15 @@ export class BroadcastPlayer {
     };
     const fail = () => {
       if (!alive()) return;
+      if (!shown && format==='hls' && v.error?.code===4 && liveFormat(v,station.platform,false)) {
+        return this.watch(station,key,{index,native:false});
+      }
       // After seeing a picture keep the same station, even for a random tune.
       if (shown && !reconnected) {
         send('waiting');
-        return this.watch(station,key,{index,reconnected:true});
+        return this.watch(station,key,{index,reconnected:true,native:format==='hls'});
       }
-      if (index+1 < station.streams.length) return this.watch(station,key,{index:index+1});
+      if (index+1 < station.streams.length) return this.watch(station,key,{index:index+1,native:format==='hls'});
       this.close();
       this.report(key,'failed');
     };
@@ -167,7 +184,8 @@ export function drawBroadcast(channel, signal, quality='') {
     portal:['portal','打开央视频','将打开央视频官方频道页，播放条件以平台为准。'],
     offline:['wifi','开启电视 Wi-Fi','连接网络后即可收看，电脑网络设置不受影响。'],
     failed:['goLive','重试','当前信号不可用，频道可能有地域或时段限制。'],
-    unsupported:['channelList','选择频道','请使用 SparkLabTV 桌面版或 Safari 收看网络直播。'],
+    unsupported:['channelList','选择频道',channel.platform?.ffmpeg ? '此浏览器缺少指定格式的解码支持，请换用新版浏览器或调整直播格式。' :
+      '此浏览器不能直接播放 HLS。请配置本机 FFmpeg 后重启电视，或选择央视频与本地轮播。'],
     paused:['toggle','回到直播','继续时将收看当前正在播出的节目。'],
     unlock:['unlock','继续播放','']
   };

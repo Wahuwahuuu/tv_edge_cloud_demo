@@ -2,17 +2,25 @@
 
 [进度看板](进度看板.md) · [项目计划书](项目计划书.md) · [目录与旧命令](docs/README.md) · [快速开始](#快速开始)
 
-在 Mac 窗口里收看电视台直播、点播本地影片，或让本机 Qwen3-0.6B 操作同一台模拟电视。按 `/`，输入「随便打开一个直播」并回车发送。接通后再按回车查看选台列表，按 ↑ ↓ 换台，按 Esc 返回。
+在 Windows、Linux 和 macOS 上收看电视台直播、点播本地影片，或让本机 Qwen3-0.6B 操作同一台模拟电视。按 `/`，输入「随便打开一个直播」并回车发送。接通后再按回车查看选台列表，按 ↑ ↓ 换台，按 Esc 返回。
 
 ## 快速开始
 
-已配置的 Mac 上双击 `outputs/television/SparkLabTV.app`。也可双击 [启动电视.command](scripts/启动电视.command)，或在仓库中运行以下命令。
+**拿到完整迁移包请先解压。** 配置与故障排查见[跨平台运行指南](docs/跨平台运行.md)。
+
+| 系统 | 迁移包入口 | 在源码仓库启动 |
+|---|---|---|
+| Windows | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
+| Linux | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
+| macOS | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
+
+也可以在仓库中运行以下命令。Windows 可把 `python3` 换成 `py -3`。
 
 ```bash
 python3 -B -m tv_demo tv --open
 ```
 
-打开[本机电视](http://127.0.0.1:8767/)。无子命令的 `python3 -m tv_demo` 也启动电视服务。新克隆需要[准备媒体和本地模型](docs/电视使用与开发.md#首次运行)，程序不会自动下载。应用运行只用 Python 3.9+ 标准库、浏览器或 macOS 原生窗口及本机推理引擎。
+打开[本机电视](http://127.0.0.1:8767/)。无子命令的 `python3 -m tv_demo` 也启动电视服务。新克隆需要[准备媒体和本地模型](docs/电视使用与开发.md#首次运行)，启动时不会自动下载。运行环境为 Python 3.9+ 标准库、现代浏览器或 macOS 原生窗口及本机推理引擎。不能原生播放 HLS 的浏览器还可用本地 FFmpeg。`python3 -B -m tv_demo tv --doctor` 可离线检查环境。
 
 | 想做什么 | 操作 |
 |---|---|

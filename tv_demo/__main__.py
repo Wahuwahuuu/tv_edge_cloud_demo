@@ -3,6 +3,7 @@
 import argparse
 import sys
 from importlib import import_module
+from pathlib import Path
 
 
 COMMANDS = {
@@ -16,6 +17,10 @@ COMMANDS = {
     "report": ("tv_demo.evaluation.make_report", "从评测记录生成报告"),
     "smoke": ("tv_demo.runtime.agent_runtime", "检查运行时与工具调用"),
 }
+
+# A portable TV carries the same runtime, without research data or evaluation entry points.
+if not Path(__file__).with_name("evaluation").is_dir():
+    COMMANDS = {"tv": COMMANDS["tv"]}
 
 
 def main() -> None:

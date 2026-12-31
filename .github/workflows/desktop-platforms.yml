@@ -1,0 +1,59 @@
+name: SparkLabTV desktop acceptance
+
+# This acceptance run is opt-in. Ordinary code pushes do not run the matrix.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/desktop-platforms.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  television:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[platform-check]')
+    name: ${{ matrix.os }} · SparkLabTV
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Unit tests on clean checkout
+        run: python -B -m unittest discover -v
+      - name: Build local launcher and app-only ZIP
+        run: |
+          python -B scripts/build_tv_app.py
+          python -B scripts/package_tv.py
+      - name: Browser, local video, controls and offline model
+        run: python -B -m tests.platform_browser
+      - name: Windows runtime from official releases
+        if: runner.os == 'Windows'
+        run: |
+          python -B scripts/prepare_tv_runtime.py --target windows-x64 --fetch --embed-python --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m tests.platform_package --with-runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\outputs\television\bin\windows-x64\python\python.exe -B -m tests.platform_stream
+      - name: Linux runtime from official releases
+        if: runner.os == 'Linux'
+        run: |
+          python -B scripts/prepare_tv_runtime.py --target linux-x64 --fetch --check
+          python -B -m tests.platform_package --with-runtime
+          python -B -m tests.platform_stream
+      - name: Check macOS native launcher
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict outputs/television/SparkLabTV.app
+          python -B -m tests.platform_package

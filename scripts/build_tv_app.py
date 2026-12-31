@@ -1,4 +1,4 @@
-"""Build a local macOS launcher with the system Swift compiler. No dependencies."""
+"""Build a local desktop launcher in outputs/television without installing it."""
 import platform
 import plistlib
 import subprocess
@@ -35,8 +35,26 @@ def icon(target):
 
 
 def main():
+    if platform.system() in ("Windows", "Linux"):
+        APP.parent.mkdir(parents=True, exist_ok=True)
+        if platform.system() == "Windows":
+            launcher = APP.parent / "SparkLabTV.cmd"
+            launcher.write_bytes(b'@"%~dp0..\\..\\scripts\\start-tv.cmd" %*\r\n')
+        else:
+            launcher = APP.parent / "SparkLabTV.desktop"
+            script = str(ROOT / "scripts/start-tv.sh")
+            for char in ('\\', '"', '$', chr(96)):
+                script = script.replace(char, '\\' + char)
+            script = script.replace('%', '%%').replace('\\', '\\\\')
+            launcher.write_text(
+                "[Desktop Entry]\nType=Application\nName=SparkLabTV\nTerminal=false\n"
+                f'Exec=/bin/sh "{script}"\nIcon={SOURCE / "web/logo.svg"}\nCategories=AudioVideo;Video;\n',
+                encoding="utf-8")
+            launcher.chmod(0o755)
+        print(launcher)
+        return
     if platform.system() != "Darwin":
-        raise SystemExit("桌面应用仅限 macOS，其他平台请运行 python3 -m tv_demo tv --open")
+        raise SystemExit("请运行 python3 -m tv_demo tv --open")
     bin_dir = APP / "Contents/MacOS"
     resources = APP / "Contents/Resources"
     for d in (bin_dir, resources):

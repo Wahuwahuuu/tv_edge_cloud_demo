@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>SparkLabTV 跨平台验收</title>
+<style>body{margin:0;background:#080d14;color:white;font:16px system-ui}p{margin:12px}iframe{border:0;width:100%;height:88vh}</style>
+<p id="result">正在测试本机电视…</p>
+<iframe src="/" title="SparkLabTV 测试窗口"></iframe>
+<script type="module">
+// This page exists only in the isolated test server, never in the TV application.
+const report = document.querySelector('#result');
+const screen = document.querySelector('iframe');
+const select = s=>screen.contentDocument.querySelector(s);
+const json = async url=>(await fetch('/api/'+url)).json();
+const delay = ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const checks = [];
+async function verify(label, check) {
+  for (let n=0;n<90;n++) {
+    if (await check()) {
+      checks.push(label);
+      report.textContent=checks.join(' · ');
+      return;
+    }
+    await delay(100);
+  }
+  throw Error(label+' timed out');
+}
+function setValue(selector,value,event) {
+  const element = select(selector);
+  element.value = value;
+  element.dispatchEvent(new Event(event,{bubbles:true}));
+}
+async function film() {
+  // Record only a synthetic test signal. No webcam, external URL or binary fixture.
+  const canvas = document.createElement('canvas');
+  canvas.width=320;
+  canvas.height=180;
+  const ctx=canvas.getContext('2d'), stream=canvas.captureStream(12);
+  const recorder=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8'});
+  const data=new Promise(resolve=>recorder.ondataavailable=e=>resolve(e.data));
+  recorder.start();
+  for (let n=0;n<24;n++) {
+    ctx.fillStyle='#153249';
+    ctx.fillRect(0,0,320,180);
+    ctx.fillStyle='#7af3d8';
+    ctx.fillRect(0,55,n*13,70);
+    await delay(90);
+  }
+  recorder.stop();
+  const video=await data;
+  stream.getTracks().forEach(t=>t.stop());
+  const response=await fetch('/fixture',{method:'POST',body:video});
+  if (!response.ok) throw Error('test video creation failed');
+}
+let error = '';
+try {
+  await verify('首页',()=>select('nav [aria-current="page"][data-page="home"]') && select('#browse .liveIntro'));
+  select('header [data-ui="settings"]').click();
+  await verify('遥控器',()=>select('#drawer [data-setting="volume"]'));
+  setValue('#drawer [data-setting="volume"]','37','change');
+  await verify('音量',async()=> (await json('state')).volume===37);
+  select('#drawer [data-ui="close"]').click();
+  select('nav [data-page="guide"]').click();
+  await verify('直播页',()=>select('#browse [data-ui="channels"]'));
+  select('#browse [data-ui="channels"]').click();
+  setValue('#dialQuery','CCTV-5+','input');
+  await verify('选台',()=>select('.dialResults')?.childElementCount===1 &&
+    select('.stationRow')?.textContent.includes('CCTV-5+'));
+  select('#drawer [data-ui="close"]').click();
+  select('header [data-ui="assistant"]').click();
+  setValue('#command','音量调到19','input');
+  select('#talk').requestSubmit();
+  await verify('未连接模型时不代执行',async()=>{
+    const last=(await json('events'))[0];
+    return last?.mode==='pure' && last.result==='offline' && (await json('state')).volume===37 &&
+      select('#command').value==='音量调到19';
+  });
+  select('#dock [data-ui="dismiss"]').click();
+  await film();
+  select('nav [data-page="library"]').click();
+  await verify('片库',()=>select('#browse [data-ui="import"]'));
+  select('#browse [data-ui="import"]').click();
+  await verify('导入',()=>select('#drawer [data-ui="discover"]'));
+  select('#drawer [data-ui="discover"]').click();
+  await verify('中文片名',()=>select('#browse [data-film]')?.textContent.includes('测试信号'));
+  select('#browse [data-film]').click();
+  await verify('连续解码',()=>{
+    const v=select('#video');
+    return v?.videoWidth===320 && v.videoHeight===180 && v.currentTime>.2 && !v.paused;
+  });
+} catch (e) { error=e.message; }
+report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');
+await fetch('/result',{method:'POST',body:JSON.stringify({error,checks})});
+</script>
+</html>

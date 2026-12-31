@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -68,6 +69,16 @@ class PortableTests(unittest.TestCase):
         self.assertIn(desktop.target(), run.stdout)
         self.assertIn(self.home.name, run.stdout)
         self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_extracted_entry_with_isolated_python(self):
+        # Simulate the embeddable runtime: no site, PYTHONPATH or current directory.
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(PROJECT_ROOT / "tv_demo/__main__.py"),
+             "tv", "--doctor", "--no-model", "--home", str(self.home)],
+            capture_output=True, cwd=self.home, timeout=20, encoding="utf-8", errors="replace")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.home.name, result.stdout)
+        self.assertIn(desktop.target(), result.stdout)
 
     def test_platform_engine_layout_and_legacy_compatibility(self):
         for system, arch, folder, suffix in (

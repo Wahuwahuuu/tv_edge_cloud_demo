@@ -12,12 +12,13 @@ permissions:
 
 jobs:
   television:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[platform-check]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[windows-check]')
     name: ${{ matrix.os }} · SparkLabTV
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-latest]
+        # A Windows packaging fix can be verified without billing two other runners.
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest"]' || '["ubuntu-24.04","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     env:
@@ -45,7 +46,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m tests.platform_package --with-runtime
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          .\outputs\television\bin\windows-x64\python\python.exe -B -m tests.platform_stream
+          .\outputs\television\bin\windows-x64\python\python.exe -B -X utf8 tests\platform_stream.py
       - name: Linux runtime from official releases
         if: runner.os == 'Linux'
         run: |

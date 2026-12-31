@@ -5,6 +5,10 @@ import sys
 from importlib import import_module
 from pathlib import Path
 
+# The Windows embeddable runtime deliberately ignores the current directory.
+# Running this file by path also works from a relocated, isolated distribution.
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 COMMANDS = {
     "tv": ("tv_demo.television.server", "打开交互电视，使用本机模型和真实媒体"),

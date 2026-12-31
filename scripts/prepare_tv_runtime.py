@@ -121,9 +121,7 @@ def windows_extras(home, cache, fetch, *, python=False, redist=False):
             for item in src.namelist():
                 if PurePosixPath(item).name == item and "\\" not in item and ":" not in item:
                     (target / item).write_bytes(src.read(item))
-        # The embedded interpreter reads exactly this path. It never imports
-        # packages or user scripts from the target computer.
-        (target / "python314._pth").write_bytes(b"python314.zip\r\n.\r\n../../../../..\r\n")
+        # Keep the original isolated ._pth. The launcher runs the entry file by path.
     if redist:
         target = folder / "optional" / "vc_redist.x64.exe"
         target.parent.mkdir(parents=True, exist_ok=True)

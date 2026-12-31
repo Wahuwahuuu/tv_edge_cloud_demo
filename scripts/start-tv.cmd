@@ -15,10 +15,10 @@ goto done
 :run
 if not exist "%SystemRoot%\System32\msvcp140.dll" echo For local AI, check the optional Microsoft Visual C++ x64 redistributable.
 if not "%~1"=="" goto args
-%TVPY% -B -X utf8 -m tv_demo tv --desktop
+%TVPY% -B -X utf8 "tv_demo\__main__.py" tv --desktop
 goto status
 :args
-%TVPY% -B -X utf8 -m tv_demo tv %*
+%TVPY% -B -X utf8 "tv_demo\__main__.py" tv %*
 :status
 set "RC=%ERRORLEVEL%"
 :done

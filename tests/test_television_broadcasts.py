@@ -7,8 +7,9 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
+from tv_demo.television.agent import authorize
 from tv_demo.television.broadcasts import STATIONS, with_local_stations
-from tv_demo.television.catalog import PLAYLIST_KEYS, Catalog
+from tv_demo.television.catalog import LINEUP, PLAYLIST_KEYS, Catalog
 from tv_demo.television.device import Command, Television, Unavailable
 from tv_demo.television.server import new_server
 from tv_demo.television.session import Session
@@ -74,6 +75,82 @@ class BroadcastTests(unittest.TestCase):
         no_sources = Catalog(self.root, stations=[s for s in STATIONS if s.portal])
         with self.assertRaises(Unavailable):
             Television(no_sources).apply(Command("play_live", {}))
+
+    def test_every_channel_accepts_its_own_name_only(self):
+        # Derive names from the device, never from any evaluation utterances.
+        for lineup in LINEUP.values():
+            key = lineup[0]
+            (self.root / f"{key}.mp4").touch()
+            (self.root / f"{key}.json").write_text('{"seconds": 60}')
+        self.catalog.discover()
+        channels = (*self.catalog.stations, *self.catalog.channels.values())
+        self.assertEqual(len(channels), len(STATIONS) + len(LINEUP))
+        for channel in channels:
+            command = Command("switch_channel", {"channel": channel.name})
+            displayed = channel.number.zfill(2)
+            self.assertEqual(self.catalog.channel(displayed), channel)
+            for label in self.catalog.channel_names.aliases[channel.id]:
+                authorize(command, "请切换到" + label, [], None, self.catalog)
+            for suffix in ("台", "号台", "频道", "号频道"):
+                authorize(command, "请切换到" + displayed + suffix, [], None, self.catalog)
+            for requested in channels:
+                text = "请切换到" + requested.name
+                if channel == requested:
+                    authorize(command, text, [], None, self.catalog)
+                else:
+                    with self.assertRaises(Unavailable, msg=(requested.name, channel.name)):
+                        authorize(command, text, [], None, self.catalog)
+            for sentence in ("不要切换到{}", "半个小时后切换到{}", "现在是{}吗"):
+                with self.assertRaises(Unavailable, msg=(sentence, channel.name)):
+                    authorize(command, sentence.format(channel.name), [], None, self.catalog)
+
+    def test_channel_guard_understands_scope_and_distinct_editions(self):
+        def check(name, text):
+            channel = self.catalog.channel(name)
+            authorize(Command("switch_channel", {"channel": channel.name}), text, [], None, self.catalog)
+
+        for name, text in [
+            ("gstv", "现在换到甘肃台"), ("gstv", "换到25号台"),
+            ("CCTV-5+", "别切到CCTV-5，换到 CCTV5+"),
+            ("CCTV-10", "半小时后出门，现在切到中央十套"),
+            ("CCTV-11", "请切到第十一套"),
+            ("湖南卫视", "想看芒果台"), ("cgdoc", "帮我换到CGTN 纪录片"),
+            ("ysp_20", "打开 CCTV-4 央视频"), ("gstv", "能帮我切到甘肃卫视吗？"),
+        ]:
+            check(name, text)
+        for name, text in [
+            ("gstv", "打开甘肃卫视节目单"), ("gstv", "在手机上打开甘肃卫视"),
+            ("gstv", "切到甘肃台，先别动"), ("gstv", "切到甘肃卫视或湖南卫视"),
+            ("gstv", "不要切到甘肃卫视，再切到甘肃台"), ("gstv", "如果比赛开始就切到甘肃卫视"),
+            ("gstv", "半小时后，切到甘肃台"), ("gstv", "把甘肃卫视音量调到20"),
+            ("gstv", "把音量调到25台"), ("CCTV-5+", "把五加的音量加两格"),
+            ("CCTV-5", "切换到05+号频道"), ("CCTV-4", "切换到104号频道"),
+            ("gstv", "切到甘肃卫视了吗？"), ("CCTV-5", "切到CCTV-5+"),
+            ("CCTV-1", "请切到CCTV-18"), ("CCTV-1", "切换到CCTV-10"),
+            ("CCTV-1", "切换到第十一套"),
+            ("CCTV-4", "打开CCTV4 央视频"), ("cgtn", "换到 CGTN 纪录"),
+        ]:
+            with self.assertRaises(Unavailable, msg=(name, text)):
+                check(name, text)
+        for command in (Command("play_live", {}), Command("step_channel", {"step": 1}),
+                        Command("return_channel", {})):
+            with self.assertRaises(Unavailable):
+                authorize(command, "切到甘肃卫视直播频道", [], None, self.catalog)
+
+    def test_pure_and_guarded_replay_the_same_named_tune_without_connecting(self):
+        self.agent.propose.return_value = {"plan": {"功能": "频道", "操作": "切换", "参数": "CCTV-5"}}
+        for mode in ("pure", "guarded"):
+            with self.subTest(mode=mode):
+                entry = self.session.converse({"text": "请切到CCTV-5+", "mode": mode})["trace"]
+                before = self.tv.state()
+                other = self.session.compare(entry)["comparison"]
+                self.assertEqual(entry["tool"], other["tool"])
+                self.assertEqual(self.tv.state(), before)
+                passed, vetoed = (entry, other) if mode == "pure" else (other, entry)
+                self.assertEqual(passed["result"], "done")
+                self.assertEqual((vetoed["result"], vetoed["stage"], vetoed["changes"]), ("blocked", "rules", {}))
+                self.assertNotIn("reception", other)
+        self.assertEqual(self.agent.propose.call_count, 2)
 
     def test_only_new_random_connections_can_try_two_other_channels(self):
         p = self.remote("play_live")
@@ -191,6 +268,10 @@ class BroadcastTests(unittest.TestCase):
         stations = with_local_stations(file)
         cat = Catalog(self.root, stations=stations)
         self.assertEqual(cat.channel("80").name, "校园频道")
+        command = Command("switch_channel", {"channel": "校园频道"})
+        authorize(command, "切换到校园频道", [], None, cat)
+        with self.assertRaises(Unavailable):
+            authorize(command, "切换到校园频道", [], None, self.catalog)
         self.assertEqual(cat.channel("浙江卫视").id, self.catalog.channel("浙江卫视").id)
         self.assertEqual(cat.channel("浙江卫视").portal, "")
         self.assertIn(cat.channel("浙江卫视"), cat.direct)
@@ -209,7 +290,7 @@ class BroadcastTests(unittest.TestCase):
             thread.start()
             try:
                 base = f"http://127.0.0.1:{server.server_port}"
-                for resource in ("/broadcast.js", "/television.css", "/api/library"):
+                for resource in ("/broadcast.js", "/channel_picker.js", "/television.css", "/api/library"):
                     with urlopen(base + resource, timeout=2) as res:
                         self.assertEqual(res.status, 200)
                 p = self.remote("play_live")

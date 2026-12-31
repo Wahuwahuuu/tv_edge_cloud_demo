@@ -134,12 +134,12 @@ class ModelModes(unittest.TestCase):
         self.assertEqual(tr["tool"]["args"], {"level": 40})
         self.assertEqual((tr["stage"], tr["changes"]), ("rules", {}))
 
-    def test_compare_uses_original_state_once_without_rewriting_live_tv_or_preferences(self):
+    def test_replan_uses_original_state_once_without_rewriting_live_tv_or_preferences(self):
         self.request.return_value = response("音量", "降低", "3")
         actual = self.run_turn("把音量调低三格")
         self.session.remote({"name": "set_volume", "args": {"level": 42}})
         baseline, contents = self.session.state(), self.file.read_bytes()
-        key = {"comparison_id": actual["comparison_id"]}
+        key = {"comparison_id": actual["comparison_id"], "kind": "replan"}
         trial = self.session.compare(key)["comparison"]
         self.assertEqual(trial["mode"], "guarded")
         self.assertTrue(trial["preview"])
@@ -152,7 +152,7 @@ class ModelModes(unittest.TestCase):
         self.assertEqual(self.session.history, [])
         self.assertEqual(len(self.session.events), 2)
 
-    def test_reverse_comparison_freezes_playhead_focus_and_favourites(self):
+    def test_reverse_replan_freezes_playhead_focus_and_favourites(self):
         self.session.remote({"name": "watch", "args": {"id": "spring"}})
         self.now += 7
         self.request.return_value = response("收藏", "收藏")
@@ -161,12 +161,63 @@ class ModelModes(unittest.TestCase):
         self.now += 17
         baseline = self.session.state()
         self.request.return_value = response("播放", "快进", "10")
-        trial = self.session.compare(actual)["comparison"]
+        trial = self.session.compare(dict(actual, kind="replan"))["comparison"]
         self.assertEqual((trial["mode"], trial["focus"]), ("pure", "spring"))
         self.assertEqual(trial["initial"], actual["initial"])
         self.assertEqual(trial["changes"]["playing"][1]["position"], 17)
         self.assertEqual(self.session.state(), baseline)
         self.assertEqual(self.tv.favorites, ["spring"])
+
+    def test_default_comparison_reuses_bound_command_without_model_or_binding(self):
+        self.request.return_value = response("音量", "设为", "60")
+        actual = self.run_turn("不要改电视音量")
+        self.session.remote({"name": "set_volume", "args": {"level": 19}})
+        live, prefs = self.session.state(), self.file.read_bytes()
+        key = {"comparison_id": actual["comparison_id"]}
+        with patch.object(model_tools, "resolve", side_effect=AssertionError), \
+                patch("tv_demo.television.session.resolve", side_effect=AssertionError):
+            trial = self.session.compare(key)["comparison"]
+            self.assertEqual(self.session.compare(key)["comparison"], trial)
+        self.assertEqual((trial["kind"], trial["source_mode"], trial["model_calls"]), ("audit", "pure", 0))
+        self.assertTrue(trial["review_enabled"])
+        for field in ("plan", "tool", "initial", "focus", "query"):
+            self.assertEqual(trial[field], actual[field])
+        self.assertEqual((trial["stage"], trial["result"], trial["changes"]), ("rules", "blocked", {}))
+        self.assertEqual(self.request.call_count, 1)
+        # Replanning is a separate opt-in comparison, with a separate cache.
+        self.request.return_value = response("其它", "保持不变")
+        other = self.session.compare(dict(key, kind="replan"))["comparison"]
+        self.assertEqual((other["kind"], other["result"]), ("replan", "hold"))
+        self.assertEqual(self.session.compare(key)["comparison"], trial)
+        self.assertEqual(self.request.call_count, 2)
+        self.assertEqual(self.session.state(), live)
+        self.assertEqual(self.file.read_bytes(), prefs)
+        self.assertEqual(len(self.session.events), 2)
+
+    def test_replaying_a_guarded_veto_never_writes_to_the_live_tv(self):
+        self.request.return_value = response("电源", "关机")
+        actual = self.run_turn("半小时后关机", mode="guarded")
+        self.assertEqual(actual["result"], "blocked")
+        trial = self.session.compare(actual)["comparison"]
+        self.assertFalse(trial["review_enabled"])
+        self.assertEqual(trial["tool"], actual["tool"])
+        self.assertEqual(trial["changes"]["power"], ["ON", "OFF"])
+        self.assertEqual(self.session.state()["power"], "ON")
+        self.assertEqual(self.session.history[-1]["content"], actual["reply"])
+        self.assertFalse(self.file.exists())
+        self.assertEqual(self.request.call_count, 1)
+
+    def test_audit_cannot_repair_an_invalid_plan_or_argument(self):
+        self.request.side_effect = [response("音量", "增加", ""), response("电源", "关机", 1)]
+        for stage in ("arguments", "format"):
+            actual = self.run_turn("音量调高")
+            trial = self.session.compare(actual)["comparison"]
+            self.assertEqual((trial["stage"], trial["changes"]), (stage, {}))
+            self.assertNotIn("tool", trial)
+            self.assertEqual(trial["reply"], actual["reply"])
+        with self.assertRaises(Unavailable):
+            self.session.compare(dict(actual, kind="unknown"))
+        self.assertEqual(self.request.call_count, 2)
 
     def test_unknown_mode_and_expired_record_do_not_infer(self):
         with self.assertRaises(Unavailable):

@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(catalog.files.get(path), cache=True)
         if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
                     "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css",
-                    "/collections.js", "/collections.css"):
+                    "/collections.js", "/collections.css", "/channel_picker.js"):
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 

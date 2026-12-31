@@ -16,17 +16,19 @@ export function guideTarget(key, here) {
   const box = root.querySelector('.previewBox');
   const tab = root.querySelector('[data-guide].current');
   const surf = root.querySelector('[data-ui="surf"]');
+  const dial = root.querySelector('[data-ui="channels"]');
   if (!root.contains(here)) return key==='ArrowDown' ? tab : null;
-  if (here===surf) {
+  if (here===surf || here===dial) {
     if (key==='ArrowDown') return current || tab;
-    if (key==='ArrowLeft') return tab;
+    if (key==='ArrowLeft') return here===surf ? dial : tab;
+    if (key==='ArrowRight') return surf;
     if (key==='ArrowUp') return document.querySelector('nav .current');
   }
   if (here.matches('[data-guide]')) {
     if (key==='ArrowDown') return current || here;
     if (key==='ArrowUp') return document.querySelector('nav .current');
     if (key==='ArrowLeft') return here.previousElementSibling || here;
-    if (key==='ArrowRight') return here.nextElementSibling || surf;
+    if (key==='ArrowRight') return here.nextElementSibling || dial;
   }
   if (here.matches('[data-station]')) {
     if (key==='ArrowLeft') return box;
@@ -218,6 +220,7 @@ export function mountGuide(host, next, films, stations) {
   root = host;
   root.innerHTML = `<div class="guideHead">
     <div class="guideTabs" role="group" aria-label="频道分类"></div>
+    <button class="basic dialButton" data-ui="channels" aria-label="搜索选台">${icon('search')}<b>选台</b></button>
     <button class="basic primary" data-ui="surf">${icon('shuffle')}随便看</button>
   </div>
   <div class="guideBody"><div class="epgSide">

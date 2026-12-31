@@ -97,7 +97,7 @@ def duration_minutes(value):
         minutes = count * (60 if unit == "小时" else 1)
         if 1 <= minutes <= 720:
             return minutes
-    raise Unavailable("定时关机需要带单位的时长，范围为 1 分钟至 12 小时")
+    raise Unavailable("定时时长无效，请选择 1 分钟至 12 小时")
 
 
 def schedule_or_live(action, arg):

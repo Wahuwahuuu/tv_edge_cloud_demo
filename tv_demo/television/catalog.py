@@ -10,6 +10,7 @@ from typing import Optional, Union
 from tv_demo.runtime.tv_policy import channel_id, compact
 from tv_demo.simulator.tv_state import OFFLINE_EPG
 from .broadcasts import Station
+from .channel_review import ChannelNames
 
 
 # Alternate catalogue labels, shared by search, the remote and both model modes.
@@ -178,12 +179,14 @@ class Catalog:
         self.items = {}
         self.genre_labels = {}
         self.channels = {}
+        self.channel_names = None
         directory.mkdir(exist_ok=True, parents=True)
         self.discover()
 
     def discover(self):
         """Add newly dropped movies. Keep current media URLs and broadcast clocks stable."""
         before = len(self.items)
+        previous_channels = len(self.channels)
         paths = [p for p in self.directory.iterdir() if p.suffix.lower() in (".mp4", ".webm", ".m4v", ".mov")]
         priority = {k: i for i, k in enumerate(PROGRAMMES)}
         for path in sorted(paths, key=lambda p: (priority.get(p.stem, 999), p.name)):
@@ -201,6 +204,8 @@ class Catalog:
                 if self.stations and cid in PLAYLISTS:
                     number, label = PLAYLISTS[cid]
                 self.channels[cid] = Channel(cid, label, number, valid)
+        if self.channel_names is None or len(self.channels) != previous_channels:
+            self.channel_names = ChannelNames(self)
         return len(self.items) - before
 
     def add_file(self, path):
@@ -248,6 +253,11 @@ class Catalog:
     def channel(self, value: str) -> Optional[Union[Channel, Station]]:
         if not isinstance(value, str) or not value.strip():
             return None
+        # The TV displays zero-padded dial numbers. Normalise a complete dial
+        # argument only, keeping the extension of a distinct channel like 5+.
+        dial = compact(value)
+        if dial.removesuffix("+").isdecimal():
+            value = dial.lstrip("0") or "0"
         if self.stations:
             exact = channel_id(value)
             for station in self.stations:
@@ -283,7 +293,7 @@ class Catalog:
                 upcoming.append({"id": key, "start": cursor})
                 cursor += self.items[key].seconds
             rows.append({"channel_id": ch.id, "name": ch.name, "number": ch.number, "group": "本地轮播",
-                         "upcoming": upcoming, **current})
+                         "aliases": self.channel_names.aliases[ch.id], "upcoming": upcoming, **current})
         return rows
 
     def public(self):

@@ -6,6 +6,7 @@ import {collection, collectionTarget, selectedProgramme, selectSubject} from './
 import {BroadcastPlayer, drawBroadcast, reception, sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
+import {matchesChannel, mountChannelPicker} from './channel_picker.js';
 
 const $ = id => document.getElementById(id);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
@@ -14,6 +15,7 @@ const now = () => Date.now()/1000;
 let state, stations = [], library = [], films = new Map(), featured = [], featureIndex = 0;
 let pictureOptions, genreAliases = {};
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
+let updateDial;
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
 let modelName = '', processing = false, listening = false, reconnecting = false;
@@ -60,14 +62,33 @@ function message(text, detail = '', error = false, ms = 3100) {
   box.classList.toggle('bad', error);
   if (ms) feedbackTimer = setTimeout(() => { box.hidden = true; }, ms);
 }
-// Offer a separate remote action only after playback argument validation failed.
-// Never infer the requested genre from the user or count a click as model success.
-function playbackChoices() {
-  const genres = [...new Set(library.map(item=>item.genre))];
+// Offer manual controls based on the failed tool and current device only.
+// The viewer must choose. Clicks are separate remote events, not model successes.
+function manualChoices(trace) {
+  if (state.power!=='ON' || trace.result!=='blocked' || !trace.plan) return;
+  const {功能:feature,操作:action} = trace.plan;
+  const buttons = [];
+  let genres = false;
+  if (feature==='频道' || feature==='直播') {
+    buttons.push(btn('channels','手动选台','list'));
+  } else if (action==='定时关机' || action==='取消定时关机') {
+    buttons.push(btn('timer','手动设置定时','timer'));
+  } else if (feature==='播放' && library.length) {
+    if (onPlayer() && state.playing.paused && !broadcast()) {
+      buttons.push(`<button data-resume-serial="${state.playing.serial}">${icon('play')}继续播放</button>`);
+      buttons.push(`<button data-page="library">${icon('reel')}打开片库</button>`);
+    } else if (action==='播放' && trace.stage==='arguments') {
+      genres = true;
+      for (const g of new Set(library.map(item=>item.genre))) {
+        buttons.push(`<button data-play-genre="${esc(g)}" aria-label="随机播放${esc(genreLabel(g))}">${icon('play')}<span>${esc(genreLabel(g))}</span></button>`);
+      }
+    }
+  }
+  if (!buttons.length) return;
   clearTimeout(feedbackTimer);
-  $('choiceGrid').innerHTML = genres.map(g=>
-    `<button data-play-genre="${esc(g)}" aria-label="随机播放${esc(genreLabel(g))}">${icon('play')}<span>${esc(genreLabel(g))}</span></button>`
-  ).join('');
+  $('playChoices').querySelector('p').textContent = genres ? '可以重新输入片名，或选个分类随机播放' : '可以重新输入，或手动操作';
+  $('choiceGrid').classList.toggle('manualKeys',!genres);
+  $('choiceGrid').innerHTML = buttons.join('');
   $('playChoices').hidden = false;
   $('choiceGrid').scrollTop = 0;
 }
@@ -77,6 +98,15 @@ function dismissChoices() {
 input.addEventListener('input',dismissChoices);
 function problem(error) {
   message(error instanceof TypeError ? '电视服务已断开，正在重新连接' : error.message, '', true);
+}
+function assistantReply(trace) {
+  if (trace.stage!=='arguments' || !trace.plan) return trace.reply;
+  const {功能:feature,操作:action,参数:value} = trace.plan;
+  const arg = value && value.length<=24 ? '「'+value+'」' : '';
+  if (action==='定时关机') return '未设置定时 · 助手给出的时长'+arg+'无效';
+  if (feature==='频道') return '未执行 · 无法匹配助手给出的频道'+arg;
+  if (feature==='播放' && action==='播放' && arg) return '未播放 · 无法按片名或分类匹配'+arg;
+  return trace.reply;
 }
 function modePicker() {
   return `<div class="modePicker" role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
@@ -112,13 +142,14 @@ function selectMode(mode) {
 }
 function assistant(show) {
   if (!show && listening) return;
-  if (show) closeDrawer();
+  if (show) { cancelDigits(); closeDrawer(); }
   $('dock').hidden = !show;
   screen.classList.toggle('asking',show);
   if (show) input.focus({preventScroll:true});
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
+$('dockModes').innerHTML = modePicker();
 refreshModes();
 function playhead() {
   if (state?.playing.mode !== 'vod' || video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
@@ -160,11 +191,10 @@ async function ask(text) {
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
     if (['set_volume','set_brightness','mute'].includes(tr.tool?.name) && data.ok) meter(tr.tool.name);
     if (tr.result === 'offline') refreshModel();
-    const unmatched = tr.result==='blocked' && tr.stage==='arguments' && tr.plan?.操作==='播放' &&
-      library.length > 0 && state.power==='ON';
-    message(unmatched?'助手没能匹配到节目':data.reply, text, !data.ok, data.reply.length > 21 ? 5700 : 3200);
+    const reply = assistantReply(tr);
+    message(reply, text, !data.ok, reply.length > 21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
-    if (unmatched) playbackChoices();
+    manualChoices(tr);
   } catch (e) { problem(e); }
   finally {
     processing = false;
@@ -230,9 +260,8 @@ function renderSearch() {
   const q = normalize(search);
   const matches = library.filter(item=>item.genre===genreAliases[q] ||
     normalize([item.title,item.genre,item.tags,item.synopsis].join(' ')).includes(q));
-  const network = stations.filter(ch=>[ch.name,...ch.aliases].some(t=>
-    normalize(t).replace('cctv-','cctv').includes(q.replace('cctv-','cctv'))) || ch.number===q);
-  const channels = state.guide.filter(ch=>normalize(ch.name).replace('cctv-','cctv').includes(q.replace('cctv-','cctv')) || ch.number===q);
+  const network = stations.filter(ch=>matchesChannel(ch,q));
+  const channels = state.guide.filter(ch=>matchesChannel(ch,q));
   const topics = ['动画','科幻','旅行','体育','美食','海洋','太空','音乐']
     .filter(key=>library.some(item=>[item.tags,item.genre].join(' ').includes(key)));
   const topicsRow = q ? '' : `<div class="filters suggestions">${topics.map(k=>`<button data-topic="${k}">${k}</button>`).join('')}</div>`;
@@ -344,7 +373,9 @@ function accept(next, refresh = false) {
     nextGenre = nextTab = '';
     $('browse').scrollTop = 0;
   }
-  if (next.page==='search' && (pageChanged || prev?.keyword !== next.keyword)) search = next.keyword;
+  // After a film ends the server remembers its original search, but the viewer
+  // may have narrowed those results locally before starting playback.
+  if (next.page==='search' && ((!returning && pageChanged) || prev?.keyword !== next.keyword)) search = next.keyword;
   screen.dataset.view = next.page;
   screen.dataset.picture = next.picture_mode;
   screen.dataset.fit = next.picture_fit;
@@ -415,7 +446,10 @@ function accept(next, refresh = false) {
     clearNetwork();
   }
   if (drawer === 'settings' || drawer === 'remote') updateSettings();
-  if (drawer === 'channels' && ((guideChanged && !broadcast()) || prev?.channel !== next.channel)) showDrawer('channels');
+  if (drawer==='channels' && (guideChanged || favoritesChanged || prev?.channel!==next.channel || pageChanged)) {
+    updateDial?.(state);
+    tickBars();
+  }
   if (pageChanged || sourceChanged || prev?.power!==next.power) wakeControls();
 }
 $('surf').innerHTML = icon('shuffle') + '随便看';
@@ -675,7 +709,7 @@ function credits() {
 }
 function ruleHint(info) {
   if (info.read_only) return '只开放查询工具';
-  if (info.kind==='unknown') return '未识别具体操作，收到模型提议后再审核';
+  if (info.kind==='unknown') return '让模型选择工具，再审核动作';
   const target = {set_volume:'音量',set_brightness:'亮度'}[info.tool];
   if (target && info.kind==='explicit') {
     const {level,delta} = info.args;
@@ -685,46 +719,75 @@ function ruleHint(info) {
   return info.reason || {implicit:'隐含调节',direction:'只指定方向',explicit:'明确操作',
     confirmed:'已确认',clarify:'信息不足'}[info.kind] || '未识别出明确操作';
 }
+function auditHint(entry) {
+  if (!entry.tool) return '没有可执行的动作，审核不影响结果';
+  if (entry.stage==='rules') return '审核会拦下这个动作';
+  if (entry.result==='blocked') return '副本中的电视也无法执行';
+  if (['ask','hold','status'].includes(entry.tool.name)) return '这次操作无需写入电视';
+  return entry.review_enabled ? '审核通过 · 仅在副本执行' : '仅在副本执行';
+}
+function traceReply(entry) {
+  const {changes,tool} = entry;
+  if (changes.playing?.[1].mode==='broadcast' &&
+      ['switch_channel','step_channel','play_live','return_channel'].includes(tool?.name)) {
+    const channel = entry.reception?.channel || changes.channel?.[1] || entry.initial?.channel;
+    if (entry.preview) return '将选中'+channel+' · 副本不连接直播信号';
+    if (entry.reception) return '已选中'+channel;
+  }
+  const field = {set_volume:'volume',set_brightness:'brightness'}[tool?.name];
+  if (field && changes[field]) return (field==='volume'?'音量':'亮度') + ' ' + changes[field].join(' → ');
+  return assistantReply(entry);
+}
 function traceDetail(entry) {
-  const {comparison, ...e} = entry;
-  const label = e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : modes[e.mode];
+  const {comparison, replan, ...e} = entry;
+  const replay = e.kind==='audit';
+  const label = replay ? (e.review_enabled?'加入审核':'跳过审核') :
+    e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : modes[e.mode];
   const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接'};
   const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
   const name = e.tool?.name;
   const command = name && name+'('+Object.entries(e.tool.args)
     .map(([key,value])=>key+'='+JSON.stringify(value)).join(', ')+')';
   const toolLabel = rejected ? '候选工具' : e.preview ? '副本工具' : '调用工具';
-  const field = {set_volume:'volume',set_brightness:'brightness'}[name];
-  const change = field && e.changes[field];
-  const reply = change ? (field==='volume'?'音量':'亮度') + ' ' + change.join(' → ') : e.reply;
+  const reply = traceReply(e);
+  const source = replay ? '原动作 · 0 次新推理' : e.preview ? '重新推理 · 副本' : '现场';
   return `<div class="traceProfile" data-variant="${esc(e.mode)}">
-    <div class="traceLabel"><b>${esc(label)}</b><small>${e.preview?'对照 · 未写入':'现场'}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
+    <div class="traceLabel"><b>${esc(label)}</b><small>${source}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
     ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
-    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
-    ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
+    ${e.plan && !replay ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    ${command && !replay ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
+    ${!replay && e.mode==='guarded' && name==='switch_channel' && e.stage==='device' ?
+      '<p class="ruleHint">换台审核　原话与本机频道匹配</p>' : ''}
+    ${replay ? `<p class="proposal">${auditHint(e)}</p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
     ${e.reception ? `<p class="proposal">播放器　${esc(e.reception.channel)} · ${esc(reception[e.reception.signal])} ${esc(e.reception.resolution)}</p>` : ''}
     <details><summary>查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
   </div>`;
 }
 function traceRows(events) {
-  return modePanel() + `<p class="fine">${esc(modelName)} · 本机推理 · 最近 20 次操作<br>同句对比使用操作前的副本，不改变当前电视。</p>` +
+  const compare = (entry, kind, title) => {
+    const result = kind==='audit' ? entry.comparison : entry.replan;
+    if (result) return traceDetail(result);
+    return `<button class="compare" data-kind="${kind}" data-compare="${esc(entry.comparison_id)}">${title}</button>`;
+  };
+  return modePanel() + `<p class="fine">${esc(modelName)} · 最近 20 次操作<br>同句对比只切换审核。换模式重跑会重新询问模型。两者都不改变现场。</p>` +
     (events.length ? events.map(e=>`<article class="trace"><small>${clock(e.at)}</small>
       ${e.query ? `<p class="utterance">“${esc(e.query)}”</p>`:''}
       ${traceDetail(e)}
-      ${e.comparison ? traceDetail(e.comparison) : e.comparison_id ?
-        `<button class="compare" data-compare="${esc(e.comparison_id)}">${comparing===e.comparison_id?'正在对比…':'同句对比 · '+modes[e.mode==='pure'?'guarded':'pure']}</button>` : ''}
+      ${e.comparison_id ? compare(e,'audit','同句对比 · '+(e.mode==='pure'?'加入审核':'跳过审核')) +
+        compare(e,'replan','换模式重跑 · '+modes[e.mode==='pure'?'guarded':'pure']) : ''}
     </article>`).join('') : '<p class="fine">尚无操作记录</p>');
 }
 async function compareTurn(el) {
   if (comparing || processing || listening) return;
   comparing = el.dataset.compare;
+  const kind = el.dataset.kind;
   el.textContent = '正在对比…';
   refreshModes();
   try {
-    const {comparison} = await api('compare', {comparison_id:comparing});
+    const {comparison} = await api('compare', {comparison_id:comparing,kind});
     // A comparison only updates this record. Never send its state to the player.
-    const slot = $$('[data-compare]').find(b=>b.dataset.compare===comparing);
+    const slot = $$('[data-compare]').find(b=>b.dataset.compare===comparing && b.dataset.kind===kind);
     if (slot && comparison.result==='offline') {
       slot.textContent = '本机模型未连接 · 重试';
     } else if (slot) {
@@ -742,36 +805,10 @@ async function compareTurn(el) {
   }
 }
 
-function channelMenu() {
-  const stationRow = ch => {
-    const selected = state.channel===ch.name && broadcast();
-    return `<button class="entry guideItem stationRow ${selected?'currentChannel':''}" data-channel="${esc(ch.name)}">
-      <small>${esc(ch.number.padStart(2,'0'))}</small><b>${esc(ch.name)}</b>
-      ${state.saved_stations.includes(ch.channel_id)?icon('heart'):''}
-      ${selected?icon('sound'):''}</button>`;
-  };
-  const local = state.guide.map(ch => {
-    const selected = state.channel === ch.name && state.playing.mode === 'live';
-    return `<button class="entry guideItem ${selected ? 'currentChannel' : ''}" data-channel="${esc(ch.name)}">
-      <b>${esc(ch.number)}　${esc(ch.name)}</b><span>${esc(films.get(ch.id).title)}　·　下档 ${esc(films.get(ch.next).title)}</span>
-      ${bar(ch.position*100/films.get(ch.id).seconds)}</button>`;
-  }).join('');
-  const directs = stations.filter(ch=>ch.streams.length && !ch.limited);
-  const pages = stations.filter(ch=>ch.portal);
-  const group = (title,rows)=>rows?`<h3 class="dialGroup">${title}</h3>`+rows:'';
-  const live = group('电视直播',directs.map(stationRow).join(''));
-  const limited = group('仅部分时段播出',stations.filter(ch=>ch.limited).map(stationRow).join(''));
-  const portals = limited + group('央视与教育 · 央视频 ↗',pages.filter(ch=>ch.group!=='卫视').map(stationRow).join('')) +
-    group('卫视 · 央视频 ↗',pages.filter(ch=>ch.group==='卫视').map(stationRow).join(''));
-  const rotate = group('本地轮播',local);
-  const quick = sources(stations,state.saved_stations).filter(ch=>ch.streams.length);
-  const favorites = group('收藏频道',quick.map(stationRow).join(''));
-  return (state.playing.mode==='live' ? rotate+live+portals : live+favorites+portals+rotate) ||
-    '<p class="fine">暂无频道</p>';
-}
 function closeDrawer() {
   if (!drawer) return;
   drawer = '';
+  updateDial = null;
   $('shade').hidden = true;
   $('shade').removeAttribute('data-panel');
   $('display').inert = $('dock').inert = false;
@@ -779,6 +816,7 @@ function closeDrawer() {
   wakeControls();
 }
 async function showDrawer(key) {
+  cancelDigits();
   dismissChoices();
   stopTeaser();
   const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
@@ -786,6 +824,7 @@ async function showDrawer(key) {
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
   drawer = key;
+  updateDial = null;
   wakeControls();
   $('display').inert = $('dock').inert = true;
   $('shade').hidden = false;
@@ -795,7 +834,10 @@ async function showDrawer(key) {
     $('drawer').scrollTop = 0;
     $('drawer').querySelector('[data-ui=close]').focus({preventScroll:true});
   }
-  if (key === 'records') {
+  if (key === 'channels') {
+    updateDial = mountChannelPicker(content,state,stations,films);
+    tickBars();
+  } else if (key === 'records') {
     content.innerHTML = '<p class="fine">读取中…</p>';
     try {
       const events = await api('events');
@@ -805,16 +847,10 @@ async function showDrawer(key) {
       }
     } catch (e) { problem(e); }
   } else {
-    const channel = document.activeElement?.dataset?.channel;
-    content.innerHTML = {settings, remote:remoteUI, channels:channelMenu, credits, import:addMedia,
+    content.innerHTML = {settings, remote:remoteUI, credits, import:addMedia,
       timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
     updateTimer(state);
     if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
-    if (key==='channels') {
-      const target = (channel && $$('[data-channel]',content).find(el=>el.dataset.channel===channel)) ||
-        content.querySelector('.currentChannel') || content.querySelector('[data-channel]');
-      if (target) focusTile(target);
-    }
     updateSettings();
     if (key === 'settings') refreshModes();
   }
@@ -828,7 +864,8 @@ function navigate(page) {
   remote('navigate', {page, keyword:page==='search' && state.page==='player' ? search : ''});
 }
 function back() {
-  if (drawer) closeDrawer();
+  if (typed) cancelDigits();
+  else if (drawer) closeDrawer();
   else if (!$('dock').hidden) assistant(false);
   else if (onPlayer()) navigate(lastBrowse);
   else if (state.page!=='home') navigate('home');
@@ -946,6 +983,10 @@ document.addEventListener('click', e=>{
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.resumeSerial) {
+    if (Number(d.resumeSerial)===state.playing.serial && state.playing.paused) return remote('resume',{},true);
+    return message('播放状态已改变，请重新选择');
+  }
   if (d.minutes) return schedule(+d.minutes);
   if (d.scroll) {
     const rail = el.closest('.shelf').querySelector('.rail');
@@ -987,8 +1028,10 @@ document.addEventListener('click', e=>{
     });
   }
   if (d.film || d.channel || d.restart) {
-    previousTile = {id:d.film || d.channel || d.restart, prop:d.pick?'pick':d.channel?'channel':'film',
-      rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
+    if (!onPlayer()) {
+      previousTile = {id:d.film || d.channel || d.restart, prop:d.pick?'pick':d.channel?'channel':'film',
+        rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
+    }
     closeDrawer();
   }
   if (d.restart) return remote('watch',{id:d.restart,start_over:true});
@@ -1103,6 +1146,12 @@ function move(key) {
   }
   if (target) focusTile(target);
 }
+function cancelDigits() {
+  if (!typed) return;
+  clearTimeout(digitTimer);
+  typed = '';
+  message('');
+}
 function digits(k) {
   clearTimeout(digitTimer);
   typed = (typed + k).slice(-2);
@@ -1139,7 +1188,12 @@ document.addEventListener('keydown', e=>{
     return;
   }
   if (active?.type==='text') {
-    if (k==='Escape') { e.preventDefault(); if (active===input) assistant(false); else active.blur(); }
+    if (k==='Escape') {
+      e.preventDefault();
+      if (active===input) assistant(false);
+      else if (drawer) closeDrawer();
+      else active.blur();
+    }
     if (k==='Enter' && active.id==='searchField') {
       e.preventDefault();
       $('matches').querySelector('button')?.focus();
@@ -1188,7 +1242,13 @@ document.addEventListener('keydown', e=>{
     const selector = state.page==='guide' ? '.stations .tuned' : '#browse .primary, #browse .tile';
     return run(()=>document.querySelector(selector)?.click());
   }
-  if (/^\d$/.test(k)) return run(()=>digits(k));
+  if (/^\d$/.test(k)) {
+    if (drawer==='channels') {
+      const field = $('dialQuery');
+      return run(()=>{ field.focus(); field.value=k; field.dispatchEvent(new Event('input')); });
+    }
+    return run(()=>digits(k));
+  }
   if (typed==='5' && k==='+') {
     return run(()=>{
       clearTimeout(digitTimer);

@@ -47,7 +47,8 @@ class Session:
             count = self.tv.catalog.discover() if discover else 0
             return {"programmes": self.tv.catalog.public(), "app": "tv-local",
                     "picture": PICTURE, "genre_aliases": self.tv.catalog.genre_labels.copy(),
-                    "stations": [s.public() for s in self.tv.catalog.stations],
+                    "stations": [dict(s.public(), aliases=self.tv.catalog.channel_names.aliases[s.id])
+                                 for s in self.tv.catalog.stations],
                     "model": self.agent.model, "added": count}
 
     def signal(self, body):
@@ -122,8 +123,16 @@ class Session:
             self.pending.release()
 
     def compare(self, body):
-        """Run the other mode once, on the saved pre-action state only."""
+        """By default flip only the review on the already bound command.
+
+        An explicit replan retains the original two-planner comparison. Neither
+        preview is allowed to consume the other one's clock or random state.
+        """
         key = body.get("comparison_id")
+        kind = body.get("kind", "audit")
+        if kind not in ("audit", "replan"):
+            raise Unavailable("请选择同一动作对比或换模式重新推理")
+        cache = "comparison" if kind == "audit" else "replan"
         if not self.pending.acquire(blocking=False):
             raise Unavailable("上一条指令仍在处理")
         try:
@@ -131,21 +140,55 @@ class Session:
                 entry = next((e for e in self.events if key and e.get("comparison_id") == key), None)
                 if not entry or entry.get("result") == "stale":
                     raise Unavailable("这条操作记录已失效")
-                if "comparison" in entry:
-                    return {"comparison": entry["comparison"]}
-                device, history, asked = self._previews[key]
+                if cache in entry:
+                    return {"comparison": entry[cache]}
+                saved, history, asked = self._previews[key]
+                device = saved.preview_at(saved.clock())
                 mode = GUARDED if entry["mode"] == PURE else PURE
             trial = Session(device, self.agent)
-            trial.history, trial.history_mode, trial.asked = history, mode, asked
-            result = trial._converse({"text": entry["query"], "focus": entry["focus"], "mode": mode},
-                                     preview_only=True)["trace"]
+            if kind == "audit":
+                result = trial._replay(entry, mode, history)
+            else:
+                trial.history, trial.history_mode, trial.asked = history, mode, asked
+                result = trial._converse({"text": entry["query"], "focus": entry["focus"], "mode": mode},
+                                         preview_only=True)["trace"]
+                result["kind"] = "replan"
             if result["result"] != "offline":
                 with self.lock:
-                    entry["comparison"] = result
-                    self._previews.pop(key, None)
+                    entry[cache] = result
             return {"comparison": result}
         finally:
             self.pending.release()
+
+    def _replay(self, entry, mode, history):
+        """No model call, argument rebinding, live player or preference writes."""
+        trace = {k: entry[k] for k in ("source", "model", "id", "query", "observation", "focus",
+                                         "initial", "plan", "raw", "order", "tool", "stage") if k in entry}
+        trace.update(kind="audit", preview=True, model_calls=0, source_mode=entry["mode"],
+                     mode=mode, review_enabled=mode == GUARDED)
+        before = self.state()
+        if "tool" in entry:
+            status, reply = self._execute(Command(**entry["tool"]), trace, history)
+        else:
+            # Format and binding failures happen before the optional check.
+            status, reply = entry["result"], entry["reply"]
+        return self._log(trace, before, status, reply)["trace"]
+
+    def _execute(self, command, trace, history):
+        try:
+            if trace["mode"] == GUARDED:
+                trace["stage"] = "rules"
+                authorize(command, trace["query"], history, self.tv.tv.get_previous_channel(), self.tv.catalog)
+            trace["stage"] = "device"
+            if command.name == "ask":
+                return "ask", command.args.get("question", "想看哪个节目，或调整哪项设置？")
+            if command.name == "hold":
+                return "hold", "保持当前状态"
+            if command.name == "settings":
+                return "done", "电视设置"
+            return "done", self.tv.apply(command)
+        except Unavailable as exc:
+            return "blocked", "未执行 · " + str(exc)
 
     def _converse(self, body, *, preview_only=False):
         mode = body.get("mode", PURE)
@@ -171,7 +214,6 @@ class Session:
             # No expression matching, no guessed intent and no cross-mode history.
             if mode == PURE and not self.asked:
                 history = []
-            previous = self.tv.tv.get_previous_channel() if mode == GUARDED else None
             preview = None if preview_only else (self.tv.preview_at(before["time"]), history, self.asked)
         trace = {"source": "model", "model": self.agent.model, "mode": mode, "preview": preview_only,
                  "query": query, "observation": observation, "focus": focus,
@@ -196,22 +238,11 @@ class Session:
                 trace["stage"] = "arguments"
                 bind = model_tools.resolve if mode == PURE else resolve
                 command = bind(trace["plan"], self.tv.catalog, focus)
-                trace["tool"] = asdict(command)
-                if mode == GUARDED:
-                    trace["stage"] = "rules"
-                    authorize(command, query, history, previous)
-                trace["stage"] = "device"
-                status = "done"
-                if command.name == "ask":
-                    status, reply = "ask", command.args.get("question", "想看哪个节目，或调整哪项设置？")
-                elif command.name == "hold":
-                    status, reply = "hold", "保持当前状态"
-                elif command.name == "settings":
-                    reply = "电视设置"
-                else:
-                    reply = self.tv.apply(command)
             except Unavailable as exc:
                 status, reply = "blocked", "未执行 · " + str(exc)
+            else:
+                trace["tool"] = asdict(command)
+                status, reply = self._execute(command, trace, history)
             self.history_mode, self.asked = mode, status == "ask"
             self.history = [{"role": "user", "content": query}, {"role": "assistant", "content": reply}]
             return self._log(trace, before, status, reply, preview)

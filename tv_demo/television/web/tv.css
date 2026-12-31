@@ -242,6 +242,8 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .trace .ruleHint{font-size:.86rem;color:#d7c3a7}
 .compare{color:var(--ice);font-size:.88rem;background:#75f3d912;border:1px solid #75f3d92e;min-height:2.5rem;width:100%;padding:.4rem}
 .compare:hover{background:#75f3d923}
+.compare[data-kind=replan]{margin-top:.3rem;color:var(--sub);background:transparent;border-color:transparent}
+.compare[data-kind=replan]:hover{color:white;background:#ffffff0d}
 .trace summary{cursor:pointer;font-size:.86rem;color:var(--ice)}
 .trace pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#070c11;border-radius:.7rem;padding:.86em;font:12px/1.65 ui-monospace,monospace}
 

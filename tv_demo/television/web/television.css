@@ -18,6 +18,10 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #talk input{font-size:1.12rem}
 #talk:focus-within{box-shadow:0 0 0 1.5px #ffffffb0;border-color:#ffffff80}
 #modelStatus,#modelStatus b{font-size:.93rem;color:#e2e7ec}
+#dock .assistant{flex-direction:column;align-items:flex-start;gap:.22rem}
+#dock #modelStatus{padding-left:.34rem}
+#dockModes .modePicker button{min-height:1.78rem;font-size:.84rem;padding-inline:.8rem}
+@media(max-width:900px){#dockModes .modePicker button{font-size:.78rem;padding-inline:.58rem}}
 #floating{bottom:5vh}
 #screen.asking #floating{bottom:calc(var(--dock) + 1.2rem)}
 #screen[data-view=player] #floating{bottom:10rem}
@@ -38,6 +42,8 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #choiceGrid .icon{width:.9rem;height:.9rem;color:var(--ice)}
 #choiceGrid button:is(:focus-visible,:hover){color:var(--night);background:var(--ice);outline-offset:1px}
 #choiceGrid button:is(:focus-visible,:hover) .icon{color:inherit}
+#choiceGrid.manualKeys{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+#choiceGrid.manualKeys button{justify-content:center;margin:0}
 @media(max-width:540px){
   #choiceGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
   #choiceGrid .icon{display:none}
@@ -169,15 +175,38 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #signalDetail{font:500 .91rem/1.1 system-ui;color:#d6dce4;letter-spacing:.03em}
 .tvHelp{margin-left:auto;color:#d8dfe5;font-size:.92rem}
 .broadcasting .channelStep{display:flex;min-width:3.25em;min-height:2.5em;border-radius:1.25em;font:640 1.06rem/1 system-ui;font-variant-numeric:tabular-nums}
-#shade[data-panel=channels] #drawer{width:min(24rem,89vw);padding:1.35rem 1.55rem;scroll-padding-block:4.3rem 1rem;background:#060b12e8;scrollbar-width:none}
-#shade[data-panel=channels] .drawerTop{position:sticky;top:-1.36rem;padding:1rem 0 .9rem;margin-top:-1rem;background:#0c1016f5;z-index:2}
-#drawer .stationRow{flex-direction:row;align-items:center;gap:1rem;padding:.83rem .75rem;background:none}
-#drawer .stationRow b{font-weight:540;font-size:1.13rem}
-#drawer .stationRow small{margin:0;min-width:2em;color:inherit;opacity:.62;font:580 .98rem/1 system-ui}
-#drawer .stationRow .icon{width:1.2rem}
-#drawer .stationRow.currentChannel{color:var(--ice)}
+#shade[data-panel=channels] #drawer{display:flex;flex-direction:column;width:min(26.5rem,94vw);padding:1.5rem 1.45rem 0;background:#0a1019f2;overflow:hidden}
+#shade[data-panel=channels] .drawerTop{margin-bottom:1rem}
+#shade[data-panel=channels] #drawerContent{display:flex;flex-direction:column;min-height:0;flex:1}
+.guideHead .dialButton{margin-left:auto;white-space:nowrap;min-height:2.45rem;font-size:1rem;gap:.52rem;color:#edf2f6;background:#ffffff17}
+.guideHead .dialButton b{font-weight:500}
+.guideHead .dialButton:is(:hover,:focus-visible){background:var(--ice);color:var(--night)}
+.guideHead .dialButton+.primary{margin-left:0}
+.dialSearch,.dialSearch label{display:flex;align-items:center;gap:.65rem}
+.dialSearch{padding:.25rem .8rem;height:3.12rem;flex-shrink:0;border-radius:.78rem;background:#ffffff0e;border:1px solid #ffffff21;color:#b3c1ca}
+.dialSearch:focus-within{border-color:var(--ice);box-shadow:0 0 0 1px var(--ice)}
+.dialSearch label,.dialSearch input{flex:1;min-width:0}
+.dialSearch .icon{width:1.3rem;height:1.3rem}
+.dialSearch input{color:white;outline:none;background:none;border:0;font-size:1.04rem}
+.dialSearch input::placeholder{color:#9aa9b6}
+.dialSearch button{min-width:2rem;min-height:2rem}
+.dialTabs{display:flex;justify-content:space-between;gap:.3rem;margin:1rem 0 .75rem}
+.dialTabs button{font-size:.9rem;padding:.46rem .72rem;white-space:nowrap;color:#c5cfd8;background:#ffffff0c}
+.dialTabs button[aria-pressed=true]{background:var(--ice);color:var(--night);font-weight:600}
+.dialCount{color:#9eabb7;font-size:.86rem;border-bottom:1px solid #ffffff18;padding:.13rem .18rem .76rem;font-variant-numeric:tabular-nums}
+.dialResults{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-padding-block:.4rem;padding:.36rem 0 1.1rem}
+#drawer .stationRow{width:100%;gap:.8rem;text-align:left;padding:.68rem .82rem;border-radius:.67rem;margin:.1rem 0}
+#drawer .stationRow>span{flex:1;min-width:0;display:grid;gap:.14rem}
+#drawer .stationRow b,#drawer .stationRow em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#drawer .stationRow b{font-weight:560;font-size:1.08rem}
+#drawer .stationRow em{font-size:.83rem;opacity:.68;font-style:normal}
+#drawer .stationRow small{min-width:1.8em;opacity:.72;font:550 1.03rem/1 system-ui;font-variant-numeric:tabular-nums}
+#drawer .stationRow .icon{width:1.14rem}
+#drawer .stationRow .bar{height:.16rem;margin-top:.15rem;max-width:9rem}
+#drawer .stationRow[aria-current=true]{color:var(--ice);background:#76efd611}
 #drawer .stationRow:is(:focus-visible,:hover){outline:0;background:white;color:#0b1117}
-#drawer .dialGroup{padding:.86rem 0 .58rem;color:#9eabb7;font-weight:500;font-size:.94rem}
+@media(max-width:1030px){.guideHead .dialButton b{display:none}.guideHead .dialButton{padding:0 .72em}}
+@media(max-width:435px){.dialTabs button{font-size:.87rem;padding:.42rem .53rem}}
 
 @media(min-width:1500px){
   .heroText{align-self:center}

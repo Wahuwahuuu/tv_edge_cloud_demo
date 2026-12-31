@@ -76,6 +76,7 @@
   <footer id="dock" hidden>
     <div class="assistant">
       <button id="modelStatus" data-ui="records" title="助手与操作记录 · 同句对比"><span></span><b>连接模型中</b><i data-icon="right"></i></button>
+      <div id="dockModes"></div>
     </div>
     <form id="talk" autocomplete="off">
       <span data-icon="ai" class="waves"></span>
@@ -92,8 +93,8 @@
   <div id="floating">
     <div id="feedback" hidden>
       <div id="response" role="status"></div>
-      <section id="playChoices" aria-label="手动选择分类" hidden>
-        <p>可以重新输入片名，或选个分类随机播放</p>
+      <section id="playChoices" aria-label="手动操作" hidden>
+        <p></p>
         <div id="choiceGrid"></div>
       </section>
     </div>

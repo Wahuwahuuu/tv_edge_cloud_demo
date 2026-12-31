@@ -273,14 +273,12 @@ class Television:
         return f"将在 {end} 关机，还剩 {left} 分钟"
 
     def _hardware(self, name, args):
-        if name == "switch_channel" and self.catalog.stations:
+        if name == "switch_channel":
             if set(args) != {"channel"}:
                 raise Unavailable("频道参数无效")
             return self._tune(self.catalog.channel(args["channel"]))
         if not valid_write_args(name, args):
             raise Unavailable("电视参数无效")
-        if name == "switch_channel":
-            return self._tune(self.catalog.channel(args["channel"]))
         if name == "power_control" and args["action"] != "on":
             self.sleep_at = None
             self._browse("home")

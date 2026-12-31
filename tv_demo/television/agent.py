@@ -275,7 +275,7 @@ def resolve(plan, catalog, focus=""):
         target = model_tools.watch_target(catalog, arg)
         if target:
             return target
-    channel = lookup_channel(catalog, arg) if feature == "频道" else catalog.channel(channel_in(arg) or "")
+    channel = lookup_channel(catalog, arg)
     if channel:
         return Command("switch_channel", {"channel": channel.name})
     if arg == "直播":
@@ -294,10 +294,19 @@ def resolve(plan, catalog, focus=""):
     raise Unavailable("没有找到匹配的节目，请换个片名或关键词")
 
 
-def authorize(command, query, history, previous):
+def authorize(command, query, history, previous, catalog=None):
     """Review only. A rejected proposal never turns into a different write."""
     name, args = command.name, command.args
     if name in ("status", "ask", "hold"):
+        return
+    if name == "switch_channel" and catalog is not None:
+        # A bound tune command contains a canonical name, not the model's raw
+        # argument. Check its identity against the same dial as the player.
+        channel = catalog.channel(args.get("channel"))
+        if not channel or args != {"channel": channel.name}:
+            raise Unavailable("频道不在本机节目单内")
+        if not catalog.channel_names.permits(channel, query, previous):
+            raise Unavailable("没有明确要求现在切换到「" + channel.name + "」")
         return
     if name in ("power_control", "set_sleep_timer") and re.search(
             r"(?:等到?|当|如果|一旦|要是)[^，。！？,]{1,24}(?:再|就|才|的时候)",
@@ -348,6 +357,9 @@ def authorize(command, query, history, previous):
     if (EXTERNAL.search(q) or FUTURE.search(q) or NEGATIVE.search(q) or PROGRAMME_QUESTION.search(q)
             or question(q) or inspect_request(q, history).kind in ("external", "deferred", "preserve")):
         raise Unavailable("这句话没有授权立即操作电视")
+    if name in ("play_live", "step_channel", "return_channel") and catalog is not None:
+        if catalog.channel_names.mentions_channel(q):
+            raise Unavailable("你指定了频道，不能改用随机直播或上下换台")
     if name == "play_live" and (channel_in(q) or "节目单" in q or not re.search("直播|频道|换.*台|看.*台", q)):
         raise Unavailable("没有明确请求收看任意直播频道")
     if name in ("pause", "resume", "restart", "skip", "watch"):

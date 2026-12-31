@@ -1,4 +1,5 @@
 """Exercise a real FFmpeg and browser-compatible formats against a local test HLS feed."""
+import argparse
 from functools import partial
 from http.client import HTTPConnection
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -25,7 +26,7 @@ class Feed(SimpleHTTPRequestHandler):
         pass
 
 
-def exercise(binary, root):
+def exercise(binary, root, runtime=None):
     cmd = [str(binary), "-nostdin", "-hide_banner", "-loglevel", "error"]
     playlist = root / "signal.m3u8"
     subprocess.run(cmd + [
@@ -38,7 +39,7 @@ def exercise(binary, root):
         channel = Station("sample", "81", "测试信号", "本机", "验收",
                           (f"http://127.0.0.1:{feed.server_port}/signal.m3u8",))
         tv = Television(Catalog(root / "测试片库", stations=[channel]))
-        with server.new_server(0, Session(tv, LocalAgent(None)), ffmpeg=binary) as app:
+        with server.new_server(0, Session(tv, LocalAgent(None)), ffmpeg=runtime or binary) as app:
             Thread(target=app.serve_forever, daemon=True).start()
             try:
                 for kind in ("mp4", "webm"):
@@ -65,8 +66,11 @@ def exercise(binary, root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runtime", type=Path, help="Test this live binary using a full FFmpeg for test media")
+    args = parser.parse_args()
     ffmpeg = desktop.executable("ffmpeg", desktop.data_home(), os.getenv("FFMPEG"))
     if ffmpeg is None:
         raise SystemExit("本机未配置 FFmpeg")
     with TemporaryDirectory(prefix="tv-hls-") as tmp:
-        exercise(ffmpeg, Path(tmp))
+        exercise(ffmpeg, Path(tmp), args.runtime.resolve() if args.runtime else None)

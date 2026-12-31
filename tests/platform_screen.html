@@ -58,6 +58,20 @@ try {
   await verify('遥控器',()=>select('#drawer [data-setting="volume"]'));
   setValue('#drawer [data-setting="volume"]','37','change');
   await verify('音量',async()=> (await json('state')).volume===37);
+  select('#drawer [data-picture-key="picture_mode"][value="电影"]').click();
+  select('#drawer [data-picture-key="picture_fit"][value="放大裁切"]').click();
+  await verify('画面和比例',async()=>{
+    const s=await json('observation');
+    return s.picture_mode==='电影' && s.picture_fit==='放大裁切' &&
+      select('#screen').dataset.picture==='电影' && select('#screen').dataset.fit==='放大裁切';
+  });
+  select('#drawer [data-profile="observation"][value="full"]').click();
+  select('#drawer [data-profile="history"][value="user"]').click();
+  await verify('助手输入设置',async()=>{
+    const p=(await json('state')).profile;
+    return p.observation==='full' && p.history==='user' &&
+      select('#drawer [data-profile="history"][value="user"]').getAttribute('aria-pressed')==='true';
+  });
   select('#drawer [data-ui="close"]').click();
   select('nav [data-page="guide"]').click();
   await verify('直播页',()=>select('#browse [data-ui="channels"]'));
@@ -74,6 +88,10 @@ try {
     return last?.mode==='pure' && last.result==='offline' && (await json('state')).volume===37 &&
       select('#command').value==='音量调到19';
   });
+  await verify('真实观测和离线回执',async()=>{
+    const last=(await json('events'))[0];
+    return last.observation.includes('音量=37') && last.receipt.code==='offline' && !last.receipt.executed;
+  });
   select('#dock [data-ui="dismiss"]').click();
   await film();
   select('nav [data-page="library"]').click();
@@ -82,10 +100,46 @@ try {
   await verify('导入',()=>select('#drawer [data-ui="discover"]'));
   select('#drawer [data-ui="discover"]').click();
   await verify('中文片名',()=>select('#browse [data-film]')?.textContent.includes('测试信号'));
-  select('#browse [data-film]').click();
+  const cards=screen.contentDocument.querySelectorAll('#browse [data-film]');
+  cards[0].focus();
+  await verify('焦点',async()=> (await json('observation')).focus?.id===cards[0].dataset.film);
+  cards[1].dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+  await verify('焦点切换',async()=> (await json('observation?view=compact')).focus?.id===cards[1].dataset.film);
+  cards[1].click();
   await verify('连续解码',()=>{
     const v=select('#video');
     return v?.videoWidth===320 && v.videoHeight===180 && v.currentTime>.2 && !v.paused;
+  });
+  await verify('出画确认',async()=>{
+    const last=(await json('events'))[0];
+    const current=(await json('state')).playing;
+    return last.receipt.code==='playing' && last.receipt.completed && last.reception.resolution==='320×180' &&
+      current.signal==='playing' && current.resolution===last.reception.resolution;
+  });
+  select('#playToggle').click();
+  await verify('遥控暂停',async()=> (await json('observation')).playing.paused && select('#video').paused);
+  setValue('#seek','1','change');
+  await verify('绝对跳转',async()=>{
+    const current=(await json('observation')).playing;
+    return current.paused && current.position===1 && Math.abs(select('#video').currentTime-1)<.23;
+  });
+  select('#cinema [data-ui="back"]').click();
+  await verify('返回原片库',()=>select('#screen').dataset.view==='library' && select('#cinema').hidden);
+  const broken=[...screen.contentDocument.querySelectorAll('#browse [data-film]')]
+    .find(card=>card.textContent.includes('损坏'));
+  broken.click();
+  await verify('坏片未记成出画',async()=>{
+    const last=(await json('events'))[0];
+    return last.tool.args.id===broken.dataset.film && last.receipt.code==='media_failed' &&
+      last.receipt.completed===false && !select('#videoNotice').hidden;
+  });
+  select('#cinema [data-ui="settings"]').click();
+  select('#drawer [data-ui="records"]').click();
+  await verify('操作记录显示失败原因',()=>select('#drawer .trace')?.textContent.includes('影片播放失败'));
+  await verify('助手输入可核对',()=>{
+    const content=select('#drawer [data-input] pre')?.textContent;
+    return content?.includes('本轮未带上文') && content.includes('音量=37') &&
+      content.includes('音量调到19') && !content.includes('本机模型未启动');
   });
 } catch (e) { error=e.message; }
 report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');

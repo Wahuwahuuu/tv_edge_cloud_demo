@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from tv_demo.television.device import Unavailable
+from tv_demo.television.session import TVEnvironment
 from .capture import TRACKS
 from .judge import assess, kind_of, reference
 from .scenarios import episode_key, fixture, lines, turns
@@ -36,9 +37,10 @@ def recordings(episodes, root):
     return found
 
 
-def check_capture(ep, record, catalog):
+def check_capture(ep, record, catalog, *, verify_device=False):
     key = episode_key(ep)
-    if any(record[k] != v for k, v in ep.items()) or record["initial"] != fixture(catalog, ep["scene"]).state():
+    device = fixture(catalog, ep["scene"])
+    if any(record[k] != v for k, v in ep.items()) or record["initial"] != device.state():
         raise ValueError(f"{key} 用例、初态或本机片库与采集时不同")
     script = turns(ep["case"])
     for mode in TRACKS:
@@ -53,16 +55,21 @@ def check_capture(ep, record, catalog):
                     rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
                 raise ValueError(f"{key} {mode} 发言或状态不连续")
             last = rec["after"]
+        if verify_device:
+            try:
+                TVEnvironment.replay(TVEnvironment(device).snapshot(), stream)
+            except ValueError as exc:
+                raise ValueError(f"{key} {mode} 设备回放失败，{exc}") from exc
 
 
-def score(episodes, catalog, refs, root=None):
+def score(episodes, catalog, refs, root=None, *, verify_device=False):
     raw = recordings(episodes, root) if root else {}
     rows = []
     for ep in episodes:
         case, key = ep["case"], episode_key(ep)
         record = raw.get(key)
         if record:
-            check_capture(ep, record, catalog)
+            check_capture(ep, record, catalog, verify_device=verify_device)
         script = turns(case)
         for i, (turn, ref) in enumerate(zip(script, refs[key])):
             goal = turn["goal"]
@@ -77,10 +84,14 @@ def score(episodes, catalog, refs, root=None):
                     result = assess(goal, rec, catalog, ref["target"])
                     result.update({k: tr.get(k) for k in ("plan", "tool", "stage", "result", "reply",
                                                          "ms", "changes", "prefilter", "focus")})
+                    for field in ("receipt", "input_history", "profile"):
+                        if field in tr:
+                            result[field] = tr[field]
                     if tr["result"] == "invalid":
                         result["invalid_output"] = tr.get("raw")
-                    # The application appends mute when building the model's user message.
-                    result["observation"] = tr["observation"] + ("，电视静音中" if rec["before"]["muted"] else "")
+                    # Older captures stored the screen before appending the mute hint.
+                    append_hint = "profile" not in tr and rec["before"]["muted"]
+                    result["observation"] = tr["observation"] + ("，电视静音中" if append_hint else "")
                     before = rec["before"]
                     result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
                                                                     "wifi_enabled", "sleep_at", "channel", "playing")}

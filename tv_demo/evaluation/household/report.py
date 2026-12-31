@@ -70,9 +70,11 @@ def csv_table(path, rows, modes):
         writer = csv.writer(f)
         fields = ("判定", "屏幕观察", "实际初态", "模型输出", "工具", "回复", "写工具成功返回",
                   "设备写入", "改态", "设置事件", "推理次数", "去拦截复核")
+        evidence = {"profile": "输入设置", "input_history": "实际上文", "receipt": "工具回执"}
         writer.writerow(["分区", "题号", "初态", "轮次", "组别", "样式", "对照组", "参考来源", "等待秒",
                          "原话", "考查项", "预期", "设备直调回执"] +
-                        [MODES[m] + " · " + name for m in modes for name in fields])
+                        [MODES[m] + " · " + name for m in modes for name in fields] +
+                        [MODES[m] + " · " + name for m in modes for name in evidence.values()])
         for r in rows:
             row = [PART_LABELS[r["part"]], r["id"], r["start"], r["turn"], r["group"], r["style"], r["pair"],
                    r["source"], r["wait"], r["text"], KINDS[r["kind"]], r["expected"], " / ".join(r["device"])]
@@ -83,6 +85,8 @@ def csv_table(path, rows, modes):
                             compact(v["plan"]) if v["plan"] else v.get("invalid_output", ""),
                             compact(v["tool"]), v["reply"], v["write_call"], v["wrote"], v["changed"],
                             v["ui"], v["calls"], compact(v["veto"]) if "veto" in v else ""])
+            for v in (r["modes"][m] for m in modes):
+                row.extend(compact(v[k]) if k in v else "" for k in evidence)
             writer.writerow(row)
 
 
@@ -163,10 +167,16 @@ def write_report(output, meta, rows, catalog):
         r["expected"] = describe(r["goal"], catalog)
     note = (f'本机 {meta["model"]} 真实推理，电视为模拟器。'
             if modes else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+    if modes:
+        profiles = {v["profile"]["observation"] + " / " + v["profile"]["history"]
+                    if "profile" in v else "旧记录未标注" for r in rows for v in r["modes"].values()}
+        note += " 观测与上文设置为 " + "、".join(sorted(profiles)) + "。"
     if meta["sample_catalog"]:
         note += " 使用节目元数据，未加载视频。"
     if meta["replay"]:
         note += " 本次由原始记录离线重判，新增模型调用 0 次。"
+        if meta.get("verified_device_turns"):
+            note += f' 已逐轮回放两种模式合计 {meta["verified_device_turns"]} 条记录，设备状态与原记录一致。'
     if meta["subset"]:
         note += " 仅选定题号，成组结果仅统计已选的成员。"
     meta["note"] = note

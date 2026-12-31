@@ -179,12 +179,14 @@ function judgement(r,v,m){
 function card(r,v,m){
   const p=v.plan, veto=v.veto;
   return `<div class="card"><h3>${E(modes[m])} · ${v.calls} 次推理${v.ms!=null?" · "+E(v.ms)+" ms":""}</h3>
-    <p><strong>屏幕观察</strong>　${E(v.observation)}</p>
+    <p><strong>屏幕观察</strong>　${E(v.observation).replaceAll("\n","<br>")}</p>
+    ${v.profile?`<p><strong>模型上文</strong>　${E(v.profile.observation)} / ${E(v.profile.history)}
+      <code>${v.input_history?.length?json(v.input_history):"本轮未带上文"}</code></p>`:""}
     <details><summary class="muted">本轮实际初态</summary><code>${json(v.state_before)}</code></details>
     <p><strong>选择</strong>${p?E([p["功能"],p["操作"],p["参数"]].filter(Boolean).join(" · ")):"无有效输出"}</p>
     ${v.invalid_output?`<p><strong>原文</strong><code>${E(v.invalid_output)}</code></p>`:""}
     <p><strong>工具</strong><code>${v.tool?json(v.tool):"未生成可调用工具"}</code></p>
-    <p><strong>回执</strong>${E(v.reply)}</p>
+    <p><strong>回执</strong>${E(v.reply)}${v.receipt?`<code>${json(v.receipt)}</code>`:""}</p>
     <p><strong>状态</strong>${v.wrote?"设备写入":v.write_call?"写工具返回成功，设备未写入":"无设备写入"} · ${v.changed?"可见变化":"未改态"}${v.ui?" · 打开设置":""}</p>
     ${v.changes&&Object.keys(v.changes).length?`<p><strong>变化</strong><code>${json(v.changes)}</code></p>`:""}
     ${v.prefilter?`<p><strong>预判</strong>${E(v.prefilter.reason||v.prefilter.kind)}</p>`:""}

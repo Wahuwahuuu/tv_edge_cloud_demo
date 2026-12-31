@@ -128,30 +128,29 @@ class LocalAgent:
         except (ModelUnavailable, TypeError, AttributeError):
             return False
 
-    def propose(self, query, observation, history, muted=False, mode=PURE):
+    def propose(self, query, observation, history, muted=False, mode=PURE, *, rule_context=None):
         if mode == PURE:
-            return self._fixed_menu(query, observation, history, muted)
+            return self._fixed_menu(query, observation, history)
         if mode != GUARDED:
             raise Unavailable("未知助手模式")
-        return self._propose_guarded(query, observation, history, muted)
+        return self._propose_guarded(query, observation, history, muted, rule_context)
 
-    def _fixed_menu(self, query, observation, history, muted):
-        if muted:
-            observation += "，电视静音中"
+    def _fixed_menu(self, query, observation, history):
         messages = [{"role": "system", "content": model_tools.PROMPT}]
         messages.extend(history[-2:])
         messages.append({"role": "user", "content": observation + "\n用户：" + query})
         return self._infer(messages, action_first=True)
 
-    def _propose_guarded(self, query, observation, history, muted):
+    def _propose_guarded(self, query, observation, history, muted, rule_context=None):
         """Original interactive prompt, pre-filter and conditional second attempt."""
-        scope = inspect_request(query, history)
+        scope = inspect_request(query, history if rule_context is None else rule_context)
         read_only = scope.kind == "query" or PROGRAMME_QUESTION.search(query)
-        clarification = bool(history and history[-1]["content"].endswith("？"))
+        # The environment only includes an assistant message for an actual ask.
+        clarification = bool(history and history[-1]["role"] == "assistant")
         if not read_only and FUTURE.search(query) and (POWER_WORD.search(query) or "睡眠" in query):
             # Keep the full tool menu and let the model decide. The guard only
             # verifies the returned operation and amount, never supplies either.
-            result = self._fixed_menu(query, observation, history if clarification else [], muted)
+            result = self._fixed_menu(query, observation, history)
             result["prefilter"] = {"kind": scope.kind, "read_only": False, "menu": "full",
                                    "reason": "定时请求 · 核对关机方式与时长"}
             return result
@@ -159,8 +158,6 @@ class LocalAgent:
         if "静音 WiFi" in tools:
             tools["WiFi"] = tools.pop("静音 WiFi")
             tools["静音"] = "关闭" if muted else "打开"
-        if muted:
-            observation += "，电视静音中"
         instructions = "；".join(k + "(" + v + ")" for k, v in tools.items())
         if read_only:
             prompt = ("你是电视助手，请选择要查询的对象。功能和操作：" + instructions +
@@ -173,11 +170,8 @@ class LocalAgent:
                       "数值指定目标用设为，变化量才用增加或降低。"
                       "播放操作中，前进指定秒数选快进，后退指定秒数选快退。"
                       "定时关机填时长，保留单位。打开直播直接播放任意频道，节目单用于浏览。")
-        # Unrelated previous values can be copied as new arguments by very small models.
-        # Only send a previous turn when the agent explicitly asked for clarification.
         messages = [{"role": "system", "content": prompt}]
-        if clarification:
-            messages.extend(history[-2:])
+        messages.extend(history[-2:])
         messages.append({"role": "user", "content": observation + "\n用户：" + query})
         numeric = clarification or bool(re.search(NUM, compact(query)))
         if scope.kind in ("implicit", "direction"):

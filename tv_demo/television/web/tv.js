@@ -3,7 +3,7 @@ import {icon} from './icons.js';
 import {bar, clock, details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser, timecode} from './programmes.js';
 import {collection, collectionTarget, selectedProgramme, selectSubject} from './collections.js';
-import {BroadcastPlayer, drawBroadcast, liveFormat, reception, sources, visitProvider} from './broadcast.js';
+import {BroadcastPlayer, drawBroadcast, liveFormat, sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
 import {matchesChannel, mountChannelPicker} from './channel_picker.js';
@@ -25,18 +25,34 @@ let assistantMode = 'pure', comparing = '', connected = false, loadingModel = fa
 let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = false;
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
-  if (state?.playing.mode==='broadcast') return;
+  if (state?.power!=='ON' || state.playing.mode==='broadcast') return;
   if (state?.playing?.id) return films.get(state.playing.id);
   if (drawer==='detail') return films.get(detailId);
   const selection = selectedProgramme(state?.page);
   if (selection) return films.get(selection);
+  if (selectedFilm===null) return; // A channel tile has focus, not the home feature.
   const list = $$('#browse [data-film]');
   const current = list.find(el=>el.dataset.film === selectedFilm);
   if (current) return films.get(current.dataset.film);
   if (state?.page === 'home') return featured[featureIndex];
-  if (list.length === 1) return films.get(list[0].dataset.film);
+  if (list.length === 1 && state.page!=='guide') return films.get(list[0].dataset.film);
 };
 const onPlayer = () => state?.page === 'player' && state?.power === 'ON';
+// Send only a visible catalogue id. Coalesce repeats from fast arrow-key moves,
+// and serialize with remote actions so a late selection cannot replace a new page.
+let queuedFocus = false;
+function syncFocus() {
+  if (queuedFocus) return;
+  queuedFocus = true;
+  commands = commands.then(async ()=>{
+    queuedFocus = false;
+    if (onPlayer() || state?.power!=='ON') return;
+    const id = activeFilm()?.id || '', rev = state.rev;
+    if (id===state.focus) return;
+    const result = await api('focus',{id,rev});
+    if (result.ok && rev===state.rev) state.focus = result.focus;
+  }).catch(problem);
+}
 const broadcast = () => onPlayer() && state.playing.mode==='broadcast';
 const station = () => stations.find(ch=>ch.channel_id===state?.playing.station);
 const channelByNumber = n => [...stations,...state.guide].find(c=>c.number===n);
@@ -173,6 +189,10 @@ function remote(name, args = {}, notify = false) {
 }
 async function ask(text) {
   text = text.trim();
+  // The input is mounted before the first library and screen arrive. Never
+  // pair a just-submitted command with the blank focus from that interval.
+  if (!state) await firstScreen;
+  if (!state) return message('电视服务尚未连接，请稍后重试');
   if (!text || processing || comparing) return;
   const mode = assistantMode;
   processing = true;
@@ -261,6 +281,7 @@ function stationCard(ch) {
   return stationTile(ch,state.saved_stations.includes(ch.channel_id),films);
 }
 function renderSearch() {
+  syncFocus();
   const normalize = s=>s.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const q = normalize(search);
   const matches = library.filter(item=>item.genre===genreAliases[q] ||
@@ -275,6 +296,7 @@ function renderSearch() {
 }
 function renderBrowse(focusSearch = false) {
   const root = $('browse'), page = state.page;
+  syncFocus();
   let title, detail, content;
   stopPreview();
   stopTeaser();
@@ -450,7 +472,7 @@ function accept(next, refresh = false) {
     clearLocal();
     clearNetwork();
   }
-  if (drawer === 'settings' || drawer === 'remote') updateSettings();
+  if (drawer === 'settings' || drawer === 'remote' || drawer === 'records') updateSettings();
   if (drawer==='channels' && (guideChanged || favoritesChanged || prev?.channel!==next.channel || pageChanged)) {
     updateDial?.(state);
     tickBars();
@@ -468,11 +490,53 @@ const player = new BroadcastPlayer($('signalHost'), (serial,signal,width,height,
   commands = commands.then(async ()=>{
     if (!broadcast() || serial!==state.playing.serial) return;
     const data = await api('signal',{serial,signal,width,height,frames,station:channel.channel_id});
-    if (data.ok && serial===state.playing.serial) accept(data.state);
+    if (data.ok && serial===state.playing.serial) acceptSignal(data);
   }).catch(problem);
 });
 
+function acceptSignal(data) {
+  accept(data.state);
+  if (drawer!=='records' || !data.receipt) return;
+  const label = document.querySelector(`[data-receipt-serial="${data.serial}"]`);
+  if (!label) return;
+  label.textContent = receiptText(data.receipt, data.resolution);
+  // A viewer may already be reading the details when the first frame arrives.
+  // Patch the two fields in place to keep the drawer open and preserve focus.
+  const detail = label.closest('.traceProfile').querySelector('[data-trace]');
+  detail.textContent = JSON.stringify({...JSON.parse(detail.textContent),
+    receipt:data.receipt, reception:data.reception},null,2);
+}
+let localReception = '', frameWatch = 0;
+function localSignal(signal,frames) {
+  if (!onPlayer() || broadcast() || state.playing.paused || signal===localReception) return;
+  const {id,serial} = state.playing;
+  const body = {id,serial,signal,frames,width:video.videoWidth,height:video.videoHeight};
+  if (state.playing.mode==='vod' && video.readyState>=1 && !video.seeking && Number.isFinite(video.currentTime)) {
+    body.position = video.currentTime;
+  }
+  if (signal==='playing' && (video.paused || !body.width || !body.height || video.seeking)) return;
+  localReception = signal;
+  commands = commands.then(async ()=>{
+    if (serial!==state.playing.serial || id!==state.playing.id) return;
+    const data = await api('signal',body);
+    if (data.ok && serial===state.playing.serial && id===state.playing.id) acceptSignal(data);
+  }).catch(problem);
+}
+function confirmFrame() {
+  if (!video.requestVideoFrameCallback || frameWatch || localReception==='playing') return;
+  const token = playbackRequest;
+  frameWatch = video.requestVideoFrameCallback((_,info)=>{
+    frameWatch = 0;
+    if (token===playbackRequest && info.presentedFrames>0) localSignal('playing',info.presentedFrames);
+  });
+}
+function clearFrame() {
+  if (frameWatch) video.cancelVideoFrameCallback(frameWatch);
+  frameWatch = 0;
+  localReception = '';
+}
 function clearLocal() {
+  clearFrame();
   if (video.hasAttribute('src')) {
     ++playbackRequest;
     video.onloadedmetadata = null;
@@ -526,8 +590,12 @@ function videoNote(text, action) {
 }
 function loadVideo() {
   const token = ++playbackRequest;
+  clearFrame();
   const p = state.playing, item = films.get(p.id);
-  if (!item) return videoNote('节目暂不可用');
+  if (!item) {
+    localSignal('failed');
+    return videoNote('节目暂不可用');
+  }
   const isLive = p.mode === 'live';
   const nextShow = isLive && films.get(p.next);
   $('nowType').textContent = isLive ? state.channel + '　·　本地轮播' + (nextShow && nextShow.id!==p.id ?
@@ -550,6 +618,7 @@ function loadVideo() {
     }
     try {
       await video.play();
+      if (token===playbackRequest) confirmFrame();
     } catch (e) {
       if (token !== playbackRequest || e.name === 'AbortError') return;
       if (e.name === 'NotAllowedError') {
@@ -558,8 +627,15 @@ function loadVideo() {
         try {
           await video.play();
           videoNote('点击开启声音', 'unlock');
-        } catch { videoNote('点击开始播放', 'unlock'); }
-      } else videoNote('视频无法播放，请检查媒体格式');
+        } catch {
+          if (token!==playbackRequest) return;
+          localSignal('unlock');
+          videoNote('点击开始播放', 'unlock');
+        }
+      } else {
+        localSignal('failed');
+        videoNote('视频无法播放，请检查媒体格式');
+      }
     }
   };
   if (video.getAttribute('src') !== item.video) {
@@ -574,7 +650,14 @@ function loadVideo() {
   if (video.readyState >= 1) start();
   else video.onloadedmetadata = start;
 }
-video.onerror = () => { if (video.hasAttribute('src')) videoNote('节目文件无法打开，请切换节目'); };
+video.onerror = () => {
+  if (!video.hasAttribute('src') || !video.error) return;
+  localSignal('failed');
+  videoNote('节目文件无法打开，请切换节目');
+};
+video.onwaiting = () => {
+  if (!video.paused && !video.error && localReception==='playing') localSignal('waiting');
+};
 // WebViews can suspend media independently of the simulated TV (for instance
 // when its window is minimised). Do not report playing over a frozen frame.
 function suspended() {
@@ -583,12 +666,14 @@ function suspended() {
 }
 video.onpause = () => {
   if (suspended()) {
+    localSignal('unlock');
     paint($('playToggle'),'play');
     videoNote('继续观看','unlock');
   }
 };
 video.onplaying = () => {
-  if (onPlayer() && !state.playing.paused) {
+  if (onPlayer() && !broadcast() && !state.playing.paused) {
+    confirmFrame();
     paint($('playToggle'),'pause');
     if (!mutedByBrowser) videoNote('');
   }
@@ -624,7 +709,13 @@ function renderPosition() {
   $('elapsed').textContent = timecode(t);
   $('total').textContent = timecode(len);
 }
-video.ontimeupdate = renderPosition;
+video.ontimeupdate = () => {
+  renderPosition();
+  if (video.readyState>=2 && !video.paused && localReception!=='playing') {
+    if (video.requestVideoFrameCallback) confirmFrame();
+    else if (video.currentTime>0) localSignal('playing');
+  }
+};
 $('seek').oninput = e => { dragging = true; $('elapsed').textContent = timecode(+e.target.value); wakeControls(); };
 $('seek').onchange = e => {
   dragging = false;
@@ -652,6 +743,9 @@ function meter(name) {
 }
 
 function updateSettings() {
+  $$('[data-profile]').forEach(el=>{
+    el.setAttribute('aria-pressed',String(state.profile[el.dataset.profile]===el.value));
+  });
   $$('[data-picture-key]').forEach(el=>{
     el.setAttribute('aria-pressed',String(state[el.dataset.pictureKey]===el.value));
   });
@@ -672,6 +766,16 @@ function pictureSetting(key,title) {
     <div role="group" aria-label="${title}">${pictureOptions[key].map(value=>
       `<button data-picture-key="${key}" value="${esc(value)}">${esc(value)}</button>`).join('')}</div></section>`;
 }
+function inputSetting(key,title,labels) {
+  return `<section class="pictureSetting"><h3>${title}</h3>
+    <div role="group" aria-label="${title}">${Object.entries(labels).map(([value,label])=>
+      `<button data-profile="${key}" value="${value}">${label}</button>`).join('')}</div></section>`;
+}
+function modelInputs() {
+  return inputSetting('observation','助手看到的电视状态',{legacy:'原有提示',compact:'精简',full:'完整'}) +
+    inputSetting('history','对话上下文',{clarify:'仅追问',user:'上句原话',none:'不带上文'}) +
+    '<p class="fine">精简状态包含焦点和在播内容。完整状态还包含音量、画面与定时等设置。上下文仅在当前模式连续对话时使用。</p>';
+}
 function settings() {
   return `<button class="entry" data-ui="timer">${icon('timer')}定时关机<small data-remaining></small></button>` +
     setting('volume','音量','sound') + setting('brightness','亮度','sun') +
@@ -680,7 +784,7 @@ function settings() {
     <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
     <p class="fine">只影响本机电视。关闭电视 Wi-Fi 会中断网络直播，本地影片仍可播放。</p>
     <div class="divider"></div>` +
-    btn('remote','遥控器','remote') + btn('records','电视助手与操作记录','ai') + modePanel() +
+    btn('remote','遥控器','remote') + btn('records','电视助手与操作记录','ai') + modePanel() + modelInputs() +
     btn('import','添加本地影片','plus') + btn('credits','关于与节目来源','tv') +
     btn('standby','待机','power') + btn('off','关机','power');
 }
@@ -747,6 +851,24 @@ function traceReply(entry) {
   if (field && changes[field]) return (field==='volume'?'音量':'亮度') + ' ' + changes[field].join(' → ');
   return assistantReply(entry);
 }
+const receiptLabels = {
+  success:'工具执行成功', ask:'等待回答', hold:'已保持原状', invalid_format:'模型输出格式错误',
+  invalid_arguments:'工具参数错误', offline:'模型未连接', stale:'电视状态已变化',
+  review_blocked:'审核拦截', unavailable:'当前状态无法执行', unsupported:'设备不支持',
+  connecting:'等待直播信号', opening:'等待播放器出画', buffering:'缓冲中', external:'需要在央视频收看',
+  needs_confirmation:'等待手动播放', network_offline:'电视网络已关闭', playing:'播放器已出画',
+  signal_failed:'直播信号失败', media_failed:'影片播放失败'
+};
+function receiptText(result,resolution) {
+  return [receiptLabels[result.code] || result.code,resolution].filter(Boolean).join(' · ');
+}
+function inputDetails(e) {
+  if (!e.profile || e.kind==='audit') return '';
+  const history = e.input_history.map(m=>(m.role==='user'?'上句原话':'助手追问')+'　'+m.content);
+  const lines = [...(history.length?history:['本轮未带上文']),e.observation,'用户：'+e.query];
+  return `<details data-input><summary>${e.result==='offline'?'待发送的输入':'本轮输入'}</summary>
+    <pre>${esc(lines.join('\n'))}</pre></details>`;
+}
 function traceDetail(entry) {
   const {comparison, replan, ...e} = entry;
   const replay = e.kind==='audit';
@@ -769,8 +891,9 @@ function traceDetail(entry) {
       '<p class="ruleHint">换台审核　原话与本机频道匹配</p>' : ''}
     ${replay ? `<p class="proposal">${auditHint(e)}</p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
-    ${e.reception ? `<p class="proposal">播放器　${esc(e.reception.channel)} · ${esc(reception[e.reception.signal])} ${esc(e.reception.resolution)}</p>` : ''}
-    <details><summary>查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
+    ${e.receipt && !e.preview ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}
+    ${inputDetails(e)}
+    <details><summary>查看详情</summary><pre data-trace>${esc(JSON.stringify(e,null,2))}</pre></details>
   </div>`;
 }
 function traceRows(events) {
@@ -817,6 +940,7 @@ async function compareTurn(el) {
 function closeDrawer() {
   if (!drawer) return;
   drawer = '';
+  syncFocus();
   updateDial = null;
   $('shade').hidden = true;
   $('shade').removeAttribute('data-panel');
@@ -833,6 +957,7 @@ async function showDrawer(key) {
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
   drawer = key;
+  syncFocus();
   updateDial = null;
   wakeControls();
   $('display').inert = $('dock').inert = true;
@@ -969,12 +1094,20 @@ function pickFeature(i, focus) {
   const block = document.querySelector('.hero');
   if (!block) return;
   block.outerHTML = hero(featured,featureIndex,state);
+  syncFocus();
   previewFeature(featured[featureIndex]);
   if (focus) $$('#browse [data-hero]')[featureIndex].focus({preventScroll:true});
 }
-$('browse').addEventListener('focusin',e=>{
-  if (e.target.dataset.film || e.target.dataset.detail) selectedFilm = e.target.dataset.film || e.target.dataset.detail;
-  else if (e.target.closest('.hero')) selectedFilm = '';
+function trackSelection(el) {
+  const d = el.dataset;
+  if (d.channel) selectedFilm = null;
+  else selectedFilm = d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
+  syncFocus();
+}
+$('browse').addEventListener('focusin',e=>trackSelection(e.target));
+$('browse').addEventListener('pointerover',e=>{
+  const el = e.target.closest('[data-film],[data-detail],[data-favorite],[data-channel],[data-hero]');
+  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el);
 });
 document.addEventListener('click', e=>{
   if (!state) return;
@@ -1003,6 +1136,13 @@ document.addEventListener('click', e=>{
   }
   if (d.mode) return selectMode(d.mode);
   if (d.pictureKey) return remote('set_picture',{[d.pictureKey]:el.value});
+  if (d.profile) {
+    commands = commands.then(async ()=>{
+      state.profile = await api('profile',{[d.profile]:el.value});
+      updateSettings();
+    }).catch(problem);
+    return;
+  }
   if (d.playGenre) {
     if (el.closest('#browse')) previousTile = {id:d.playGenre,prop:'playGenre',rail:'',keyboard:el.matches(':focus-visible')};
     return remote('watch',{genre:d.playGenre},true);
@@ -1029,7 +1169,7 @@ document.addEventListener('click', e=>{
     $('matches').querySelector('button')?.focus();
     return;
   }
-  if (d.detail) { detailId=d.detail; return showDrawer('detail'); }
+  if (d.detail) { selectedFilm=detailId=d.detail; return showDrawer('detail'); }
   if (d.favorite) {
     const origin = drawer;
     return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
@@ -1370,6 +1510,7 @@ async function refresh() {
     const changed = next.library_size !== library.length;
     if (changed) setLibrary(await api('library'));
     if (reconnecting || !state || changed || next.rev > state.rev || next.playing.id !== state.playing.id ||
+        next.profile.observation!==state.profile.observation || next.profile.history!==state.profile.history ||
         scheduleChanged(next)) accept(next,reconnecting || !state);
     if (changed && !onPlayer()) renderBrowse();
     if (reconnecting) message('电视已重新连接');
@@ -1387,9 +1528,9 @@ function tick() {
     $('goLive').hidden = false;
   }
   tickBars();
-  refresh();
+  return refresh();
 }
-tick();
+const firstScreen = tick();
 setInterval(tick, 1000);
 setInterval(refreshModel, 5500);
 setInterval(savePosition, 4500);

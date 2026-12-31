@@ -174,18 +174,44 @@ class HouseholdTests(unittest.TestCase):
         with patch.object(capture, "running_model", side_effect=AssertionError), \
                 patch("socket.socket", side_effect=AssertionError), redirect_stdout(StringIO()):
             cli.main(options + ["--out-dir", str(base), "--resume"])
-            cli.main(options + ["--replay", str(base), "--out-dir", str(out)])
+            cli.main(options + ["--replay", str(base), "--verify-device", "--out-dir", str(out)])
         self.assertEqual(initial, path.read_bytes())
         data = json.loads((out / "summary.json").read_text())
         self.assertEqual(data["new_calls"], 0)
+        self.assertEqual(data["verified_device_turns"], 10)
         self.assertEqual(data["parts"]["daily"]["modes"]["pure"]["multi_start"], {"passed": 1, "total": 1})
         self.assertEqual(len(list(lines(out / "turns.jsonl"))), 5)
         with (out / "逐题结果.csv").open(encoding="utf-8-sig") as f:
-            self.assertEqual(len(list(csv.reader(f))), 6)
+            table = list(csv.DictReader(f))
+        self.assertEqual(len(table), 5)
+        self.assertEqual(json.loads(table[0]["纯模型 · 实际上文"]), [])
+        self.assertEqual(json.loads(table[0]["纯模型 · 工具回执"])["code"], "opening")
         self.assertNotIn("__REPORT_JSON__", (out / "家庭电视指令评测.html").read_text())
         path.write_bytes(initial.splitlines(keepends=True)[0])
         with self.assertRaisesRegex(ValueError, "缺少"):
             score(load(only=["GEN001"]), self.catalog, {}, base)
+
+    def test_device_replay_detects_divergence_and_keeps_captured_profile(self):
+        base = self.tmp / "session"
+        agent = Mock(model="unit")
+        agent.propose.return_value = choice("音量", "设为", "22")
+        options = ["--sample-catalog", "--only", "DIA001", "--model", "unit"]
+        with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
+            cli.main(options + ["--out-dir", str(base), "--observation", "full", "--history", "user"])
+        path = base / "dialogs" / "raw.jsonl"
+        record = next(lines(path))
+        steps = record["modes"]["pure"]
+        user = steps[0]["trace"]["query"]
+        self.assertEqual(steps[1]["trace"]["input_history"], [{"role": "user", "content": user}])
+        self.assertIn("音量=22", steps[1]["trace"]["observation"])
+        with patch("socket.socket", side_effect=AssertionError), redirect_stdout(StringIO()):
+            cli.main(options + ["--replay", str(base), "--verify-device"])
+        meta = json.loads((base / "report" / "summary.json").read_text())
+        self.assertIn("full / user", meta["note"])
+        steps[-1]["after"]["volume"] = 40
+        path.write_text(json.dumps(record) + "\n")
+        with self.assertRaisesRegex(ValueError, "设备回放失败"):
+            score(load(only=["DIA001"]), self.catalog, {}, base, verify_device=True)
 
     def test_external_join_is_opt_in_and_preserves_text(self):
         source = self.tmp / "zh-CN.jsonl"

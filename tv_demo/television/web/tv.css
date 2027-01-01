@@ -134,6 +134,9 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .lettering[data-title=sintel]{color:#ffdc9f}
 .lettering[data-title=wing]{font-weight:900;color:#ffda68;letter-spacing:-.02em}
 .lettering[data-title=wing] small{color:white}
+.lettering[data-genre]{font-family:"Songti SC",STSong,"Noto Serif CJK SC",serif;font-weight:900;letter-spacing:.065em;color:#fff2d9}
+.lettering[data-genre="纪实"]{letter-spacing:.12em;color:#ddf4ff}
+.lettering:is([data-genre="动画"],[data-genre="少儿"]){font-family:"Yuanti SC","Hiragino Maru Gothic ProN","PingFang SC",sans-serif;letter-spacing:.02em;color:#ffde78;text-shadow:0 .055em #944223,0 .08em .19em #000c}
 .heroText p{font-size:1.15rem;line-height:1.54;max-width:22em;margin:.66em 0 1.04em;color:#f0f0f0;letter-spacing:.016em;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .heroText .meta,.movieTheatre .collectionInfo .meta{margin-top:1.2rem;gap:.84em;font-size:1.02rem;font-weight:510;color:#e2e2e2}
 :is(.heroText,.collectionInfo,.detailArt) .actions{gap:.82rem;--height:3.06rem}

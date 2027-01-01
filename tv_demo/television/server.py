@@ -24,7 +24,6 @@ from .broadcasts import STATIONS, with_local_stations
 from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
 from .live_stream import LiveStreams, stop_process
-from .media import walk_media
 from .observation import HISTORY, VIEWS, InputProfile
 from .session import TVEnvironment
 
@@ -238,10 +237,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/discover":
                 return self._library(discover=True)
             if self.path == "/api/folder":
-                folder = self.session.tv.catalog.directory
-                if body == {"source": "personal"} and self.server.personal_import is not None:
-                    folder = self.server.personal_import
-                elif body:
+                # The native window and the browser share one import destination.
+                folder = self.server.personal_import or self.session.tv.catalog.directory
+                if body and not (body == {"source": "personal"} and self.server.personal_import):
                     return self._json({"error": "只能打开电视片库目录"}, 400)
                 try:
                     if folder.is_symlink():
@@ -271,10 +269,9 @@ class TVServer(ThreadingHTTPServer):
     # Never let a second server steal an occupied port on Windows.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port, session, *, ffmpeg=None, managed_window=False, live_format="auto",
-                 personal_import=None):
+    def __init__(self, port, session, *, ffmpeg=None, managed_window=False, live_format="auto"):
         self.session = session
-        self.personal_import = personal_import
+        self.personal_import = session.tv.catalog.personal_directory
         self.live_format = live_format
         self.streams = LiveStreams(None if live_format == "hls" else ffmpeg, session.tv.catalog.stations)
         self.desktop = managed_window
@@ -371,13 +368,9 @@ def running_model(args, log_name="llama.log"):
 
 
 def media_source(home, explicit):
-    """Return active directory, private mode and optional first-import location.
-
-    Only interactive TV auto-selects a personal folder. Evaluation never calls this.
-    """
+    """Only interactive TV combines both folders. An explicit --media stands alone."""
     if explicit is not None:
-        directory = explicit.expanduser().resolve()
-        return directory, directory.name == "media_sensitive", None
+        return explicit.expanduser().resolve(), None
     # A local standalone .app has a private code bundle and a separate writable
     # profile. Its local pointer is outside the package and is never distributed.
     pointer = home / "runtime" / "personal_library.txt"
@@ -389,16 +382,14 @@ def media_source(home, explicit):
             personal = path
     except (OSError, UnicodeError, RuntimeError):
         pass
-    if next(walk_media(personal), None) is not None:
-        return personal.resolve(), True, None
-    return (home / "media").resolve(), False, personal
+    return (home / "media").resolve(), personal
 
 
 def options(argv=None):
     parser = argparse.ArgumentParser(description="SparkLabTV 本机电视与本地智能体")
     parser.add_argument("--port", type=int, default=8767, help="本机服务端口，0 表示自动选择")
     parser.add_argument("--home", type=Path, default=HOME, help="片库、模型、工具及设置所在的目录")
-    parser.add_argument("--media", type=Path, help="指定片库目录")
+    parser.add_argument("--media", type=Path, help="只读取指定目录，默认合并自用影片和内置影片")
     parser.add_argument("--preferences", type=Path, help="指定单独的收藏、进度与设置文件")
     parser.add_argument("--stations", type=Path, help="本机授权直播源 JSON 频道表")
     parser.add_argument("--weights", type=Path)
@@ -425,12 +416,17 @@ def options(argv=None):
     if args.gpu_layers < 0:
         parser.error("--gpu-layers 不能小于 0")
     args.home = args.home.expanduser().resolve()
-    args.media, args.personal, args.personal_import = media_source(args.home, args.media)
+    args.media, args.personal_import = media_source(args.home, args.media)
     args.weights = (args.weights or args.home / "models" / (MODEL + ".gguf")).expanduser().resolve()
-    if args.preferences is None and args.media == (args.home / "media").resolve():
-        args.preferences = args.home / "runtime" / "preferences.json"
-    elif args.preferences is None and args.personal:
-        args.preferences = args.home / "runtime" / "personal_preferences.json"
+    runtime = args.home / "runtime"
+    args.previous_preferences = ()
+    if args.preferences is None and args.personal_import:
+        args.preferences = runtime / "library_preferences.json"
+        args.previous_preferences = (runtime / "preferences.json", runtime / "personal_preferences.json")
+    elif args.preferences is None and args.media == (args.home / "media").resolve():
+        args.preferences = runtime / "preferences.json"
+    elif args.preferences is None and args.media.name == "media_sensitive":
+        args.preferences = runtime / "personal_preferences.json"
     return args
 
 
@@ -462,15 +458,15 @@ def main(argv=None):
             print("自选频道表未加载，使用内置频道。", exc, flush=True)
     ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
     try:
-        catalog = Catalog(args.media, stations=stations, personal=args.personal, ffmpeg=ffmpeg,
+        catalog = Catalog(args.media, stations=stations, personal_directory=args.personal_import, ffmpeg=ffmpeg,
                           cache=args.home / "runtime" / "media-cache", background=True)
-        tv = Television(catalog, args.preferences)
+        tv = Television(catalog, args.preferences, previous_preferences=args.previous_preferences)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc
     session = TVEnvironment(tv, profile=InputProfile(args.observation, args.history))
     try:
         server = new_server(args.port, session, ffmpeg=ffmpeg, managed_window=args.desktop,
-                            live_format=args.live_format, personal_import=args.personal_import)
+                            live_format=args.live_format)
     except OSError as exc:
         if (args.open or args.desktop) and already_running(args.port):
             url = f"http://{HOST}:{args.port}/"

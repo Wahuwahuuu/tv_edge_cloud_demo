@@ -28,8 +28,25 @@ def bounded_int(value, low, high):
     return value
 
 
+def _load_preferences(path, previous):
+    """Seed the combined library once. Never revive removals from an older file."""
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    merged = {}
+    sources = sorted((p for p in previous if p.is_file()), key=lambda p: p.stat().st_mtime_ns)
+    for source in sources:
+        saved = json.loads(source.read_text(encoding="utf-8"))
+        for key in ("resume", "last_episodes"):
+            saved[key] = {**merged.get(key, {}), **saved.get(key, {})}
+        for key in ("favorites", "saved_stations", "recent_stations"):
+            saved[key] = list(dict.fromkeys(saved.get(key, []) + merged.get(key, [])))
+        merged.update(saved)
+    return merged
+
+
 class Television:
-    def __init__(self, catalog: Catalog, preferences: Optional[Path] = None, clock=time.time):
+    def __init__(self, catalog: Catalog, preferences: Optional[Path] = None, clock=time.time, *,
+                 previous_preferences=()):
         self.catalog = catalog
         self.preferences = preferences
         self.clock = clock
@@ -64,8 +81,8 @@ class Television:
         self.media_serial = 0
         self.sleep_at = None
         self.tuner = random.Random()
-        if preferences and preferences.exists():
-            saved = json.loads(preferences.read_text(encoding="utf-8"))
+        if preferences:
+            saved = _load_preferences(preferences, previous_preferences)
             self.weather_place = city_record(saved.get("weather_place"))
             for key, choices in PICTURE.items():
                 if saved.get(key) in choices:

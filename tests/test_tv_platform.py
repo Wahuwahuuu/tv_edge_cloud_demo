@@ -25,8 +25,8 @@ from tv_demo.television.session import Session
 
 
 @contextmanager
-def serving(root, **kw):
-    library = Catalog(root / "片库 folder", stations=STATIONS)
+def serving(root, *, personal_import=None, **kw):
+    library = Catalog(root / "片库 folder", stations=STATIONS, personal_directory=personal_import)
     session = Session(Television(library, root / "用户配置.json"), LocalAgent(None))
     with server.new_server(0, session, **kw) as http:
         worker = threading.Thread(target=partial(http.serve_forever, poll_interval=.05), daemon=True)
@@ -182,7 +182,7 @@ class PortableTests(unittest.TestCase):
         with serving(self.home) as other:
             self.assertEqual(json.loads(request(other, "/api/state")[2])["volume"], 17)
 
-    def test_library_import_and_current_folder_are_distinct(self):
+    def test_combined_library_import_opens_personal_destination_and_refreshes(self):
         destination = self.home / "media_sensitive"
         with serving(self.home, personal_import=destination) as http, patch.object(desktop, "open_media") as opened:
             info = json.loads(request(http, "/api/library")[2])
@@ -193,7 +193,13 @@ class PortableTests(unittest.TestCase):
             self.assertTrue(destination.is_dir())
             self.assertEqual(request(http, "/api/folder", {"source": "personal", "path": ".."})[0], 400)
             self.assertEqual(request(http, "/api/folder", {})[0], 200)
-            opened.assert_called_with(http.session.tv.catalog.directory)
+            opened.assert_called_with(destination)
+            (destination / "新片.mp4").write_bytes(b"local")
+            (http.session.tv.catalog.directory / "spring.mp4").write_bytes(b"stock")
+            library = json.loads(request(http, "/api/discover", {})[2])
+            self.assertEqual([p["personal"] for p in library["programmes"]], [True, False])
+            for item, body in zip(library["programmes"], (b"local", b"stock")):
+                self.assertEqual(request(http, item["video"])[2], body)
         with serving(self.home) as http:
             self.assertEqual(request(http, "/api/folder", {"source": "personal"})[0], 400)
 

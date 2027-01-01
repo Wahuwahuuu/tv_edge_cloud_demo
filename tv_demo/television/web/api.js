@@ -41,7 +41,6 @@ export const readModel = () => api('model');
 export const readEvents = () => api('events');
 
 export const openFolder = () => api('folder',{});
-export const openPersonalFolder = () => api('folder',{source:'personal'});
 export const findCities = city => api('weather',{city});
 export const savePosition = info => api('position',info,true);
 
@@ -143,7 +142,6 @@ function setLibrary(info) {
   stations = (info.stations || []).map(ch=>({...ch,platform}));
   series = info.series || {};
   metadataVersion = info.library_version || 0;
-  platform.personal = !!info.personal;
   genreAliases = info.genre_aliases || {};
   films = new Map(info.programmes.map(i=>[i.id,i]));
   library = groupLibrary(films,series,state?.last_episodes);

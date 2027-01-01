@@ -319,6 +319,36 @@ try {
     const ids=Object.values((await json('library')).series).find(ids=>ids.includes(lastEpisode.dataset.episode));
     return (await json('state')).favorites.includes(ids[0]) && select('#playerHeart').getAttribute('aria-pressed')==='true';
   });
+  select('#cinema [data-ui="back"]').click();
+  await verify('回到合并前的片库',()=>select('#browse [data-ui="import"]'));
+  const poster = await new Promise(resolve=>document.createElement('canvas').toBlob(resolve));
+  await fetch('/personal-fixture',{method:'POST',body:poster});
+  select('#browse [data-ui="import"]').click();
+  await verify('统一导入入口',()=>select('#drawer [data-ui="discover"]') &&
+    screen.contentDocument.querySelectorAll('#drawer [data-ui="folder"]').length===1);
+  select('#drawer [data-ui="discover"]').click();
+  const idsOn = selector=>Array.from(screen.contentDocument.querySelectorAll(selector),b=>b.dataset.film);
+  const grid = '#browse .grid [data-film]';
+  await verify('运行中合并两库并聚合剧集',()=>idsOn(grid).length===11);
+  const personalIds = new Set((await json('library')).programmes.filter(p=>p.personal).map(p=>p.id));
+  const personalFirst = ids=>ids.length>3 && ids.every((id,i)=>personalIds.has(id)===(i<3)) &&
+    ids.includes('spring') && new Set(ids).size===ids.length;
+  await verify('自用片在前、内置片在后',()=>personalFirst(idsOn(grid)));
+  select('nav [data-page="home"]').click();
+  await verify('首页推荐与首排自用优先',()=>personalIds.has(select('.hero .primary')?.dataset.film) &&
+    select('.hero .lettering[data-genre]') && personalFirst(idsOn('#collection0 [data-film]')));
+  await verify('内置直播台卡封面',()=>select('#liveRail [data-service="cctv4"] img.identCover')?.naturalWidth>0);
+  select('nav [data-page="movies"]').click();
+  await verify('电影优先展示自用片',()=>personalIds.has(select('#movieRail [data-pick]')?.dataset.film) &&
+    personalIds.has(select('.movieTheatre .primary')?.dataset.film) && select('#movieRail [data-pick="spring"]'));
+  select('nav [data-page="documentaries"]').click();
+  await verify('纪录片优先展示自用片',()=>personalIds.has(select('.docList [data-pick]')?.dataset.film) &&
+    personalIds.has(select('.documentaries .primary')?.dataset.film) && select('.docList [data-pick="wild"]'));
+  select('nav [data-page="search"]').click();
+  await verify('进入合并片库搜索',()=>select('#searchField'));
+  setValue('#searchField','电影','input');
+  await verify('搜索两库并优先自用片',()=>personalIds.has(select('#matches [data-film]')?.dataset.film) &&
+    select('#matches [data-film="spring"]'));
 } catch (e) { error=e.message; }
 report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');
 await fetch('/result',{method:'POST',body:JSON.stringify({error,checks})});

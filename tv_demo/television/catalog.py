@@ -158,6 +158,7 @@ class Programme:
     series: str = ""
     season: int = 0
     episode: int = 0
+    personal: bool = False
 
 
 @dataclass(frozen=True)
@@ -182,9 +183,12 @@ class Channel:
 
 class Catalog:
     def __init__(self, directory: Path, *, stations=(), ffmpeg=None, cache=None,
-                 background=False, personal=False):
+                 background=False, personal=False, personal_directory=None):
         self.directory = directory
-        self.personal = personal or directory.name == "media_sensitive"
+        # Only the interactive app passes a second root. A standalone catalogue
+        # (including evaluations) always sees just the directory it was given.
+        self.personal_directory = personal_directory
+        self.personal_only = personal or directory.name == "media_sensitive"
         self.series = {}
         self.pending = deque()
         self.version = 0
@@ -200,27 +204,20 @@ class Catalog:
         directory.mkdir(exist_ok=True, parents=True)
         self.discover()
 
+    @property
+    def personal(self):
+        return self.personal_only or any(p.personal for p in self.items.values())
+
     def discover(self):
         """Add newly dropped movies. Keep current media URLs and broadcast clocks stable."""
         before = len(self.items)
         previous_channels = len(self.channels)
-        priority = {k: i for i, k in enumerate(PROGRAMMES)} if not self.personal else {}
-        paths = sorted(walk_media(self.directory), key=lambda p: (
-            priority.get(p.stem, 999) if p.parent == self.directory else 1000,
-            natural(p.relative_to(self.directory).as_posix())))
-        entries = [(p, layout(p.relative_to(self.directory), personal=self.personal)) for p in paths]
-        # Untitled extras get free numbers after explicit episode labels.
-        occupied = defaultdict(set)
-        for _, slot in entries:
-            if slot.episode:
-                occupied[slot.show, slot.season].add(slot.episode)
-        for path, slot in entries:
-            if slot.show and not slot.episode:
-                numbers = occupied[slot.show, slot.season]
-                n = max(numbers, default=0) + 1
-                numbers.add(n)
-                slot = replace(slot, episode=n)
-            self.add_file(path, slot)
+        if self.personal_directory:
+            self._scan(self.personal_directory, personal=True)
+        self._scan(self.directory, personal=self.personal_only)
+        if self.personal_directory and len(self.items) != before:
+            # A rescan can append personal items after already loaded stock.
+            self.items = dict(sorted(self.items.items(), key=lambda row: not row[1].personal))
         groups = defaultdict(list)
         for item in self.items.values():
             if item.show:
@@ -230,11 +227,37 @@ class Catalog:
         if not self.background:
             while self.pending:
                 self.apply_probe(*self.probe(self.pending.popleft()))
-        if not self.personal:
+        if not self.personal_only:
             self._channels()
         if not self.channel_aliases or len(self.channels) != previous_channels:
             self.channel_aliases = self._aliases()
         return len(self.items) - before
+
+    def _scan(self, root, *, personal):
+        priority = {} if personal else {k: i for i, k in enumerate(PROGRAMMES)}
+        paths = sorted(walk_media(root), key=lambda p: (
+            priority.get(p.stem, 999) if p.parent == root else 1000,
+            natural(p.relative_to(root).as_posix())))
+        entries = []
+        occupied = defaultdict(set)
+        for path in paths:
+            slot = layout(path.relative_to(root), personal=personal)
+            # Preserve personal IDs and the built-in channel keys. An identical
+            # subfolder under media/ is a different show, with its own progress.
+            if self.personal_directory and not personal and slot.category:
+                slot = replace(slot, key="media-" + slot.key,
+                               show="media-" + slot.show if slot.show else "")
+            entries.append((path, slot))
+            if slot.episode:
+                occupied[slot.show, slot.season].add(slot.episode)
+        # Untitled extras get free numbers after explicit episode labels.
+        for path, slot in entries:
+            if slot.show and not slot.episode:
+                numbers = occupied[slot.show, slot.season]
+                n = max(numbers, default=0) + 1
+                numbers.add(n)
+                slot = replace(slot, episode=n)
+            self.add_file(path, slot, root, personal)
 
     def _channels(self):
         epg = {c["channel_id"]: c["channel_name"] for c in OFFLINE_EPG}
@@ -242,9 +265,9 @@ class Catalog:
         for cid, keys in LINEUP.items():
             if cid in self.channels:
                 continue
-            valid = tuple(k for k in keys if k in self.items and self.items[k].seconds)
+            valid = tuple(k for k in keys if k in self.items and not self.items[k].personal and self.items[k].seconds)
             if cid == "ch_01" and not valid:
-                valid = tuple(p.id for p in self.items.values() if p.seconds)
+                valid = tuple(p.id for p in self.items.values() if not p.personal and p.seconds)
             if valid:
                 number, label = NUMBERS[cid], epg[cid]
                 if self.stations and cid in PLAYLISTS:
@@ -265,7 +288,7 @@ class Catalog:
                     known.add(label.replace("-", ""))
         return aliases
 
-    def add_file(self, path, slot):
+    def add_file(self, path, slot, root, personal):
         if not path.is_file() or path.is_symlink() or path.name.startswith("."):
             return
         key = slot.key
@@ -282,7 +305,7 @@ class Catalog:
         if not math.isfinite(seconds) or seconds < 0:
             seconds = 0
         defaults = (path.stem, "本地", "", "本地媒体", "本地文件")
-        if not self.personal and path.parent == self.directory:
+        if not personal and path.parent == root:
             defaults = PROGRAMMES.get(key, defaults)
         fields = ("title", "genre", "tags", "synopsis", "credit")
         data = dict(zip(fields, defaults))
@@ -295,12 +318,12 @@ class Catalog:
             data["title"] = title + (" · " + data["title"] if meta.get("title") else "")
             data["tags"] += " " + path.stem
         video = self._url(path)
-        parent = self.directory / slot.category / slot.series
+        parent = root / slot.category / slot.series
         poster = (cover(parent / "cover") if slot.show else None) or cover(path.with_suffix(""))
         self.items[key] = Programme(key, seconds=seconds, video=video,
                                     cover=self._url(poster) if poster else "",
                                     show=slot.show, series=slot.series, season=slot.season,
-                                    episode=slot.episode, **data)
+                                    episode=slot.episode, personal=personal, **data)
         if self.inspector and (not seconds or not poster) and path.stat().st_size:
             self.pending.append(key)
         genre = data["genre"]

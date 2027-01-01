@@ -88,9 +88,14 @@ const spotlight = {
   cosmos: ['COSMOS LAUNDROMAT','奇幻','动画'], dream: ['ELEPHANTS DREAM','科幻','冒险'],
   glass: ['GLASS HALF','动画','喜剧'], coffee: ['COFFEE RUN','动画','爱情']
 };
+// Keep grouped shows as single cards in both the billboard and the opening
+// shelf. The editorial order is still used for the built-in titles.
+function personalFirst(library, picks) {
+  return [...new Set([...library.filter(p=>p.personal), ...picks])];
+}
 export function highlights(library, films) {
   const picks = Object.keys(spotlight).map(id=>films.get(id)).filter(Boolean);
-  return [...new Set([...picks,...library])].slice(0,5);
+  return personalFirst(library, [...picks,...library]).slice(0,5);
 }
 
 // A short silent sample belongs to the recommendation card. Never touch the
@@ -160,7 +165,8 @@ export function filmTitle(item) {
   const word = spotlight[item.id]?.[0];
   const translated = item.id==='charge' ? chargeWord :
     word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
-  return `<span class="lettering" data-title="${esc(item.id)}"><span>${esc(item.title)}</span>${translated}</span>`;
+  const style = item.personal ? ` data-genre="${esc(item.genre)}"` : '';
+  return `<span class="lettering" data-title="${esc(item.id)}"${style}><span>${esc(item.title)}</span>${translated}</span>`;
 }
 
 export function featureActions(item,state,detail=false) {
@@ -214,20 +220,21 @@ export function shelves(state, library, films, stations) {
   const rotation = shelf('本地轮播','rotationRail',state.guide.map(ch=>liveCard(ch,films)).join(''),
     all('data-ui="rotations"','节目单'),'tv');
   // Fold short histories into the first shelf. Only watched titles have progress.
-  const shortHistory = ids.length > 0 && ids.length < 5;
+  const imported = library.some(p=>p.personal);
+  const shortHistory = !imported && ids.length > 0 && ids.length < 5;
   const recent = shortHistory ? '' : shelf('继续观看','resumeRail',
     ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
-    ['精选电影',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
+    [imported?'精选片单':'精选电影',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
     ['动画片',['动画']], ['电视剧',['电视剧']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
     let entries = library.filter(item=>genres.includes(item.genre));
-    if (i===0 && entries.length) {
+    if (i===0 && (entries.length || imported)) {
       // Keep a varied opening row even in the smaller starter collection.
       const picks = ['spring','wing','sintel','steel','cosmos','bunny','dream','glass','charge']
         .map(id=>films.get(id)).filter(p=>p && ['电影','动画'].includes(p.genre));
-      entries = [...new Set([...picks,...entries])];
+      entries = personalFirst(library, [...picks,...entries]);
     }
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
@@ -241,7 +248,8 @@ export function shelves(state, library, films, stations) {
       shuffle+all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
-  return recent+lists[0]+live+lists[1]+rotation+lists.slice(2).join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
+  const opening = imported ? lists[0]+recent : recent+lists[0];
+  return opening+live+lists[1]+rotation+lists.slice(2).join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
 }
 
 export function details(item, state) {

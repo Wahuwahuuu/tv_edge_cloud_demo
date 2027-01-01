@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -44,7 +45,7 @@ class LocalFiles(unittest.TestCase):
 
 
 class LibraryTests(LocalFiles):
-    def test_active_folder_and_isolated_preferences(self):
+    def test_default_roots_and_explicit_directory(self):
         with patch.object(desktop, 'PROJECT_ROOT', self.root), patch.object(server, 'HOME', self.home):
             self.add('动画片/剧名/cover.jpg')
             self.add('.临时/1.mp4')
@@ -52,16 +53,96 @@ class LibraryTests(LocalFiles):
             self.assertEqual(server.options([]).personal_import, self.media)
             self.add('动画片/剧名/第一季/1.MP4')
             args = server.options([])
-            self.assertIsNone(args.personal_import)
-            self.assertEqual(args.media, self.media.resolve())
-            self.assertTrue(args.personal)
-            self.assertEqual(args.preferences.name, 'personal_preferences.json')
+            self.assertEqual(args.personal_import, self.media)
+            self.assertEqual(args.media, self.home/'media')
+            self.assertEqual(args.preferences.name, 'library_preferences.json')
+            self.assertEqual([p.name for p in args.previous_preferences],
+                             ['preferences.json', 'personal_preferences.json'])
+            explicit = server.options(['--media', str(self.media)])
+            self.assertIsNone(explicit.personal_import)
+            self.assertEqual(explicit.preferences.name, 'personal_preferences.json')
+            self.assertEqual(explicit.previous_preferences, ())
+            custom = server.options(['--preferences', str(self.root/'test.json')])
+            self.assertEqual(custom.preferences, self.root/'test.json')
+            self.assertEqual(custom.previous_preferences, ())
             self.assertEqual(server.options(['--media', str(self.home/'media')]).media, self.home/'media')
             self.assertIsNone(server.options(['--media', str(self.home/'media')]).personal_import)
             other = self.root/'app'
             (other/'runtime').mkdir(parents=True)
             (other/'runtime/personal_library.txt').write_text(str(self.media), encoding='utf-8')
-            self.assertEqual(server.options(['--home', str(other)]).media, self.media.resolve())
+            installed = server.options(['--home', str(other)])
+            self.assertEqual(installed.media, other/'media')
+            self.assertEqual(installed.personal_import, self.media)
+
+    def test_both_roots_discovery_order_ids_and_rotation(self):
+        stock = self.home/'media'
+        stock.mkdir()
+        for key in PROGRAMMES:
+            (stock/(key+'.mp4')).touch()
+            (stock/(key+'.json')).write_text('{"seconds":125}', encoding='utf-8')
+        catalog = Catalog(stock, personal_directory=self.media)
+        stock_ids = list(catalog.items)
+        self.assertEqual(stock_ids, list(PROGRAMMES))
+        self.assertEqual(len(catalog.channels), 14)
+        clocks = catalog.guide(100)
+        self.add('spring.mp4')
+        self.add('spring.json', b'{"seconds":100}')
+        solo = self.shows()
+        self.assertEqual(catalog.discover(), len(solo.items))
+        self.assertEqual(catalog.discover(), 0)
+        self.assertEqual(list(catalog.items), list(solo.items)+stock_ids)
+        self.assertEqual(catalog.series, solo.series)
+        self.assertEqual(catalog.guide(100), clocks)
+        self.assertNotEqual(catalog.items['spring'].title, 'spring')
+        self.assertEqual(next(iter(catalog.items.values())).title, 'spring')
+        self.assertTrue(all(not catalog.items[k].personal for c in catalog.channels.values() for k in c.lineup))
+        self.assertFalse(Catalog(self.root/'empty', personal_directory=self.media).channels)
+        tv = Television(catalog)
+        tv.apply(Command('watch', {'series':'江南','season':2,'episode':5}))
+        self.assertIn(tv.movie, solo.items)
+        tv.apply(Command('watch', {'id':'spring'}))
+        self.assertEqual(tv.movie, 'spring')
+
+    def test_identical_series_paths_have_independent_covers_and_episodes(self):
+        stock = self.home/'media'
+        path = '电视剧/节目/第一季/E01.mp4'
+        self.add(path)
+        self.add('电视剧/节目/cover.jpg', b'personal')
+        (stock/path).parent.mkdir(parents=True)
+        (stock/path).touch()
+        (stock/'电视剧/节目/cover.jpg').write_bytes(b'stock')
+        catalog = Catalog(stock, personal_directory=self.media)
+        private, public = catalog.items.values()
+        self.assertNotEqual(private.show, public.show)
+        self.assertNotEqual(private.video, public.video)
+        self.assertEqual([catalog.files[i.cover].read_bytes() for i in (private, public)], [b'personal', b'stock'])
+        self.assertIsNone(catalog.neighbour(private.id, 1))
+
+    def test_shared_progress_and_favorites_are_seeded_only_once(self):
+        stock = self.home/'media'
+        stock.mkdir()
+        (stock/'spring.mp4').touch()
+        self.add('电视剧/江南/1.mp4')
+        self.add('电视剧/江南/2.mp4')
+        catalog = Catalog(stock, personal_directory=self.media)
+        show, = catalog.series
+        first, second = catalog.series[show]
+        older, newer, combined = (self.root/name for name in ('old.json','new.json','combined.json'))
+        older.write_text(json.dumps(dict(volume=30, favorites=['spring'], resume={'spring':13})))
+        newer.write_text(json.dumps(dict(volume=19, favorites=[first], resume={second:42},
+                                         last_episodes={show:second})))
+        os.utime(older, (1, 1))
+        def load():
+            return Television(catalog, combined, previous_preferences=(newer, older))
+        tv = load()
+        self.assertEqual(tv.tv.volume, 19)
+        self.assertEqual(tv.favorites, [first,'spring'])
+        self.assertEqual(list(tv.resume), ['spring', second])
+        tv.apply(Command('watch', {'series':'江南'}))
+        self.assertEqual((tv.movie, tv.offset), (second, 42))
+        tv.apply(Command('favorite', {'enabled':False}))
+        self.assertEqual(load().favorites, ['spring'])
+        self.assertEqual(json.loads(newer.read_text())['favorites'], [first])
 
     def test_evaluation_and_release_do_not_discover_personal_media(self):
         self.add('spring.mp4', b'not the stock movie')

@@ -8,14 +8,14 @@ const subjects = [
   ['海洋世界',['reef','sharks','shore']], ['宇宙探索',['earth','luna']]
 ];
 const docOrder = subjects.flatMap(([,ids])=>ids);
-const selected = {movies:'spring',documentaries:'wild'};
+const selected = {movies:'',documentaries:''};
 let topic = '';
 
 function feature(item, state, movie) {
   return `<div class="collectionArt">${art(item)}</div>
     <div class="collectionInfo">
       ${movie?'<h1>电影</h1>':''}
-      <h2 class="${item.title.length>8?'long':''}">${movie?filmTitle(item):esc(item.title)}</h2>
+      <h2 class="${item.title.length>8?'long':''}">${movie || item.personal ? filmTitle(item) : esc(item.title)}</h2>
       <div class="meta">${metadata(item)}</div>
       ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
@@ -53,8 +53,8 @@ export function collection(root, state, library) {
   let list = entries;
   const sections = subjects.filter(([,ids])=>entries.some(p=>ids.includes(p.id)));
   if (!movie) {
-    // Keep related stories together, followed by user imports in catalogue order.
-    const rank = item=>docOrder.includes(item.id) ? docOrder.indexOf(item.id) : docOrder.length;
+    // Keep the built-in thematic order behind viewer imports.
+    const rank = item=>item.personal ? -1 : docOrder.includes(item.id) ? docOrder.indexOf(item.id) : docOrder.length;
     entries.sort((a,b)=>rank(a)-rank(b));
     const group = sections.find(([name])=>name===topic);
     if (group) list = entries.filter(p=>group[1].includes(p.id));
@@ -110,6 +110,10 @@ export function collection(root, state, library) {
 
 export function selectSubject(value) {
   topic = value;
+}
+
+export function resetCollections() {
+  selected.movies = selected.documentaries = topic = '';
 }
 
 export function collectionTarget(key, here) {

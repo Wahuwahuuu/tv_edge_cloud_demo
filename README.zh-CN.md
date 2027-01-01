@@ -52,7 +52,7 @@ python3 -m tv_demo tv --doctor
 python3 -m tv_demo tv --open
 ```
 
-第一条命令检查本机环境，第二条在浏览器里打开[电视首页](http://127.0.0.1:8767/)。自用影片放进仓库根目录的 `media_sensitive/`，例如 `media_sensitive/电视剧/四季旅行/第一季/第01集.mp4`。首次放入后重启电视，就能按季选集、续播和自动连播。自用目录留空时沿用 `outputs/television/media/` 的演示片库。详见[片库管理与批量压缩](docs/电视使用与开发.md#自用片库)。
+第一条命令检查本机环境，第二条在浏览器里打开[电视首页](http://127.0.0.1:8767/)。自用影片放进仓库根目录的 `media_sensitive/`，例如 `media_sensitive/电视剧/四季旅行/第一季/第01集.mp4`。电视默认合并展示两处的影片，自用片在前，`outputs/television/media/` 中的内置片在后。运行时可点 **片库 → 添加影片 → 查找新增影片** 刷新。需要只看某个目录时用 `--media 目录`。详见[片库管理与批量压缩](docs/电视使用与开发.md#自用片库)。
 
 要启用助手，把 [Qwen](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/main) 的 `Qwen3-0.6B-Q8_0.gguf` 放到 `outputs/television/models/`，将 [llama-server](https://github.com/ggml-org/llama.cpp) 加入 `PATH`，再重启电视。
 

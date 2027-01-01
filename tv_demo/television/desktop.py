@@ -133,13 +133,15 @@ def probe_program(binary, option):
 
 
 def describe(args):
+    from .media import walk_media
+
     model = executable("llama-server", args.home, args.engine)
     ffmpeg = executable("ffmpeg", args.home, args.ffmpeg)
-    files = (p for p in args.media.iterdir() if p.is_file()) if args.media.is_dir() else ()
-    count = sum(p.suffix.lower() in (".m4v", ".mp4", ".mov", ".webm") for p in files)
     print("SparkLabTV ·", target(), "· Python", platform.python_version())
     print("数据目录", args.home)
-    print("片库", args.media, f"（{count} 个视频文件）")
+    for folder in (args.personal_import, args.media):
+        if folder:
+            print("片库", folder, f"（{sum(1 for _ in walk_media(folder))} 个视频文件）")
     print("窗口", (app_browser() or "系统浏览器") if has_display() else "无图形桌面，可仅启动服务")
     if args.live_format == "hls":
         print("直播只使用原生 HLS")

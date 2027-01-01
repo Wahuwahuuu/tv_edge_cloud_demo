@@ -6,7 +6,7 @@ import {icon} from './icons.js';
 import {seriesDetails} from './series.js';
 import {details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser} from './programmes.js';
-import {collection, selectedProgramme, selectSubject} from './collections.js';
+import {collection, resetCollections, selectedProgramme, selectSubject} from './collections.js';
 import {alignHeader, enterContent, findTile, inSidebar, markNavigation, moveContent, rememberTile,
   updateRails} from './navigation.js';
 import {sources} from './broadcast.js';
@@ -98,7 +98,10 @@ function renderSearch() {
   const topics = ['动画','科幻','旅行','体育','美食','海洋','太空','音乐']
     .filter(key=>library.some(item=>[item.tags,item.genre].join(' ').includes(key)));
   const topicsRow = q ? '' : `<div class="filters suggestions">${topics.map(k=>`<button data-topic="${k}">${k}</button>`).join('')}</div>`;
-  $('matches').innerHTML = topicsRow + `<div class="grid">${(q ? network.map(stationCard).join('')+channels.map(ch=>channelCard(ch)).join('') : '') + matches.map(card).join('')}</div>` +
+  const results = matches.filter(item=>item.personal).map(card).join('') +
+    (q ? network.map(stationCard).join('')+channels.map(channelCard).join('') : '') +
+    matches.filter(item=>!item.personal).map(card).join('');
+  $('matches').innerHTML = topicsRow + `<div class="grid">${results}</div>` +
     (!matches.length && !channels.length && !network.length ? empty('没有匹配的节目', '可以换个片名、频道名或类型再试。') : '');
 }
 function renderBrowse(focusSearch = false) {
@@ -393,6 +396,9 @@ export async function discover() {
     closeDrawer();
     if (added) {
       genre = '';
+      featureId = selectedFilm = '';
+      resetCollections();
+      $('browse').scrollTop = 0;
       if (state.page==='library') renderBrowse();
       else navigate('library');
       message('已添加 ' + added + ' 个视频');

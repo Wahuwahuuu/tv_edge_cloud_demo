@@ -1,0 +1,17 @@
+{
+  "version": "v0.2.0",
+  "application_commit": "3c96bcc5edd47242f7bab502f61b7d2f1349c351",
+  "resources": "v0.1.0",
+  "resource_sha256": {
+    "windows-x64": "302d0bf1383f5304a388adc06d579f49f3740c1a16ed7bc6e5359ef17da6bd6d",
+    "linux-x64": "b7f4a0edfa909d42876f24f820961a13d23430445e97b412eca7784b88558f36",
+    "macos-arm64": "273e659a124d9fd73c2450196d232d4a41f184996d0fe19d24db88c9d6039e23",
+    "media-extra": "9d9fe7df66069325d8109adb54d372c376b51b4a1a130f212f6212a35126fd21"
+  },
+  "candidate_sha256": {
+    "windows-x64": "29ba72b0db02d467690a1ec66574a97d469b9fab75a539bc7a632198b99d35bf",
+    "linux-x64": "5f5aa185fd6fc79a4889f389133c76fcd4044f7fe8fa072f887088b5aea4323b",
+    "macos-arm64": "86e955105f27a114e02aac8d1af119195c33cbae54fc76c6d047afa5f4819a29",
+    "media-extra": "6cef275c7944c669abb524b60a7df953991b9400f66066f85ee53aef6e552894"
+  }
+}

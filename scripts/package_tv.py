@@ -47,7 +47,7 @@ def software(targets):
             yield ROOT / "tv_demo/television/macos" / name
     for name in ("prepare_tv_runtime.py", "prepare_tv_media.py", "build_tv_app.py"):
         yield ROOT / "scripts" / name
-    for name in ("跨平台运行.md", "电视使用与开发.md", "电视直播.md", "节目来源.md"):
+    for name in ("跨平台运行.md", "电视使用与开发.md", "电视直播.md", "助手联网.md", "节目来源.md"):
         yield ROOT / "docs" / name
 
 
@@ -146,12 +146,14 @@ def app_files(targets, description):
         name, script, instruction = LAUNCHERS[target]
         files[name] = script.encode("utf-8")
         lines.append(instruction)
-    lines.extend(("", "按 / 输入指令，方向键和回车选节目，Esc 返回。首次使用与问题排查见 docs/跨平台运行.md。", ""))
+    lines.extend(("", "按 / 输入「把音量调到18」。方向键和回车选节目，Esc 返回。打开左侧遥控器可直接操作。",
+                  "在「电视设置 → 开发者模式 → 操作记录」查看模型决定、设备结果和播放器回执。",
+                  "联网查天气前请确认城市。数据范围见 docs/助手联网.md。首次使用与问题排查见 docs/跨平台运行.md。", ""))
     files["先读我.txt"] = "\r\n".join(lines).encode("utf-8-sig")
     return files
 
 
-def write_zip(target, files, prefix="SparkLabTV"):
+def write_zip(target, files, prefix="SparkLabTV", *, store_all=False):
     """Write reproducible paths, timestamps and permissions, streaming large assets."""
     with zipfile.ZipFile(target, "x") as archive:
         for name, source in sorted(files.items()):
@@ -160,7 +162,7 @@ def write_zip(target, files, prefix="SparkLabTV"):
             rel = Path(name)
             executable = rel.suffix in (".sh", ".command") or rel.name in ("llama-server", "ffmpeg", "SparkLabTV")
             info.external_attr = (0o100755 if executable else 0o100644) << 16
-            info.compress_type = (zipfile.ZIP_STORED if rel.suffix in (".mp4", ".jpg", ".gguf", ".zip", ".xz", ".gz")
+            info.compress_type = (zipfile.ZIP_STORED if store_all or rel.suffix in (".mp4", ".jpg", ".gguf", ".zip", ".xz", ".gz")
                                   else zipfile.ZIP_DEFLATED)
             if isinstance(source, bytes):
                 archive.writestr(info, source)

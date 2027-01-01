@@ -1,30 +1,27 @@
 # <img src="tv_demo/television/web/logo.svg" width="34" alt=""> SparkLabTV
 
-在电脑上用中文指令控制一台模拟电视。按 <kbd>/</kbd> 输入「放个动画片」，让本机 **Qwen3-0.6B** 试着从片库里选片。当前源码只内置纯模型智能体。打开「电视设置 → 开发者模式 → 操作记录」，可以核对模型选了什么、电视执行了什么、播放器是否出画。
+在电脑上用中文指令控制一台模拟电视。按 <kbd>/</kbd> 输入「放个动画片」，让本机 **Qwen3-0.6B** 试着从片库里选片。v0.2.0 只内置纯模型智能体。打开「电视设置 → 开发者模式 → 操作记录」，可以核对模型选了什么、电视执行了什么、播放器是否出画。
 
-**[下载最新版](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest)** · [使用指南](docs/电视使用与开发.md) · [从源码运行](#从源码运行) · [指令实测](docs/家庭电视指令实测.md) · [项目目录](#项目目录)
+**[下载最新正式版](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest)** · [v0.2.0 发布说明](docs/releases/v0.2.0.md) · [使用指南](docs/电视使用与开发.md) · [从源码运行](#从源码运行) · [指令实测](docs/家庭电视指令实测.md) · [项目目录](#项目目录)
 
 ## 快速开始
 
-选一个与电脑匹配的 **[v0.1.0 平台包](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)**，对照 [SHA-256 校验清单](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SHA256SUMS.txt) 核对下载。完整解压到可写目录，进入 `SparkLabTV` 启动。每个包都含模型、推理引擎、29 部节目和 14 个本地轮播频道。
+**v0.2.0 待发布。** 下表和截图对应本次准备的版本。现已公开的 [v0.1.0 平台包](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0) 保留原界面和旧版助手逻辑。要提前体验新版，请[从源码运行](#从源码运行)。
 
-| 平台包 | 大小 | 运行条件 | 启动方式 |
+| v0.2.0 文件 | 大小 | 运行条件 | 启动方式 |
 |---|---:|---|---|
-| [Windows x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-windows-x64.zip) | 1.909 GiB | Windows 10/11，内置 Python | 双击 `Windows.cmd` |
-| [macOS · Apple 芯片](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-macos-arm64.zip) | 1.890 GiB | macOS 13.3+，Python 3.9+ | 双击 `macOS.command` |
-| [Linux x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-linux-x64.zip) | 1.896 GiB | 推荐 Ubuntu 24.04，Python 3.9+ | 终端执行 `sh Linux.sh` |
+| `SparkLabTV-v0.2.0-windows-x64.zip` | 1.955 GiB | Windows 10/11 x64，含免安装 Python | 双击 `Windows.cmd` |
+| `SparkLabTV-v0.2.0-macos-arm64.zip` | 1.914 GiB | Apple 芯片，macOS 13.3+，Python 3.9+ | 双击 `macOS.command` |
+| `SparkLabTV-v0.2.0-linux-x64.zip` | 1.929 GiB | 推荐 Ubuntu 24.04 x64，Python 3.9+ | 终端执行 `sh Linux.sh` |
+| `SparkLabTV-v0.2.0-media-extra.zip` | 1.542 GiB | 三端通用，可选 | 补充 25 部节目 |
 
-**首次启动**时，等模型加载完成，按 <kbd>/</kbd> 输入「把音量调到18」并回车，观察电视音量和助手回执。点播、轮播和本机推理可离线使用，网络直播需要联网。
+**第一次启动**　只需一个平台包。对照同版本的 `SHA256SUMS.txt` 核对下载，完整解压到新的可写目录，进入 `SparkLabTV` 启动。等模型就绪后，按 <kbd>/</kbd> 输入「把音量调到18」，从音量条和操作记录核对结果。Mac 应用使用临时签名，未经 Apple 公证。Linux 直播工具需 glibc 2.35+。见[离线检查与常见故障](docs/跨平台运行.md#按平台选包)。
 
-Mac 应用使用临时签名，未经 Apple 公证。Linux 随包直播工具需要 glibc 2.35+。遇到启动问题请查阅[各平台检查命令](docs/跨平台运行.md#按平台选包)和[常见故障](docs/跨平台运行.md#直播与常见故障)。
+**节目和网络**　每个平台包都带本机模型、推理引擎、29 部节目和 14 个轮播频道，可离线点播。补装时先退出电视，解压同版扩展包，将其中的 MP4、JPG 和 JSON 文件复制到 `SparkLabTV/outputs/television/media/`，保留原文件。重启后共有 54 部节目。网络直播和新天气预报需要联网。
 
-**[下载扩展片库](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-media-extra.zip)**（可选，三端通用，1.542 GiB）。先退出电视，解压扩展包，将里面的 MP4、JPG 和 JSON 文件复制到 `SparkLabTV/outputs/television/media/`，保留原有文件。重启后新增 25 部节目，共 54 部。
+![SparkLabTV v0.2.0 影院首页，展示左侧导航、选片预览和电视直播](docs/images/sparklabtv-home.jpg)
 
-![SparkLabTV 实际首页，展示电影推荐、电视直播频道和本地影片](docs/images/sparklabtv-home.jpg)
-
-*截图取自 v0.1.0 基础片库。主画面为 Blender Studio 的《CHARGE》（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），其他画面及许可见[节目来源](docs/节目来源.md)。*
-
-**源码与下载包**　[从源码运行](#从源码运行)可使用影院首页、侧栏选片和「电视设置 → 开发者模式」。v0.1.0 下载包仍使用上图所示的界面和当时的助手逻辑。以下操作按当前源码说明。
+*截图取自 v0.2.0 基础包。主画面为 Blender Studio 的《CHARGE》（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），画面经裁切并叠加电视界面。其他画面及许可见[节目来源](docs/节目来源.md)。*
 
 ## 试试电视助手
 
@@ -42,10 +39,11 @@ Mac 应用使用临时签名，未经 Apple 公证。Linux 随包直播工具需
 
 | 想做什么 | 操作 |
 |---|---|
-| 浏览首页（当前源码） | 宽屏下在播放按钮或一排的第一张卡片上按 ← 展开侧栏，也可以把鼠标移到侧栏图标上。在首页第一排选片时，主画面跟随切换。按 I 看详情，回车播放，Esc 返回。 |
+| 浏览影院首页 | 宽屏下在播放按钮或一排的第一张卡片上按 ← 展开侧栏，也可以把鼠标移到侧栏图标上。在首页第一排选片时，主画面跟随切换。按 I 看详情，回车播放，Esc 返回。 |
+| 使用遥控器 | 点击侧栏的遥控器图标，用方向键和 OK 确认。可调节音量、换台、收藏，也可暂停、快进或快退十秒。 |
 | 选电影或纪录片 | 「电影」横向选片。「纪录片」可以切换野生动物、山川大地、海洋世界和宇宙探索。「片库」统一筛选和导入。退出播放回到原栏目。 |
 | 想看动画片 | 按 `/` 输入「放个动画片」。也可在首页「动画片」或片库分类中点「随便看」。片库有多部同类影片时，随机播放避开上一部。 |
-| 电视直播 | 首页「随便看」从 6 路网络直播选台，包括 CCTV-4 中文国际美洲版、甘肃卫视和西藏藏语卫视。另有 4 路手选信号。可用性取决于网络、地区和时段。 |
+| 电视直播 | 首页「随便看」从 6 路网络直播选台，包括 CCTV-4 中文国际美洲版、甘肃卫视和西藏藏语卫视。另有 4 路手选信号。短暂离开直播页时，最多保留一路静音连接约 20 秒，仍会使用流量。实际信号受网络、地区和时段影响。 |
 | 央视与卫视 | 在「直播」选择「央视 ↗」或「卫视 ↗」。44 个入口由央视频官网提供，需确认进入，播放和节目表以平台为准。见[频道与实测说明](docs/电视直播.md)。 |
 | 快速选台 | 在「直播」移动鼠标或焦点仅浏览，点按频道或按确认键才换台。点「选台」或在播放时按 ← 搜索。输入台号、台名或别名，可按直连、央视频、轮播和收藏筛选。输入 `5+` 可以单独找到体育赛事频道。 |
 | 本地轮播 | 完整片库有 54 个本地节目、14 个独立轮播频道。可看后续排播、时移和点播。断网时仍可使用。 |

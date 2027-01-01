@@ -13,10 +13,12 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from scripts import build_live_tools, package_tv as package, prepare_tv_media, release_tv as release
+from tests import release_candidate
 from tv_demo.television.catalog import Catalog, LINEUP, PROGRAMMES
+from tv_demo.television.server import WEB_ASSETS
 
 
-VERSION = "v0.1.0-rc.1"
+VERSION = "v0.2.0-rc.1"
 DATA = "SparkLabTV/outputs/television/"
 
 
@@ -43,7 +45,7 @@ class ReleaseTests(unittest.TestCase):
                 write(file)
         def native_build(app, arch, version):
             self.assertEqual(arch, "arm64")
-            self.assertEqual(version, "0.1.0")
+            self.assertEqual(version, "0.2.0")
             for rel in package.APP_FILES:
                 write(app / "Contents" / rel)
 
@@ -88,6 +90,12 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(target=target), ZipFile(next(dest.glob(f"*-{target}.zip"))) as app:
                 names = set(app.namelist())
                 self.assertEqual(len(names), len(app.infolist()))
+                web = "SparkLabTV/tv_demo/television/web/"
+                self.assertEqual({p for p in names if p.startswith(web)}, {web + f for f in WEB_ASSETS})
+                self.assertIn("SparkLabTV/docs/助手联网.md", names)
+                self.assertNotIn("SparkLabTV/tv_demo/television/channel_review.py", names)
+                for module in ("assistant", "weather", "tools", "observation", "receipt", "trajectory"):
+                    self.assertIn(f"SparkLabTV/tv_demo/television/{module}.py", names)
                 self.assertEqual({s for s in names if s.count("/") == 1},
                                  {"SparkLabTV/" + launcher, "SparkLabTV/先读我.txt"})
                 self.assertEqual({s.split("/")[4] for s in names if s.startswith(DATA + "bin/")}, {target})
@@ -127,26 +135,32 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual({k: v.lineup for k, v in full.channels.items()}, LINEUP)
             self.assertTrue(all(p.seconds > 0 and p.cover for p in full.items.values()))
 
-    def test_stable_package_requires_source_and_omits_the_standalone_vc_installer(self):
+    def prepare_live_files(self):
         tools = self.home / "release-tools"
         for target in package.LAUNCHERS:
             binary = "ffmpeg.exe" if target == "windows-x64" else "ffmpeg"
             for file in (binary, *build_live_tools.LICENSES):
                 write(tools / "runtime" / target / file, b"live")
+        return tools
+
+    def test_stable_package_requires_source_and_omits_the_standalone_vc_installer(self):
+        tools = self.prepare_live_files()
         with self.assertRaises(FileNotFoundError):
-            self.build(version="v0.1.0")
+            self.build(version="v0.2.0")
         source = tools / "source" / "source.tar.xz"
         write(source, b"wrong")
         digest = hashlib.sha256(b"official").hexdigest()
         with patch.object(build_live_tools, "SOURCES", {source.name: ("https://example.org", digest)}):
             with self.assertRaisesRegex(ValueError, "Wrong source archive"):
-                self.build(version="v0.1.0")
+                self.build(version="v0.2.0")
             write(source, b"official")
-            dest = self.build(version="v0.1.0")
+            dest = self.build(version="v0.2.0")
         readme = (dest / "RELEASE.md").read_text(encoding="utf-8")
         self.assertNotIn("候选包", readme)
         self.assertNotIn("尚未发布", readme)
-        self.assertIn("/releases/download/v0.1.0/", readme)
+        self.assertIn("/releases/download/v0.2.0/", readme)
+        for topic in ("影院首页", "屏幕遥控器", "直播", "20 秒", "天气", "纯模型", "开发者模式", "播放器回执"):
+            self.assertIn(topic, readme)
         for target in package.LAUNCHERS:
             with ZipFile(next(dest.glob(f"*-{target}.zip"))) as app:
                 self.assertFalse(any(s.endswith("vc_redist.x64.exe") for s in app.namelist()))
@@ -160,6 +174,25 @@ class ReleaseTests(unittest.TestCase):
         with ZipFile(next(dest.glob("*-media-extra.zip"))) as extra:
             self.assertEqual(len(extra.namelist()), 3 * len(release.EXTRA) + 1)
             self.assertIn("Mixkit", extra.read(release.EXTRA_DIR + "/节目来源.md").decode())
+
+    def test_rebuild_from_verified_public_assets_matches_candidate_bytes(self):
+        tools = self.prepare_live_files()
+        write(tools / "source/source.tar.xz", b"source")
+        digest = hashlib.sha256(b"source").hexdigest()
+        target = "windows-x64"
+        with patch.object(build_live_tools, "SOURCES", {"source.tar.xz": ("https://example.org", digest)}):
+            output = self.build([target], "v0.2.0")
+            inputs = json.loads((output / "manifest.json").read_text(encoding="utf-8"))["assets"]
+            sums = {item["target"]: item["sha256"] for item in inputs}
+            spec = self.root / "versions.json"
+            spec.write_text(json.dumps({"version": "v0.2.0", "resources": "v0.2.0",
+                                        "candidate_sha256": sums, "resource_sha256": sums}), encoding="utf-8")
+            with patch.object(release_candidate, "SPEC", spec), redirect_stdout(StringIO()):
+                release_candidate.rebuild(output, self.root / "verified", target)
+                write(next(output.glob("*-media-extra.zip")), b"corrupt")
+                with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                    release_candidate.rebuild(output, self.root / "bad", target)
+                self.assertFalse((self.root / "bad").exists())
 
     def test_single_platform_does_not_need_other_runtimes_or_overwrite(self):
         (self.home / "bin/windows-x64/llama.dll").rename(self.home / "missing.dll")
@@ -218,7 +251,7 @@ class ReleaseTests(unittest.TestCase):
         backing.rename(self.root / "private")
         backing.symlink_to(self.root / "private")
         with self.assertRaisesRegex(ValueError, "目录外"):
-            self.build(["macos-arm64"], "v0.1.0-rc.2")
+            self.build(["macos-arm64"], "v0.2.0-rc.2")
 
     def test_reels_require_local_clips_even_with_fetch(self):
         with patch("urllib.request.urlopen") as fetch:

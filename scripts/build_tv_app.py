@@ -59,7 +59,7 @@ def main():
     print(APP)
 
 
-def build_macos(app, arch, version="1.0"):
+def build_macos(app, arch, version="0.2.0"):
     """Build into a caller-owned directory so a release never replaces the user's application."""
     bin_dir = app / "Contents/MacOS"
     resources = app / "Contents/Resources"

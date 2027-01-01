@@ -131,7 +131,9 @@ def asset(directory, version, target, files):
     # Fail early on large stored inputs, then enforce the limit on the actual ZIP.
     check_size(path.name, sum(item.stat().st_size for item in files.values()
                               if isinstance(item, Path) and item.suffix in (".mp4", ".gguf")))
-    package.write_zip(path, files, prefix)
+    # Keep release bytes independent of the host zlib build. This lets each
+    # x64 runner reproduce the exact unpublished ZIP from public inputs.
+    package.write_zip(path, files, prefix, store_all="-rc." not in version)
     size = path.stat().st_size
     check_size(path.name, size)
     with zipfile.ZipFile(path) as archive:
@@ -150,7 +152,7 @@ def write_notes(directory, version, assets):
     def link(name):
         return f"`{name}`" if candidate else f"[{name}]({REPO}/releases/download/{version}/{name})"
 
-    title = "本机候选包" if candidate else "智能电视与本地 Agent"
+    title = "本机候选包" if candidate else "影院首页、屏幕遥控器与本机助手"
     notice = ("这些文件仅供本机审查，尚未发布。" if candidate else
               f"各平台包内含节目来源、模型与软件许可，以及直播工具的对应源码和构建脚本。"
               f"[运行指南]({REPO}/blob/{version}/docs/跨平台运行.md) · "
@@ -161,15 +163,23 @@ def write_notes(directory, version, assets):
     notes = f"""# SparkLabTV {version} · {title}
 
 **先选与你电脑对应的一个平台包。** 每包都有 {MODEL}、推理引擎、FFmpeg、{len(STARTER)} 部节目和 {len(LINEUP)} 个本地轮播频道。
-解压到可写目录，进入 `SparkLabTV` 后启动。首次加载模型需要一点时间。按 `/` 试试「放个动画片」。
+完整解压到新的可写目录，进入 `SparkLabTV` 后启动。请保留旧版目录。等助手就绪后，按 `/` 输入「把音量调到18」，从音量条和操作记录核对结果。
 
 | 文件 | 大小 | 用法 |
 |---|---:|---|
 {table}
 
 Windows 10/11 x64 含免安装 Python，若缺少 VC++ 运行库请使用[微软官方安装程序](https://aka.ms/vc14/vc_redist.x64.exe)。
-Linux x64 推荐 Ubuntu 24.04，macOS 13+ 需 Apple 芯片，两者都需要 Python 3.9+。Mac 应用仅做临时签名，未经 Apple 公证。
+Linux x64 推荐 Ubuntu 24.04，Mac 需要 Apple 芯片及 macOS 13.3+，两者都需要 Python 3.9+。Mac 应用仅做临时签名，未经 Apple 公证。
 本地模型、点播和轮播可离线使用。网络频道受地区和线路影响。GitHub 自动生成的 Source code 只含源码。
+
+## 新版试用
+
+- **影院首页**　在首排移动焦点，主画面和助手看到的片名会一起变化。按 I 看详情，在第一张海报上按 ← 展开侧栏。
+- **屏幕遥控器**　用方向键和 OK 选片，切换频道、调节音量或让点播快进十秒。助手和遥控器共用同一台电视，手动接手会单独留痕。
+- **直播**　移动焦点浏览频道，确认后换台。短暂离开时最多保留一路静音连接约 20 秒，期间仍会使用流量。是否出画以播放器回执为准。
+- **问答与天气**　问「现在几点」读取本机时钟。查天气时先确认城市，城市搜索和预报会访问 Open-Meteo。普通问答可离线使用，留意「未联网核实」提示。联网范围见包内 `docs/助手联网.md`。
+- **纯模型单线**　默认「控屏与问答」，可在「电视设置 → 开发者模式」改为「仅控屏」。两种入口都由模型决定动作，程序校验格式、参数和设备能力。小模型仍可能误操作。打开「操作记录」可分别查看模型提议、设备结果和播放器回执。
 
 ## 可选的完整片库
 
@@ -179,7 +189,7 @@ Linux x64 推荐 Ubuntu 24.04，macOS 13+ 需 Apple 芯片，两者都需要 Pyt
 
 ## 核对下载
 
-将所选文件的 SHA-256 与 {link('SHA256SUMS.txt')} 对照。Windows 用 `Get-FileHash 文件名.zip`，
+将所选文件的 SHA-256 与 {link('SHA256SUMS.txt')} 对照。{link('manifest.json')} 列出文件字节数和片库分组。Windows 用 `Get-FileHash 文件名.zip`，
 Linux 用 `sha256sum 文件名.zip`，macOS 用 `shasum -a 256 文件名.zip`。
 
 {notice}
@@ -195,7 +205,7 @@ Linux 用 `sha256sum 文件名.zip`，macOS 用 `shasum -a 256 文件名.zip`。
 
 def build(home, output, version, targets, live_tools=None):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version):
-        raise ValueError("版本格式应为 v0.1.0 或 v0.1.0-rc.1")
+        raise ValueError("版本格式应为 v0.2.0 或 v0.2.0-rc.1")
     dest = output / version
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(f"保留已有目录 {dest}，请选择新的版本或输出目录")
@@ -226,7 +236,7 @@ def build(home, output, version, targets, live_tools=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="版本号，如 v0.1.0-rc.1")
+    parser.add_argument("--version", required=True, help="版本号，如 v0.2.0 或 v0.2.0-rc.1")
     parser.add_argument("--home", type=Path, default=HOME, help="已备齐模型、影片及运行文件的数据目录")
     parser.add_argument("--out-dir", type=Path, help="版本目录的父目录，默认为 <home>/releases")
     parser.add_argument("--live-tools", type=Path, help="含 source 和 runtime 的直播工具目录，正式版默认 <home>/release-tools")

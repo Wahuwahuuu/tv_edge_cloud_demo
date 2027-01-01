@@ -256,6 +256,34 @@ class AssistantTests(LocalFiles):
             self.assertEqual(tv.movie, first)
             self.assertEqual(tv.offset, 42)
 
+    def test_explicit_series_survives_focus_refresh_but_not_a_remote_switch(self):
+        tv = Television(self.shows(), clock=lambda:0)
+        env = TVEnvironment(tv)
+        first = env.remote(dict(name='watch', args={'series':'江南', 'season':2, 'episode':5}))
+        key = first['state']['playing']['id']
+        env.checkpoint(dict(serial=tv.media_serial, id=key, position=42))
+        env.remote(dict(name='navigate', args={'page':'library'}))
+        other = next(k for k, v in tv.catalog.items.items() if v.series == '北方')
+        proposal = {'plan':{'功能':'剧集','操作':'续播','参数':{'剧名':'江南'}}}
+
+        def focus_update(*args):
+            env.focus({'id':other})
+            return proposal
+
+        with patch('tv_demo.television.session.plan_series', side_effect=focus_update):
+            result = env.converse({'text':'接着看江南'})
+        self.assertTrue(result['ok'], result['trace']['reply'])
+        self.assertEqual((tv.movie, tv.offset), (key, 42))
+
+        def switch(*args):
+            env.remote(dict(name='watch', args={'id':other}))
+            return proposal
+
+        with patch('tv_demo.television.session.plan_series', side_effect=switch):
+            result = env.converse({'text':'接着看江南'})
+        self.assertEqual(result['trace']['result'], 'stale')
+        self.assertEqual(tv.movie, other)
+
     def test_invalid_model_episode_does_not_write_or_retry(self):
         tv = Television(self.shows(), clock=lambda:0)
         env = TVEnvironment(tv)

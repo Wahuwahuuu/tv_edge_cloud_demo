@@ -200,6 +200,7 @@ class PortableTests(unittest.TestCase):
     def test_http_modules_metadata_and_folder(self):
         with serving(self.home) as http:
             self.assertTrue(server.already_running(http.server_port))
+            self.assertEqual(json.loads(request(http, "/api/library?ping=1")[2]), {"app": "tv-local"})
             with patch("mimetypes.guess_type", return_value=("text/plain", None)):
                 for script in server.WEB.glob("*.js"):
                     status, headers, data = request(http, "/" + script.name)

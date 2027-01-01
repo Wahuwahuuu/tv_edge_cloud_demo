@@ -343,7 +343,11 @@ class TVEnvironment:
                 status, reply = "blocked", "未执行 · " + str(exc)
             else:
                 trace["tool"] = asdict(command)
-                if command.name in ("watch", "favorite") and focus != self.tv.focus_id(current):
+                # A named series uses its episode history, never the highlighted
+                # poster. The revision and playing ID checks above still apply.
+                uses_focus = (command.name == "favorite" or
+                              (command.name == "watch" and "series" not in command.args))
+                if uses_focus and focus != self.tv.focus_id(current):
                     trace["stage"] = "state"
                     return self._log(trace, current, "stale", "选中的影片已变化，请重新选择")
                 status, reply = self._execute(command, trace, context)

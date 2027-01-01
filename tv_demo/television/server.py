@@ -195,6 +195,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/tools":
             return self._json(session.tools())
         if path == "/api/library":
+            # The launchers only need to identify this service. Large libraries
+            # can otherwise exceed the launch probe's 1 MiB response limit.
+            if urlsplit(self.path).query == "ping=1":
+                return self._json({"app": "tv-local"})
             return self._library()
         if path == "/api/model":
             return self._json({"model": session.agent.model, "online": session.agent.online(),
@@ -433,7 +437,7 @@ def options(argv=None):
 def already_running(port):
     conn = http.client.HTTPConnection(HOST, port, timeout=2)
     try:
-        conn.request("GET", "/api/library")
+        conn.request("GET", "/api/library?ping=1")
         response = conn.getresponse()
         return response.status == 200 and json.loads(response.read(1024 * 1024)).get("app") == "tv-local"
     except (OSError, http.client.HTTPException, ValueError, AttributeError):

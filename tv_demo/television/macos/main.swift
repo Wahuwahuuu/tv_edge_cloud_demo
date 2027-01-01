@@ -88,7 +88,7 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
     }
 
     private func connect(_ attempt: Int) {
-        let endpoint = home.appendingPathComponent("api/library")
+        let endpoint = URL(string: "api/library?ping=1", relativeTo: home)!.absoluteURL
         let request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 1.5)
         URLSession.shared.dataTask(with: request) { [weak self] data, _, _ in
             let info = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }

@@ -143,21 +143,10 @@ export function metadata(item) {
   return [year,...tags,duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
 
-// Display lettering belongs to the artwork. Keep the catalogue title as text
-// so the same cards work for screen readers, imports and translated titles.
-const chargeWord = `<svg class="chargeWord" viewBox="0 0 412 72" aria-hidden="true" fill="currentColor" fill-rule="evenodd">
-  <path d="M13 0h47v16H20v40h40v16H13L0 59V13Z"/>
-  <path d="M69 0h20v27h22V0h20v72h-20V44H89v28H69Z"/>
-  <path d="M158 0h30l21 72h-21l-3.4-12h-23.2L158 72h-21Zm7.5 45h15L173 17Z"/>
-  <path d="M215 0h50l13 13v22l-12 11 15 26h-23l-19-36h19V16h-23v56h-20Z"/>
-  <path d="M298 0h49v16h-42v40h23V44h-13V30h32v42h-49l-13-13V13Z"/>
-  <path d="M356 0h56v16h-36v12h33v15h-33v13h36v16h-56Z"/>
-</svg>`;
-
+// Typeset each film title from the catalogue, including imported films.
 export function filmTitle(item) {
   const word = spotlight[item.id]?.[0];
-  const translated = item.id==='charge' ? chargeWord :
-    word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
+  const translated = word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
   return `<span class="lettering" data-title="${esc(item.id)}"><span>${esc(item.title)}</span>${translated}</span>`;
 }
 

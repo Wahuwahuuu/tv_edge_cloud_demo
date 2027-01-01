@@ -49,16 +49,20 @@ const identCovers = {cctv4:'shanghai',gstv:'dunes',vtibet:'snow',cgtn:'earth',cg
   ysp_21:'dance',ysp_22:'falls',ysp_24:'shanghai'};
 export function stationTile(station, saved=false, films) {
   const {name,channel_id:id,number,portal} = station;
-  const cover = films?.get(identCovers[id])?.cover;
+  const cover = films?.get(identCovers[id])?.cover || (id==='tdmnews' && films?.get('reef')?.cover);
   const label = name.split(' ');
-  const primary = label[0], secondary = id==='cctv4'?'中文国际 · 美洲':label.slice(1).join(' ');
+  const primary = label[0], secondary = label.slice(1).join(' ');
+  // Mark the source type, without connecting to any station while browsing.
+  const tag = portal ? '央视频 ↗' : station.limited ? '分时播出' : '';
+  const direct = !tag && station.surfable && station.streams?.length;
   return `<button class="tile stationCard${primary.length>8?' longName':''}" data-service="${esc(id)}" data-channel="${esc(name)}"
-    title="${esc(station.provider)}" aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}">
+    title="${esc(station.provider)}" aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}${id==='cctv4'?'美洲版':''}">
     ${cover?`<img class="identCover" src="${esc(cover)}" alt="" draggable="false">`:''}
-    <span class="dial">${esc(pad(number))}</span>
-    <span class="stationWord">${esc(primary)}${secondary?`<small>${esc(secondary)}</small>`:''}</span>
+    <span class="dial">${esc(pad(number))}${id==='cctv4'?' · 美洲版':''}</span>
+    <span class="stationWord">${esc(primary)}${secondary?` <small>${esc(secondary)}</small>`:''}</span>
     ${saved?`<span class="saved">${icon('heart')}</span>`:''}
-    ${portal?'<span class="externalTag">央视频 ↗</span>':station.limited?'<span class="externalTag">分时播出</span>':''}
+    ${tag?`<span class="externalTag">${tag}</span>`:''}
+    ${direct?'<span class="liveMark" aria-hidden="true" title="直连直播">LIVE</span>':''}
   </button>`;
 }
 
@@ -141,7 +145,7 @@ export function hero(featured, index, state) {
   return `<section class="hero" aria-label="精选影片">
     <div class="heroScene" data-art="${esc(item.id)}" ${item.cover?`style="background-image:url('${esc(item.cover)}')"`:''}></div>
     <div class="heroText">
-      <div class="kicker">精选推荐<i></i><span>${esc(title)}</span></div>
+      <div class="kicker">精选影片<i></i><span>${esc(title)}</span></div>
       <h1 data-title="${esc(item.id)}" class="${item.title.length>7?'long':''}">${esc(item.title)}</h1>
       <div class="meta">${metadata(item)}</div>
       <p>${esc(item.synopsis)}</p><div class="actions">

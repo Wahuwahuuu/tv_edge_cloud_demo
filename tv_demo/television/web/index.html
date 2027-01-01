@@ -15,7 +15,7 @@
   <div id="display">
     <div id="backdrop"></div>
     <header>
-      <button class="brand" data-page="home" aria-label="SparkLabTV 首页"><img src="/logo.svg" alt=""><span>SparkLab<b>TV</b></span></button>
+      <button class="brand" data-page="home" aria-label="SparkLabTV 首页"><span>SparkLab</span><img src="/logo.svg" alt=""></button>
       <nav aria-label="电视导航">
         <button data-page="home">首页</button><button data-page="guide">直播<i></i></button>
         <button data-page="movies">电影</button><button data-page="documentaries">纪录片</button>
@@ -76,7 +76,6 @@
   <footer id="dock" hidden>
     <div class="assistant">
       <button id="modelStatus" data-ui="records" title="助手与操作记录 · 同句对比"><span></span><b>连接模型中</b><i data-icon="right"></i></button>
-      <div id="dockModes"></div>
     </div>
     <form id="talk" autocomplete="off">
       <span data-icon="ai" class="waves"></span>
@@ -110,7 +109,9 @@
   </section>
   <div id="shade" hidden>
     <aside id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerName">
-      <div class="drawerTop"><h2 id="drawerName"></h2>
+      <div class="drawerTop">
+        <button id="drawerBack" data-ui="back" class="circle" data-icon="left" aria-label="返回上一级" hidden></button>
+        <h2 id="drawerName"></h2>
         <button data-ui="close" class="circle" data-icon="close" aria-label="收起"></button></div>
       <div id="drawerContent"></div>
     </aside>

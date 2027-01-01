@@ -10,6 +10,7 @@
 const report = document.querySelector('#result');
 const screen = document.querySelector('iframe');
 const select = s=>screen.contentDocument.querySelector(s);
+const press = key=>screen.contentDocument.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
 const json = async url=>(await fetch('/api/'+url)).json();
 const delay = ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const checks = [];
@@ -54,10 +55,13 @@ async function film() {
 let error = '';
 try {
   await verify('首页',()=>select('nav [aria-current="page"][data-page="home"]') && select('#browse .liveIntro'));
+  await verify('离线隐藏直播标记',()=>select('#liveRail .liveMark')?.offsetWidth===0);
   select('header [data-ui="settings"]').click();
-  await verify('遥控器',()=>select('#drawer [data-setting="volume"]'));
+  await verify('日常设置',()=>select('#drawer [data-setting="volume"]') &&
+    select('#drawer [data-ui="experiments"]') && !select('#drawer [data-mode],#drawer [data-profile]'));
   setValue('#drawer [data-setting="volume"]','37','change');
   await verify('音量',async()=> (await json('state')).volume===37);
+  select('#drawer [data-ui="picture"]').click();
   select('#drawer [data-picture-key="picture_mode"][value="电影"]').click();
   select('#drawer [data-picture-key="picture_fit"][value="放大裁切"]').click();
   await verify('画面和比例',async()=>{
@@ -65,6 +69,24 @@ try {
     return s.picture_mode==='电影' && s.picture_fit==='放大裁切' &&
       select('#screen').dataset.picture==='电影' && select('#screen').dataset.fit==='放大裁切';
   });
+  select('#drawerBack').click();
+  await verify('画面设置返回',()=>select('#drawer [data-ui="picture"]:focus')?.textContent.includes('电影 · 放大裁切'));
+  // A burst of remote presses must keep the last row and header in view.
+  const height=screen.style.height;
+  screen.style.height='410px';
+  const row=select('#drawer [data-ui="experiments"]');
+  select('#drawer [data-ui="close"]').focus();
+  for (let n=0;n<16 && !row.matches(':focus');n++) press('ArrowDown');
+  await verify('短窗口连续下移',()=>row.matches(':focus') && select('#drawerContent').scrollTop>0 &&
+    row.getBoundingClientRect().bottom<=screen.clientHeight && select('.drawerTop').getBoundingClientRect().top===0);
+  screen.style.height=height;
+  press('ArrowRight');
+  await verify('实验选项',()=>select('#drawer [data-mode="pure"][aria-pressed="true"]') &&
+    select('#drawer [data-profile="observation"][value="legacy"][aria-pressed="true"]') &&
+    select('#drawer [data-profile="history"][value="clarify"][aria-pressed="true"]'));
+  select('#drawer [data-mode="guarded"]').click();
+  await verify('模式切换',()=>select('#drawer [data-mode="guarded"][aria-pressed="true"]'));
+  select('#drawer [data-mode="pure"]').click();
   select('#drawer [data-profile="observation"][value="full"]').click();
   select('#drawer [data-profile="history"][value="user"]').click();
   await verify('助手输入设置',async()=>{
@@ -72,6 +94,8 @@ try {
     return p.observation==='full' && p.history==='user' &&
       select('#drawer [data-profile="history"][value="user"]').getAttribute('aria-pressed')==='true';
   });
+  press('Escape');
+  await verify('返回实验选项入口',()=>select('#drawer [data-ui="experiments"]:focus') && !select('#drawer [data-profile]'));
   select('#drawer [data-ui="close"]').click();
   select('nav [data-page="guide"]').click();
   await verify('直播页',()=>select('#browse [data-ui="channels"]'));
@@ -134,6 +158,7 @@ try {
       last.receipt.completed===false && !select('#videoNotice').hidden;
   });
   select('#cinema [data-ui="settings"]').click();
+  select('#drawer [data-ui="experiments"]').click();
   select('#drawer [data-ui="records"]').click();
   await verify('操作记录显示失败原因',()=>select('#drawer .trace')?.textContent.includes('影片播放失败'));
   await verify('助手输入可核对',()=>{
@@ -141,6 +166,9 @@ try {
     return content?.includes('本轮未带上文') && content.includes('音量=37') &&
       content.includes('音量调到19') && !content.includes('本机模型未启动');
   });
+  press('Escape');
+  await verify('记录返回实验选项',()=>select('#drawer [data-ui="records"]:focus') &&
+    select('#drawer [data-profile="observation"][value="full"][aria-pressed="true"]'));
 } catch (e) { error=e.message; }
 report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');
 await fetch('/result',{method:'POST',body:JSON.stringify({error,checks})});

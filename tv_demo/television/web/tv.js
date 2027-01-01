@@ -16,6 +16,7 @@ let state, stations = [], library = [], films = new Map(), featured = [], featur
 let pictureOptions, genreAliases = {};
 let platform = {}, desktopWindow;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
+const drawerTrail = [];
 let updateDial;
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
@@ -125,14 +126,6 @@ function assistantReply(trace) {
   if (feature==='播放' && action==='播放' && arg) return '未播放 · 无法按片名或分类匹配'+arg;
   return trace.reply;
 }
-function modePicker() {
-  return `<div class="modePicker" role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
-    `<button data-mode="${key}" aria-pressed="${assistantMode===key}" ${processing || comparing || listening ? 'disabled' : ''}
-      title="${key==='pure'?'本机模型直接选工具，只检查格式和参数':'本机模型配合原话规则与写前审核'}">${label}</button>`).join('')}</div>`;
-}
-function modePanel() {
-  return `<section class="modePanel">${modePicker()}<p class="fine modeHelp"></p></section>`;
-}
 function refreshModes() {
   const busy = processing || !!comparing || listening;
   $$('[data-mode]').forEach(el=>{
@@ -140,22 +133,18 @@ function refreshModes() {
     el.disabled = busy;
   });
   $$('.modeHelp').forEach(el=>{
-    el.textContent = assistantMode==='pure' ? '模型直接选工具，只检查格式与参数，可能误操作模拟电视。' :
-      '规则先筛选工具，再核对模型提出的动作。部分明确请求会推理两次。';
+    el.textContent = assistantMode==='pure' ? '模型直接选择操作，可能误操作模拟电视。' :
+      '规则筛选工具，并在执行前审核模型的选择。';
   });
   $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
   const status = $('modelStatus');
-  status.dataset.short = connected ? modes[assistantMode] : loadingModel ? '加载中' : '离线';
+  status.dataset.short = connected ? '记录' : loadingModel ? '加载中' : '离线';
   status.setAttribute('aria-label',status.textContent + '，' + modes[assistantMode] + '，查看操作记录与同句对比');
 }
 function selectMode(mode) {
   if (processing || comparing || listening || !modes[mode] || mode===assistantMode) return;
   assistantMode = mode;
   refreshModes();
-  if (!drawer) {
-    message('已切换到' + modes[mode], '', false, 1500);
-    input.focus({preventScroll:true});
-  }
 }
 function assistant(show) {
   if (!show && listening) return;
@@ -166,7 +155,6 @@ function assistant(show) {
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
-$('dockModes').innerHTML = modePicker();
 refreshModes();
 function playhead() {
   if (state?.playing.mode !== 'vod' || video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
@@ -203,7 +191,7 @@ async function ask(text) {
   $('talk').classList.add('busy');
   input.blur();
   wakeControls();
-  message(text, modes[mode] + ' · 正在理解', false, 0);
+  message(text, '正在理解', false, 0);
   await commands;
   try {
     const data = await api('agent', {text, mode, focus:activeFilm()?.id || '', playhead:playhead()});
@@ -406,6 +394,7 @@ function accept(next, refresh = false) {
   screen.dataset.view = next.page;
   screen.dataset.picture = next.picture_mode;
   screen.dataset.fit = next.picture_fit;
+  screen.classList.toggle('offline', !next.wifi_enabled);
   screen.classList.toggle('asleep', next.power !== 'ON');
   $('sleep').hidden = next.power === 'ON';
   if (next.power !== 'ON') {
@@ -472,7 +461,7 @@ function accept(next, refresh = false) {
     clearLocal();
     clearNetwork();
   }
-  if (drawer === 'settings' || drawer === 'remote' || drawer === 'records') updateSettings();
+  if (['settings','picture','remote','experiments'].includes(drawer)) updateSettings();
   if (drawer==='channels' && (guideChanged || favoritesChanged || prev?.channel!==next.channel || pageChanged)) {
     updateDial?.(state);
     tickBars();
@@ -582,6 +571,7 @@ function syncSound() {
   paint($('soundToggle'), (broadcast()?state.muted:video.muted) || !state.volume ? 'mute' : 'sound');
   $$('input[data-setting]').forEach(el => {
     if (document.activeElement !== el) el.value = state[el.dataset.setting];
+    if (el.closest('.setting')) el.style.setProperty('--level',el.value+'%');
   });
 }
 function videoNote(text, action) {
@@ -753,40 +743,65 @@ function updateSettings() {
   if (toggle) paint(toggle, onPlayer() && !state.playing.paused ? 'pause' : 'play');
   $$('[data-value]').forEach(b=>{ b.textContent = state[b.dataset.value]; });
   $$('[data-switch]').forEach(el=>{
-    const on = state[el.dataset.switch];
-    el.textContent = on ? '开' : '关';
-    el.classList.toggle('off', !on);
+    el.setAttribute('aria-checked', String(state[el.dataset.switch]));
   });
 }
 function setting(key, title, image) {
-  return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}"><b data-value="${key}">${state[key]}</b></label>`;
+  return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}" style="--level:${state[key]}%"><b data-value="${key}">${state[key]}</b></label>`;
 }
 function pictureSetting(key,title) {
-  return `<section class="pictureSetting"><h3>${title}</h3>
+  return `<section class="settingGroup"><h3>${title}</h3>
     <div role="group" aria-label="${title}">${pictureOptions[key].map(value=>
-      `<button data-picture-key="${key}" value="${esc(value)}">${esc(value)}</button>`).join('')}</div></section>`;
+      `<button class="entry" data-picture-key="${key}" value="${esc(value)}">${esc(value)}${icon('check')}</button>`).join('')}</div></section>`;
+}
+function picture() {
+  return pictureSetting('picture_mode','画面模式') + pictureSetting('picture_fit','播放比例');
 }
 function inputSetting(key,title,labels) {
-  return `<section class="pictureSetting"><h3>${title}</h3>
+  return `<section class="experiment"><h3>${title}</h3>
     <div role="group" aria-label="${title}">${Object.entries(labels).map(([value,label])=>
       `<button data-profile="${key}" value="${value}">${label}</button>`).join('')}</div></section>`;
 }
-function modelInputs() {
-  return inputSetting('observation','助手看到的电视状态',{legacy:'原有提示',compact:'精简',full:'完整'}) +
+function menuLink(key,label,glyph,value='') {
+  return `<button class="entry menuLink" data-ui="${key}">${icon(glyph)}${label}
+    <small>${value}</small>${icon('right')}</button>`;
+}
+function switchRow(key,label,glyph,field) {
+  return `<button class="entry" data-ui="${key}" role="switch" data-switch="${field}">
+    ${icon(glyph)}${label}<span class="switch" aria-hidden="true"></span></button>`;
+}
+function experiments() {
+  return `<section class="experiment"><h3>助手模式</h3>
+    <div role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
+      `<button data-mode="${key}">${label}</button>`).join('')}</div>
+    <p class="fine modeHelp"></p></section>` +
+    inputSetting('observation','助手看到的电视状态',{legacy:'原有提示',compact:'精简',full:'完整'}) +
     inputSetting('history','对话上下文',{clarify:'仅追问',user:'上句原话',none:'不带上文'}) +
-    '<p class="fine">精简状态包含焦点和在播内容。完整状态还包含音量、画面与定时等设置。上下文仅在当前模式连续对话时使用。</p>';
+    `<details class="notes"><summary>选项说明</summary>
+      <p>原有提示只含页面、暂停和静音状态。精简状态加入焦点和在播节目，完整状态还包含音量、画面、进度和定时。</p>
+      <p>「仅追问」在助手追问后带入上轮对话。「上句原话」只带入上一条用户指令。「不带上文」每次单独处理。</p>
+      <p>上文只限同一模式的连续对话。切换模式或使用遥控器会中断续答。</p>
+    </details>` +
+    menuLink('records','操作记录与同句对比','list');
 }
 function settings() {
-  return `<button class="entry" data-ui="timer">${icon('timer')}定时关机<small data-remaining></small></button>` +
-    setting('volume','音量','sound') + setting('brightness','亮度','sun') +
-    `<button data-ui="mute" class="entry">${icon('mute')}静音<small data-switch="muted"></small></button>
-    ${pictureSetting('picture_mode','画面模式')}${pictureSetting('picture_fit','播放比例')}
-    <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
-    <p class="fine">只影响本机电视。关闭电视 Wi-Fi 会中断网络直播，本地影片仍可播放。</p>
-    <div class="divider"></div>` +
-    btn('remote','遥控器','remote') + btn('records','电视助手与操作记录','ai') + modePanel() + modelInputs() +
-    btn('import','添加本地影片','plus') + btn('credits','关于与节目来源','tv') +
-    btn('standby','待机','power') + btn('off','关机','power');
+  return `<section class="settingGroup"><h3>声音与画面</h3>
+      ${setting('volume','音量','sound')}
+      ${setting('brightness','亮度','sun')}
+      ${switchRow('mute','静音','mute','muted')}
+      ${menuLink('picture','画面设置','tv','<span data-value="picture_mode"></span> · <span data-value="picture_fit"></span>')}
+    </section>
+    <section class="settingGroup"><h3>设备与内容</h3>
+      ${switchRow('wifi','电视 Wi-Fi','wifi','wifi_enabled')}
+      ${menuLink('remote','遥控器','remote')}
+      ${menuLink('import','添加本地影片','plus')}
+      ${menuLink('credits','关于与节目来源','info')}
+    </section>
+    <section class="settingGroup"><h3>电源</h3>
+      ${menuLink('timer','定时关机','timer','<span data-remaining></span>')}
+      ${btn('standby','待机','moon')}${btn('off','关机','power')}
+    </section>
+    <div class="labLink">${menuLink('experiments','实验选项','lab')}</div>`;
 }
 function addMedia() {
   return '<p class="fine">把本地视频复制到片库文件夹，文件名会成为片名。推荐使用 H.264 编码的 MP4。</p>' +
@@ -902,7 +917,9 @@ function traceRows(events) {
     if (result) return traceDetail(result);
     return `<button class="compare" data-kind="${kind}" data-compare="${esc(entry.comparison_id)}">${title}</button>`;
   };
-  return modePanel() + `<p class="fine">${esc(modelName)} · 最近 20 次操作<br>同句对比只切换审核。换模式重跑会重新询问模型。两者都不改变现场。</p>` +
+  return `<p class="fine">${esc(modelName)} · 最近 20 次操作</p>` +
+    (events.some(e=>e.comparison_id) ? `<details class="notes"><summary>两种对比有什么区别？</summary>
+      <p>同句对比只切换审核。换模式重跑会重新询问模型。两者都在副本中执行。</p></details>` : '') +
     (events.length ? events.map(e=>`<article class="trace"><small>${clock(e.at)}</small>
       ${e.query ? `<p class="utterance">“${esc(e.query)}”</p>`:''}
       ${traceDetail(e)}
@@ -940,6 +957,7 @@ async function compareTurn(el) {
 function closeDrawer() {
   if (!drawer) return;
   drawer = '';
+  drawerTrail.length = 0;
   syncFocus();
   updateDial = null;
   $('shade').hidden = true;
@@ -948,11 +966,11 @@ function closeDrawer() {
   if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
   wakeControls();
 }
-async function showDrawer(key) {
+async function showDrawer(key, restore) {
   cancelDigits();
   dismissChoices();
   stopTeaser();
-  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
+  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',picture:'画面设置',experiments:'实验选项',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
@@ -964,9 +982,12 @@ async function showDrawer(key) {
   $('shade').hidden = false;
   $('shade').dataset.panel = key;
   $('drawerName').textContent = titles[key];
+  const up = $('drawerBack');
+  up.hidden = !drawerTrail.length;
+  if (!up.hidden) up.setAttribute('aria-label','返回' + titles[drawerTrail.at(-1).panel]);
   if (!same) {
-    $('drawer').scrollTop = 0;
-    $('drawer').querySelector('[data-ui=close]').focus({preventScroll:true});
+    content.scrollTop = 0;
+    (up.hidden ? $('drawer').querySelector('[data-ui=close]') : up).focus({preventScroll:true});
   }
   if (key === 'channels') {
     updateDial = mountChannelPicker(content,state,stations,films);
@@ -981,12 +1002,17 @@ async function showDrawer(key) {
       }
     } catch (e) { problem(e); }
   } else {
-    content.innerHTML = {settings, remote:remoteUI, credits, import:addMedia,
+    content.innerHTML = {settings, picture, experiments, remote:remoteUI, credits, import:addMedia,
       timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
     updateTimer(state);
     if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
     updateSettings();
-    if (key === 'settings') refreshModes();
+    if (key==='experiments') refreshModes();
+    if (restore) {
+      content.scrollTop = restore.scroll;
+      const trigger = content.querySelector(`[data-ui="${restore.item}"]`);
+      if (trigger) focusTile(trigger);
+    }
   }
 }
 function schedule(minutes) {
@@ -999,7 +1025,10 @@ function navigate(page) {
 }
 function back() {
   if (typed) cancelDigits();
-  else if (drawer) closeDrawer();
+  else if (drawerTrail.length) {
+    const parent = drawerTrail.pop();
+    showDrawer(parent.panel, parent);
+  } else if (drawer) closeDrawer();
   else if (!$('dock').hidden) assistant(false);
   else if (onPlayer()) navigate(lastBrowse);
   else if (state.page!=='home') navigate('home');
@@ -1032,7 +1061,12 @@ function tune(channel) {
 }
 function choose(key) {
   const item = activeFilm();
-  if (['settings','records','credits','channels','remote','import','timer'].includes(key)) return showDrawer(key);
+  if (['settings','picture','experiments','records','credits','channels','remote','import','timer'].includes(key)) {
+    if (['settings','experiments','remote'].includes(drawer) && key!==drawer) {
+      drawerTrail.push({panel:drawer, item:key, scroll:$('drawerContent').scrollTop});
+    }
+    return showDrawer(key);
+  }
   switch (key) {
     case 'assistant': return assistant(true);
     case 'dismiss': return assistant(false);
@@ -1210,6 +1244,7 @@ document.addEventListener('input', e=>{
   const k = e.target.dataset.setting;
   if (!k) return;
   const value = +e.target.value;
+  if (e.target.closest('.setting')) e.target.style.setProperty('--level',value+'%');
   if (k==='volume') { video.volume = value/100; player.sound(state.muted,value); }
   if (k==='brightness') $('display').style.filter = 'brightness(' + (.35 + value/100) + ')';
   $$('[data-value]').filter(x=>x.dataset.value===k).forEach(x=>{ x.textContent = value; });
@@ -1238,7 +1273,9 @@ function focusables(root) {
 }
 function focusTile(target) {
   target.focus({preventScroll:true});
-  target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
+  // Repeated remote presses must never leave the highlighted row off screen.
+  const behavior = (drawer || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth';
+  target.scrollIntoView({block:'nearest',inline:'nearest',behavior});
 }
 function shelfTarget(key, here) {
   const hero = here.closest('.hero');
@@ -1263,6 +1300,22 @@ function move(key) {
   const root = drawer ? $('drawer') : screen;
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
+  if (drawer && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
+  if (drawer==='settings' || drawer==='picture') {
+    // These rows form one vertical list, including the two range controls.
+    if (key==='ArrowDown' || key==='ArrowUp') {
+      const rows = focusables($('drawerContent'));
+      const from = rows.indexOf(here);
+      const top = drawerTrail.length ? $('drawerBack') : items[0];
+      const target = key==='ArrowDown' ? rows[from+1] : rows[from-1] || top;
+      if (target) focusTile(target);
+      return;
+    }
+    if (!here.closest('.drawerTop')) {
+      if (key==='ArrowLeft' && drawer==='picture') back();
+      return;
+    }
+  }
   if (!drawer) {
     if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
       return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
@@ -1333,14 +1386,14 @@ document.addEventListener('keydown', e=>{
   }
   if (k===' ' && active.closest('#choiceGrid')) return;
   if (active?.type==='number') {
-    if (k==='Escape') { e.preventDefault(); closeDrawer(); }
+    if (k==='Escape') { e.preventDefault(); back(); }
     return;
   }
   if (active?.type==='text') {
     if (k==='Escape') {
       e.preventDefault();
       if (active===input) assistant(false);
-      else if (drawer) closeDrawer();
+      else if (drawer) back();
       else active.blur();
     }
     if (k==='Enter' && active.id==='searchField') {
@@ -1466,7 +1519,7 @@ async function refreshModel() {
   const status = $('modelStatus');
   status.classList.toggle('ready',online);
   status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') :
-    loadingModel ? '正在加载模型…' : '模型未连接';
+    loadingModel ? '正在加载…' : '助手离线';
   connected = online;
   refreshModes();
 }

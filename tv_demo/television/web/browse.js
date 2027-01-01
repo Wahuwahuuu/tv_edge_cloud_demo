@@ -27,6 +27,17 @@ subscribe('library',()=>{
   if (!films.has(featureId)) featureId = '';
 });
 subscribe('rediscovered',()=>{
+  if (drawer==='detail' && films.has(detailId)) {
+    // A download may finish while the viewer is choosing a season. Preserve
+    // both the current selection and keyboard focus as the artwork arrives.
+    const pane = $('drawerContent'), row = films.get(detailId);
+    const season = +pane.querySelector('[data-season][aria-pressed=true]')?.dataset.season;
+    const selected = $$('button',pane).indexOf(document.activeElement);
+    const top = pane.scrollTop;
+    pane.innerHTML = row.show ? seriesDetails(row,films,series[row.show],state,season) : details(row,state);
+    if (selected>=0) $$('button',pane)[selected]?.focus({preventScroll:true});
+    pane.scrollTop = top;
+  }
   // Importing poster metadata must not rebuild the guide under the pointer.
   if (state?.page==='guide') return updateGuide(state,films,stations);
   const here = document.activeElement;
@@ -401,7 +412,7 @@ export function browseButton(el, clicks) {
 
 export async function discover() {
   try {
-    const added = await scanLibrary();
+    const {added,changed} = await scanLibrary();
     closeDrawer();
     if (added) {
       genre = '';
@@ -411,6 +422,9 @@ export async function discover() {
       if (state.page==='library') renderBrowse();
       else navigate('library');
       message('已添加 ' + added + ' 个视频');
-    } else message('没有找到新影片');
+    } else {
+      if (changed && state.page==='library') renderBrowse();
+      message(changed ? '已更新影片图片' : '片库已是最新');
+    }
   } catch (e) { problem(e); }
 }

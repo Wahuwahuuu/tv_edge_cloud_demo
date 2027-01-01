@@ -52,7 +52,9 @@ python3 -m tv_demo tv --doctor
 python3 -m tv_demo tv --open
 ```
 
-The first command checks your setup. The second opens the TV at [127.0.0.1:8767](http://127.0.0.1:8767/). Put personal videos under the ignored `media_sensitive/` folder, for example `media_sensitive/Drama/Show/Season 1/S01E02.mp4`. The TV shows them first, followed by the built-in collection from `outputs/television/media/`. Use **片库 → 添加影片 → 查找新增影片** to pick up new files while the TV is running. Pass `--media PATH` to use just one folder. See [episodes, resume and batch compression](docs/电视使用与开发.md#自用片库).
+The first command checks your setup. The second opens the TV at [127.0.0.1:8767](http://127.0.0.1:8767/). Put personal videos under the ignored `media_sensitive/` folder, for example `media_sensitive/Drama/Show/Season 1/S01E02.mp4`. The TV detects new files and shows them first, followed by the built-in collection from `outputs/television/media/`. Pass `--media PATH` to use just one folder. See [episodes, resume and batch compression](docs/电视使用与开发.md#自用片库).
+
+**片库 → 添加影片 → 自动联网配图** enables optional posters, stills and title logos for personal movies and series. It starts off in a new profile. Lookups use the title and type with Cinemeta and Wikidata, then fetch images from MetaHub by public ID. Years are checked locally. Videos, frames, file paths and watch history stay on this device. [Artwork settings and local overrides](docs/电视使用与开发.md#自动联网配图)
 
 For the assistant, put `Qwen3-0.6B-Q8_0.gguf` from [Qwen](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/main) in `outputs/television/models/` and add [llama-server](https://github.com/ggml-org/llama.cpp) to your `PATH`. Restart the TV to load the model.
 

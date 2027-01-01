@@ -139,17 +139,17 @@ class Inspector:
             seconds = 0
         found = want_cover and result.returncode == 0 and result.stdout.startswith(b"\xff\xd8")
         if found:
-            self._store(jpg, result.stdout)
+            atomic_write(jpg, result.stdout)
         if seconds:
-            self._store(info, json.dumps({"seconds": seconds}).encode())
+            atomic_write(info, json.dumps({"seconds": seconds}).encode())
         return seconds, jpg if found else None
 
-    @staticmethod
-    def _store(path, data):
-        f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
-        try:
-            with f:
-                f.write(data)
-            Path(f.name).replace(path)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
+
+def atomic_write(path, data):
+    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    try:
+        with f:
+            f.write(data)
+        Path(f.name).replace(path)
+    finally:
+        Path(f.name).unlink(missing_ok=True)

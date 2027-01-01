@@ -41,6 +41,7 @@ export const readModel = () => api('model');
 export const readEvents = () => api('events');
 
 export const openFolder = () => api('folder',{});
+export const artworkStatus = body => api('artwork',body);
 export const findCities = city => api('weather',{city});
 export const savePosition = info => api('position',info,true);
 
@@ -149,8 +150,9 @@ function setLibrary(info) {
 }
 export async function scanLibrary() {
   const info = await api('discover',{});
+  const changed = info.library_version!==metadataVersion || info.programmes.length!==films.size;
   setLibrary(info);
-  return info.added;
+  return {added:info.added,changed};
 }
 
 export async function refresh() {

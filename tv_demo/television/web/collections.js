@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {art, bar, esc, featureActions, filmTitle, metadata, timecode} from './programmes.js';
+import {art, bar, esc, featureActions, filmTitle, metadata, screenTitle, timecode} from './programmes.js';
 
 // A programme may appear here and in the library. Neither section writes
 // the library filter. Changing a selection never starts playback.
@@ -31,7 +31,7 @@ function option(item, state, movie) {
     <span class="collectionThumb">${art(item)}${elapsed}
       ${item.show?`<time>共 ${item.count} 集</time>`:item.seconds?`<time>${timecode(item.seconds)}</time>`:''}
     </span>
-    <span class="itemLine"><b>${esc(item.title)}</b>
+    <span class="itemLine"><b>${esc(screenTitle(item))}</b>
       ${movie?'':`<span>${progress?'已看 '+timecode(progress):esc(item.synopsis || item.summary)}</span>`}
     </span></button>`;
 }

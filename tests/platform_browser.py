@@ -30,7 +30,7 @@ class FixtureHandler(server.Handler):
         super().do_GET()
 
     def do_POST(self):
-        if self.path not in ("/fixture", "/personal-fixture", "/result"):
+        if self.path not in ("/fixture", "/personal-fixture", "/artwork-fixture", "/result"):
             return super().do_POST()
         length = int(self.headers.get("Content-Length", 0))
         if not self._local_request() or not 0 < length <= 1024 * 1024:
@@ -72,6 +72,12 @@ class FixtureHandler(server.Handler):
             titles.mkdir(exist_ok=True, parents=True)
             (titles / "spring.png").write_bytes(payload)
             return self._json({"ok": True})
+        if self.path == "/artwork-fixture":
+            catalog = self.session.tv.catalog
+            for part in ("poster", "fanart", "clearlogo"):
+                (catalog.personal_directory / f"纪录片/自用自然-{part}.png").write_bytes(payload)
+                (catalog.personal_directory / f"动画片/自用动画/{part}.png").write_bytes(payload)
+            return self._json({"ok": True})
         self.server.result = json.loads(payload)
         self._json({"ok": True})
         self.server.done.set()
@@ -89,7 +95,8 @@ def browser_path():
 
 
 def check(root, serve=False):
-    tv = Television(Catalog(root / "节目", stations=STATIONS, personal_directory=root / "media_sensitive"),
+    tv = Television(Catalog(root / "节目", stations=STATIONS, personal_directory=root / "media_sensitive",
+                            artwork_dir=root / "runtime/artwork"),
                     root / "设置.json")
     tv.tv.wifi_enabled = False  # No TV station traffic, including muted previews.
     session = Session(tv, LocalAgent(None))
@@ -121,7 +128,7 @@ def check(root, serve=False):
                 raise TimeoutError("Browser did not return a result")
             result = http.result
             print(desktop.target(), "·", " / ".join(result["checks"]), flush=True)
-            if result["error"] or len(result["checks"]) != 92:
+            if result["error"] or len(result["checks"]) != 100:
                 raise AssertionError(result["error"] or "Incomplete UI check")
             if json.loads(tv.preferences.read_text(encoding="utf-8"))["volume"] != 37:
                 raise AssertionError("Preference did not persist")

@@ -17,7 +17,8 @@ function duration(seconds) {
 }
 
 export function art(item, mode='cover') {
-  const url = (['hero','still'].includes(mode) && item.backdrop) || item.cover;
+  const url = ((['hero','still'].includes(mode) || item.poster) && item.backdrop)
+    || item.cover || item.backdrop || item.poster;
   const loading = mode==='hero' ? 'fetchpriority="high"' : mode==='visible' ? 'loading="eager"' : 'loading="lazy"';
   return url ? `<img ${loading} src="${esc(url)}" alt="" draggable="false">` :
     `<video src="${esc(item.video)}#t=0.1" aria-hidden="true" preload="metadata" muted playsinline></video>`;
@@ -35,9 +36,9 @@ export function filmCard(item, resume, poster=false, visible=false) {
     progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
   // Use the printed poster on the opening shelf. A clean still leaves room
   // for separate lettering, progress and episode numbers in the grid.
-  const printed = poster && item.cover && item.backdrop && (!item.show || item.count);
+  const printed = poster && item.cover && !item.poster && !item.auto_title && item.backdrop && (!item.show || item.count);
   const image = visible ? 'visible' : poster ? 'cover' : 'still';
-  const title = printed ? '' : poster || item.title_art ? filmTitle(item,!visible) : esc(item.title);
+  const title = printed ? '' : poster || item.title_art ? filmTitle(item,!visible) : esc(screenTitle(item));
   const length = item.count ? `共 ${item.count} 集` : item.seconds > 0 ? timecode(item.seconds) : '';
   const inline = image==='still' && item.backdrop && length;
   return `<div class="cardFrame">
@@ -153,7 +154,7 @@ export function previewFeature(item) {
   },450);
 }
 export function metadata(item) {
-  const year = item.tags.match(/\b(19|20)\d\d\b/)?.[0];
+  const year = item.art_year || item.tags.match(/\b(19|20)\d\d\b/)?.[0];
   const tags = spotlight[item.id]?.slice(1) || [genreLabel(item.genre)];
   return [year,...tags,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
@@ -169,17 +170,27 @@ const chargeWord = `<svg class="chargeWord" viewBox="0 0 412 72" aria-hidden="tr
   <path d="M356 0h56v16h-36v12h33v15h-33v13h36v16h-56Z"/>
 </svg>`;
 
+export function screenTitle(item) {
+  return item.show && item.title!==item.series ? item.title : item.art_label || item.title;
+}
+
 export function filmTitle(item, lazy=false) {
   // Individual history rows still need their explicit season and episode.
+  const label = screenTitle(item);
   if (item.title_art && (!item.show || item.title===item.series)) {
-    return `<span class="titleArt"><img ${lazy?'loading="lazy"':'fetchpriority="high"'} src="${esc(item.title_art)}"
-      draggable="false" alt=""><span>${esc(item.title)}</span></span>`;
+    const local = item.auto_title && /[\u3400-\u9fff]/u.test(label);
+    return `<span class="titleArt${local?' bilingual':''}"><img ${lazy?'loading="lazy"':'fetchpriority="high"'} src="${esc(item.title_art)}"
+      draggable="false" alt=""><span>${esc(label)}</span></span>`;
   }
   const word = spotlight[item.id]?.[0];
   const translated = item.id==='charge' ? chargeWord :
     word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
   const style = item.personal ? ` data-genre="${esc(item.genre)}"` : '';
-  return `<span class="lettering" data-title="${esc(item.id)}"${style}><span>${esc(item.title)}</span>${translated}</span>`;
+  return `<span class="lettering" data-title="${esc(item.id)}"${style}><span>${esc(label)}</span>${translated}</span>`;
+}
+
+export function detailPoster(item) {
+  return item.poster ? `<span class="detailPoster"><img src="${esc(item.poster)}" alt="${esc(item.art_label || item.series || item.title)}海报" draggable="false"></span>` : '';
 }
 
 export function featureActions(item,state,detail=false) {
@@ -269,7 +280,7 @@ export function details(item, state) {
   const progress = state.resume[item.id];
   return `<div class="filmDetail">
     <div class="detailArt">
-      ${art(item,'hero')}
+      ${art(item,'hero')}${detailPoster(item)}
       <h2 class="${!item.title_art && item.title.length>8?'long':''}">${filmTitle(item)}</h2>
       ${featureActions(item,state,true)}
     </div>

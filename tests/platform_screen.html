@@ -201,6 +201,13 @@ try {
   await verify('片库',()=>select('#browse [data-ui="import"]'));
   select('#browse [data-ui="import"]').click();
   await verify('导入',()=>select('#drawer [data-ui="discover"]'));
+  await verify('联网配图默认关闭',()=>select('#artworkToggle:enabled[aria-checked="false"]'));
+  select('#artworkToggle').click();
+  await verify('断网时配图等待',async()=>select('#artworkToggle[aria-checked="true"]') &&
+    select('#artworkStatus').textContent.includes('联网后') && (await json('artwork')).enabled);
+  select('#artworkToggle').click();
+  await verify('本机关闭联网配图',async()=>select('#artworkToggle[aria-checked="false"]') &&
+    !(await json('artwork')).enabled);
   select('#drawer [data-ui="discover"]').click();
   await verify('中文片名',()=>select('#browse [data-film]')?.textContent.includes('测试信号'));
   // Keyboard navigation and details must use the same item as the assistant.
@@ -387,6 +394,21 @@ try {
   setValue('#searchField','电影','input');
   await verify('搜索两库并优先自用片',()=>personalIds.has(select('#matches [data-film]')?.dataset.film) &&
     select('#matches [data-film="spring"]'));
+  select('nav [data-page="library"]').click();
+  await verify('配图前返回片库',()=>select('#browse [data-ui="import"]'));
+  await fetch('/artwork-fixture',{method:'POST',body:poster});
+  select('#browse [data-ui="import"]').click();
+  await verify('重新打开配图设置',()=>select('#artworkToggle:enabled[aria-checked="false"]'));
+  select('#drawer [data-ui="discover"]').click();
+  await verify('已入库影片刷新本地配图',()=>select('#shade').hidden && select('#browse .grid .titleArt img.ready'));
+  for (const title of ['自用自然','自用动画']) {
+    const entry = (await json('library')).programmes.find(p=>p.title===title || p.series===title);
+    select('#browse [data-detail="'+entry.id+'"]').click();
+    await verify(title+'详情海报与剧照分开显示',()=>select('.detailPoster img')?.naturalWidth>0 &&
+      select('.detailArt>img')?.getAttribute('src')===entry.backdrop &&
+      select('.detailArt .titleArt img.ready')?.getAttribute('src')===entry.title_art);
+    select('#drawer [data-ui="close"]').click();
+  }
 } catch (e) { error=e.message; }
 report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');
 await fetch('/result',{method:'POST',body:JSON.stringify({error,checks})});

@@ -1,5 +1,5 @@
 // Device IDs always refer to individual files. Only the browsing views group them.
-import {art, bar, esc, filmTitle, genreLabel, timecode} from './programmes.js';
+import {art, bar, detailPoster, esc, filmTitle, genreLabel, timecode} from './programmes.js';
 import {icon} from './icons.js';
 
 export function groupLibrary(films, series, last) {
@@ -39,7 +39,7 @@ export function seriesDetails(item, films, ids, state, season) {
   const saved = state.favorites.includes(ids[0]);
   return `<div class="filmDetail seriesDetail">
     <div class="detailArt">
-      ${art(item,'hero')}
+      ${art(item,'hero')}${detailPoster(item)}
       <div class="seriesMeta">${esc(genreLabel(item.genre))}　·　${seasons.length} 季　·　${ids.length} 集</div>
       <h2 class="${!item.title_art && item.series.length>10?'long':''}">${filmTitle({...item,title:item.series})}</h2>
       <div class="actions">

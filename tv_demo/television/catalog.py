@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from tv_demo.simulator.tv_state import OFFLINE_EPG
+from .artwork import IMAGES, query_for
 from .broadcasts import Station, compact
 from .media import Inspector, cover, layout, natural, token, walk_media
 
@@ -161,6 +162,10 @@ class Programme:
     personal: bool = False
     title_art: str = ""
     backdrop: str = ""
+    poster: str = ""
+    auto_title: bool = False
+    art_label: str = ""
+    art_year: str = ""
 
 
 @dataclass(frozen=True)
@@ -185,11 +190,15 @@ class Channel:
 
 class Catalog:
     def __init__(self, directory: Path, *, stations=(), ffmpeg=None, cache=None,
-                 background=False, personal=False, personal_directory=None):
+                 background=False, personal=False, personal_directory=None, artwork_dir=None):
         self.directory = directory
         # Only the interactive app passes a second root. A standalone catalogue
         # (including evaluations) always sees just the directory it was given.
         self.personal_directory = personal_directory
+        self.artwork_dir = artwork_dir if personal_directory else None
+        self.art_requests = {}
+        self._art_groups = defaultdict(list)
+        self._cached_art = set()
         self.personal_only = personal or directory.name == "media_sensitive"
         self.series = {}
         self.pending = deque()
@@ -217,7 +226,7 @@ class Catalog:
         if self.personal_directory:
             self._scan(self.personal_directory, personal=True)
         self._scan(self.directory, personal=self.personal_only)
-        self._display_art()
+        self.refresh_art()
         if self.personal_directory and len(self.items) != before:
             # A rescan can append personal items after already loaded stock.
             self.items = dict(sorted(self.items.items(), key=lambda row: not row[1].personal))
@@ -236,23 +245,80 @@ class Catalog:
             self.channel_aliases = self._aliases()
         return len(self.items) - before
 
-    def _display_art(self):
-        """Local artwork can decorate both shelves without altering stock media."""
+    @property
+    def cached_art(self):
+        return len(self._cached_art)
+
+    def refresh_art(self, only=None):
+        """Rescan sidecars once per film/show or publish just one completed lookup."""
         local = self.directory if self.personal_only else self.personal_directory
+        if only is None:
+            self.art_requests.clear()
+            self._art_groups.clear()
+            self._cached_art.clear()
+        else:
+            self.art_requests.pop(only, None)
+            self._cached_art.discard(only)
         if not local or local.is_symlink():
             return
         folder = local / ".titles"
         available = folder.is_dir() and not folder.is_symlink()
-        urls = {}
-        for key, item in self.items.items():
-            name = item.show or key
-            if name not in urls:
-                image = cover(folder / name) if available else None
-                scene = cover(folder / (name + ".backdrop")) if available else None
-                urls[name] = (self._url(image) if image else "", self._url(scene) if scene else "")
-            title_art, backdrop = urls[name]
-            if (item.title_art, item.backdrop) != (title_art, backdrop):
-                self.items[key] = replace(item, title_art=title_art, backdrop=backdrop)
+        if only is None:
+            groups = defaultdict(list)
+            for item in self.items.values():
+                groups[item.show or item.id].append(item.id)
+            batches = groups.values()
+        else:
+            batches = self._art_groups.get(only, ())
+        for ids in batches:
+            item = self.items[ids[0]]
+            name = item.show or item.id
+            art = {"title_art": cover(folder / name) if available else None,
+                   "backdrop": cover(folder / (name + ".backdrop")) if available else None,
+                   "poster": None}
+            fields = {}
+            if item.personal:
+                video = self.files[item.video]
+                base = local.joinpath(*video.relative_to(local).parts[:2]) if item.show else video.parent
+                prefix = "" if item.show else video.stem + "-"
+                printed = cover(base / "cover" if item.show else video.with_suffix(""))
+                if printed:
+                    fields["cover"] = self._url(printed)
+                art["poster"] = cover(base / (prefix + "poster"))
+                art["title_art"] = (art["title_art"] or cover(base / (prefix + "clearlogo"))
+                                    or cover(base / (prefix + "logo")))
+                art["backdrop"] = (art["backdrop"] or cover(base / (prefix + "fanart"))
+                                   or cover(base / (prefix + "backdrop")))
+                query = query_for(item) if self.artwork_dir and video.is_file() else None
+                if query:
+                    if only is None:
+                        self._art_groups[query].append(ids)
+                    fields.update(art_label=query.title, art_year=query.year)
+                    fields["auto_title"] = self._cached_images(query, art, printed)
+            fields.update({field: self._url(path) if path else "" for field, path in art.items()})
+            for key in ids:
+                row = self.items[key]
+                if any(getattr(row, field) != value for field, value in fields.items()):
+                    self.items[key] = replace(row, **fields)
+                    self.version += 1
+
+    def _cached_images(self, query, art, printed):
+        """A user-supplied cover counts as a poster. A generated frame does not."""
+        cache = self.artwork_dir / query.key
+        if cache.is_symlink() or self.artwork_dir.is_symlink():
+            return False
+        auto_title = False
+        for field in IMAGES:
+            if art[field] or (field == "poster" and printed):
+                continue
+            art[field] = cover(cache / field)
+            if art[field]:
+                self._cached_art.add(query)
+                if field == "title_art":
+                    auto_title = True
+            else:
+                self.art_requests.setdefault(query, set()).add(field)
+        return auto_title
 
     def _scan(self, root, *, personal):
         priority = {} if personal else {k: i for i, k in enumerate(PROGRAMMES)}
@@ -376,7 +442,8 @@ class Catalog:
         item = self.items[key]
         if not duration and not poster:
             return
-        url = self._url(poster) if poster else item.cover
+        # A sidecar may have appeared while FFmpeg was reading this file.
+        url = item.cover or (self._url(poster) if poster else "")
         self.items[key] = replace(item, seconds=item.seconds or duration, cover=url)
         if item.show and poster:
             for other in self.series[item.show]:

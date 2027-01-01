@@ -8,6 +8,7 @@ import {esc} from './programmes.js';
 import {icon} from './icons.js';
 import {liveFormat} from './broadcast.js';
 import {timerPanel, updateTimer} from './timer.js';
+import {artworkPanel, mountArtwork} from './artwork.js';
 
 export function updateSettings() {
   $$('[data-profile]').forEach(el=>{
@@ -88,8 +89,8 @@ function addMedia() {
     '<p class="fine">可以放入单部影片，或按「分类 / 剧名 / 季 / 视频」整理整部剧。只有一季时可省略季目录。推荐使用 H.264 编码的 MP4。</p>' +
     btn('folder', platform.os==='windows' ? '在文件资源管理器中打开片库' :
       platform.os==='macos' ? '在访达中打开片库' : '打开本机片库文件夹','tv') +
-    '<p class="fine">复制完成后，点下方按钮即可选片，无需重启电视。</p>' +
-    btn('discover','查找新增影片','search');
+    '<p class="fine">'+(platform.artwork ? '新片复制完成后会自动出现，也可以立即查找。' : '复制完成后，点下方按钮即可选片，无需重启电视。')+'</p>' +
+    btn('discover','查找新增影片','search') + (platform.artwork ? artworkPanel() : '');
 }
 
 function credits() {
@@ -98,6 +99,7 @@ function credits() {
   const decoder = {hls:'原生 HLS',mp4:'本机 FFmpeg · MP4',webm:'本机 FFmpeg · WebM'}[format];
   return `<h3>SparkLabTV · ${os}</h3><p class="fine">${decoder?'直播播放方式为 '+decoder+'。':'当前窗口不支持 HLS，请检查本机 FFmpeg 和浏览器。'}可用性受网络、地区和节目版权影响。标有 ↗ 的频道由央视频官方页面提供。本地轮播只使用片库素材。</p>
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
+    ${platform.artwork?'<p class="fine">自用片库可选联网配图。片名和版本由 Cinemeta 与 Wikidata 核对，图片来自 MetaHub，版权归各自权利人。</p>':''}
     <p class="fine">天气预报由 Open-Meteo 提供，城市数据来自 GeoNames，采用 CC BY 4.0 许可。预报及当前天气均为气象模型数据。open-meteo.com</p>
     <div class="divider"></div><h3>网络频道</h3>
     ${stations.filter(ch=>ch.streams.length).map(ch=>`<p class="fine">${esc(ch.name)}　·　${esc(ch.provider)}</p>`).join('')}
@@ -128,7 +130,7 @@ export const settingsPanels = {
   picture:panel('画面设置',picture),
   developer:panel('开发者模式',developer,refreshScope),
   credits:panel('关于 SparkLabTV',credits),
-  import:panel('添加影片',addMedia),
+  import:panel('添加影片',addMedia,mountArtwork),
   timer:panel('定时关机',timerPanel,()=>{
     $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
   }),

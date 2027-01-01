@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import desktop
 from .agent import LocalAgent
+from .artwork_sync import ArtworkSync
 from .broadcasts import STATIONS, with_local_stations
 from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
@@ -32,7 +33,7 @@ WEB = Path(__file__).with_name("web")
 # Only these assets are served and included in portable builds.
 WEB_ASSETS = (
     "index.html", "logo.svg", "tv.css", "television.css", "collections.css", "series.css", "series.js",
-    "tv.js", "api.js", "ui.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
+    "tv.js", "api.js", "ui.js", "artwork.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
     "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "collections.js",
     "guide.js", "icons.js", "programmes.js", "timer.js", "weather.js",
 )
@@ -125,6 +126,7 @@ class Handler(BaseHTTPRequestHandler):
         payload = self.session.library(discover)
         payload["platform"] = {"os": desktop.system_name(), "managed_window": self.server.desktop,
                                "personal_import": self.server.personal_import is not None,
+                               "artwork": self.server.artwork is not None,
                                "fast_channels": self.server.streams.fast_channels,
                                "ffmpeg": bool(self.server.streams.binary), "live_format": self.server.live_format}
         return self._json(payload)
@@ -186,6 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._window()
         if path == "/api/state":
             return self._json(session.state(guide=True))
+        if path == "/api/artwork" and self.server.artwork:
+            return self._json(self.server.artwork.status())
         if path == "/api/observation":
             view = parse_qs(urlsplit(self.path).query).get("view", ["full"])[0]
             try:
@@ -237,6 +241,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.session.focus(body))
             if self.path == "/api/discover":
                 return self._library(discover=True)
+            if self.path == "/api/artwork" and self.server.artwork:
+                try:
+                    return self._json(self.server.artwork.configure(body))
+                except OSError:
+                    return self._json({"error": "无法保存片库设置，请检查本机存储空间"}, 503)
             if self.path == "/api/folder":
                 # The native window and the browser share one import destination.
                 folder = self.server.personal_import or self.session.tv.catalog.directory
@@ -277,10 +286,14 @@ class TVServer(ThreadingHTTPServer):
         self.streams = LiveStreams(None if live_format == "hls" else ffmpeg, session.tv.catalog.stations)
         self.desktop = managed_window
         self.closing = threading.Event()
+        self.artwork = ArtworkSync(session, self.closing) if session.tv.catalog.artwork_dir else None
         self._windows = 0
         self._window_lock = threading.Lock()
         self._exit_at = None
         super().__init__((HOST, port), partial(Handler, session=session))
+        if self.artwork:
+            threading.Thread(target=self.artwork.watch, name="TV-import", daemon=True).start()
+            threading.Thread(target=self.artwork.run, name="TV-artwork", daemon=True).start()
         if session.tv.catalog.background and session.tv.catalog.inspector:
             threading.Thread(target=self._inspect_media, daemon=True).start()
 
@@ -460,7 +473,8 @@ def main(argv=None):
     ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
     try:
         catalog = Catalog(args.media, stations=stations, personal_directory=args.personal_import, ffmpeg=ffmpeg,
-                          cache=args.home / "runtime" / "media-cache", background=True)
+                          cache=args.home / "runtime" / "media-cache", background=True,
+                          artwork_dir=args.home / "runtime" / "artwork")
         tv = Television(catalog, args.preferences, previous_preferences=args.previous_preferences)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc

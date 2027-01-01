@@ -22,14 +22,15 @@ python3 -B -m tv_demo household --device-only --sample-catalog
 python3 -B -m tv_demo household --only GEN001 PAIR001 PAIR002 PAIR003 DIA051
 python3 -B -m tv_demo household --part daily inventory dialogs --out-dir outputs/television/my_run
 python3 -B -m tv_demo household --resume --out-dir outputs/television/my_run
-python3 -B -m tv_demo household --replay outputs/television/my_run --out-dir outputs/television/my_review
+python3 -B -m tv_demo household --replay outputs/television/my_run --verify-device --out-dir outputs/television/my_review
 ```
 
 - `--part` 限定分区。`--only` 接题号列表，含全部指定初态。完整的对照组分析请运行整个分区。`--media` 可指定媒体目录。
+- 采集接受电视的[输入设置](../../docs/电视使用与开发.md#电视环境与回放)。`--observation` 可用 `legacy`、`compact`、`full`，`--history` 可用 `clarify`、`user`、`none`。默认沿用屏幕提示和真实追问续答。原始记录中的 `profile`、`observation` 和 `input_history` 可核对当时实际输入。修改设置后请换采集目录。
 - `--engine`、`--weights`、`--model` 可指定已有本机引擎、权重及别名。`--connect-port` 复用用户已启动的本机服务。默认每个分区用独立进程，跑完释放。运行过程不改电视偏好，也不下载模型。
 - 采集根目录默认为 `outputs/television/household/<时间>/`。每个分区的 `raw.jsonl` 按完整场景落盘。恢复时指定同一目录，沿用同一模型、代码和媒体。`--resume` 只处理尚未采集的完整场景，报告中的调用数含已有记录。
-- `--replay` 读取捕获的模型计划、执行记录和前后状态，重跑设备直调并重新判定。它不重调模型，也不使用新版本工具重做历史动作。若想检验工具或策略改动，请用新目录重新采集。
-- 结果默认在 `report/` 中。双击 `家庭电视指令评测.html` 可离线筛选并展开证据。另有 Markdown 汇总、可用 Excel 打开的 `逐题结果.csv`、`turns.jsonl` 和 `summary.json`。推理时长只含模型请求，规则模式同一轮可能重试。
+- `--replay` 使用捕获的计划、执行记录和前后状态重新判定。加 `--verify-device` 时，另在当前电视环境中重放已接受的工具，核对两种模式的每一步初态和终态。已拒绝的命令保持未执行。全程不调用模型，不拉取直播流，也不改写原始记录。检验新模型选择或新审核决策时需另行采集。
+- 结果默认在 `report/` 中。双击 `家庭电视指令评测.html` 可离线筛选并展开证据，核对输入设置、实际带入的上文和工具回执。`逐题结果.csv` 末尾也保留这三项，旧采集未记录的字段留空。另有 Markdown 汇总、`turns.jsonl` 和 `summary.json`。推理时长只含模型请求，规则模式同一轮可能重试。
 
 ## 外部样本及来源
 

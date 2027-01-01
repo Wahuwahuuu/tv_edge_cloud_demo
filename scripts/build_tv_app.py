@@ -17,15 +17,15 @@ def run(*argv):
 
 def icon(target):
     mark = (SOURCE / "web/logo.svg").read_text(encoding="utf-8")
-    mark = mark[mark.index("<defs>"):mark.index("</svg>")]
+    # Keep the mark's viewBox and let SVG center it on the square app tile.
+    mark = mark.replace("<svg ", '<svg x="14" y="14" width="44" height="44" ', 1)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "icon.svg"
         iconset = Path(tmp) / "Television.iconset"
         iconset.mkdir()
         src.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72" '
                        'width="1024" height="1024"><rect x="5" y="5" width="62" height="62" '
-                       'rx="14" fill="#0e202c"/><g transform="translate(14 12)">' +
-                       mark + '</g></svg>', encoding="utf-8")
+                       'rx="14" fill="#181818"/>' + mark + '</svg>', encoding="utf-8")
         for base in (16, 32, 128, 256, 512):
             for scale in (1, 2):
                 name = f"icon_{base}x{base}" + ("@2x" if scale == 2 else "") + ".png"

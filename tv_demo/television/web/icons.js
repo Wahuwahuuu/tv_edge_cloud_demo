@@ -1,4 +1,9 @@
 const drawing = {
+  library:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  bookmark:'<path d="M5 4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17l-7-4.5L5 21Z"/>',
+  globe:'<circle cx="12" cy="12" r="9.5"/><path d="M2.5 12h19m-9.5-9.5c5.5 4.2 5.5 14.8 0 19-5.5-4.2-5.5-14.8 0-19Z"/>',
+  moon:'<path d="M20.7 14A9 9 0 0 1 10 3.3 9 9 0 1 0 20.7 14Z"/>',
+  lab:'<path d="M9 3h6m-5 0v7l-6 9a1.4 1.4 0 0 0 1.2 2h13.6a1.4 1.4 0 0 0 1.2-2l-6-9V3M7.5 14h9"/>',
   timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m7 1 1.5-1.5M12 14l3-4"/>',
   shuffle:'<path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-6q2-3 4-3h3m-3-3 3 3-3 3"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',

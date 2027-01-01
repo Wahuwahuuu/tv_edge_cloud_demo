@@ -5,6 +5,8 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -228,6 +230,21 @@ class ReleaseTests(unittest.TestCase):
             fetch.assert_not_called()
         self.assertTrue(prepare_tv_media.source("spring")[1].startswith("https://upload.wikimedia.org/"))
         self.assertTrue(prepare_tv_media.source("luna")[1].startswith("https://assets.science.nasa.gov/"))
+
+    def test_app_zip_starts_without_the_source_checkout(self):
+        target = self.root / "app.zip"
+        with redirect_stdout(StringIO()):
+            package.pack(target, self.home, full=False)
+        with ZipFile(target) as archive:
+            archive.extractall(self.root)
+        # Launch only the shipped modules. The checkout must not mask missing imports.
+        entry = self.root / "SparkLabTV/tv_demo/__main__.py"
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", "-B", "-X", "utf8", str(entry), "tv", "--doctor",
+             "--no-model", "--live-format", "hls", "--home", str(self.home)],
+            cwd=self.root, capture_output=True, encoding="utf-8", timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(self.home.name, result.stdout)
 
     def test_legacy_bundles_remain_available(self):
         for full in (True, False):

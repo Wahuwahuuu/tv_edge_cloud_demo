@@ -16,7 +16,7 @@ import socket
 import subprocess
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from . import desktop
 from .agent import LocalAgent
@@ -24,7 +24,8 @@ from .broadcasts import STATIONS, with_local_stations
 from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
 from .live_stream import LiveStreams, stop_process
-from .session import Session
+from .observation import HISTORY, VIEWS, InputProfile
+from .session import TVEnvironment
 
 HOME = desktop.data_home()
 WEB = Path(__file__).with_name("web")
@@ -175,6 +176,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._window()
         if path == "/api/state":
             return self._json(session.state(guide=True))
+        if path == "/api/observation":
+            view = parse_qs(urlsplit(self.path).query).get("view", ["full"])[0]
+            try:
+                return self._json(session.observe(view))
+            except Unavailable as exc:
+                return self._json({"error": str(exc)}, 400)
+        if path == "/api/tools":
+            return self._json(session.tools())
         if path == "/api/library":
             return self._library()
         if path == "/api/model":
@@ -208,6 +217,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             if self.path == "/api/agent":
                 return self._json(self.session.converse(body))
+            if self.path == "/api/profile":
+                return self._json(self.session.configure(body))
+            if self.path == "/api/focus":
+                return self._json(self.session.focus(body))
             if self.path == "/api/compare":
                 return self._json(self.session.compare(body))
             if self.path == "/api/discover":
@@ -228,9 +241,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.session.signal(body))
             self.send_error(404)
         except Unavailable as exc:
-            self._json({"error": str(exc)}, 400)
+            self._json({"error": str(exc), "receipt": {
+                "code": exc.code, "executed": False, "completed": False}}, 400)
         except (ValueError, TypeError, AttributeError, KeyError, OverflowError):
-            self._json({"error": "无法识别这个操作"}, 400)
+            self._json({"error": "无法识别这个操作", "receipt": {
+                "code": "invalid_format", "executed": False, "completed": False}}, 400)
 
 
 class TVServer(ThreadingHTTPServer):
@@ -329,6 +344,8 @@ def options(argv=None):
     parser.add_argument("--stations", type=Path, help="本机授权直播源 JSON 频道表")
     parser.add_argument("--weights", type=Path)
     parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--observation", choices=VIEWS, default="legacy", help="助手观测，默认沿用原屏幕提示")
+    parser.add_argument("--history", choices=HISTORY, default="clarify", help="上下文，默认仅续接真实追问")
     parser.add_argument("--engine", type=Path, help="本机 llama-server 可执行文件")
     parser.add_argument("--gpu-layers", type=int, default=99, help="卸载至 GPU 的模型层数，0 表示 CPU")
     parser.add_argument("--ffmpeg", type=Path, default=os.getenv("FFMPEG") or None,
@@ -386,7 +403,7 @@ def main(argv=None):
         tv = Television(Catalog(args.media, stations=stations), args.preferences)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc
-    session = Session(tv, None)
+    session = TVEnvironment(tv, profile=InputProfile(args.observation, args.history))
     ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
     try:
         server = new_server(args.port, session, ffmpeg=ffmpeg, managed_window=args.desktop,

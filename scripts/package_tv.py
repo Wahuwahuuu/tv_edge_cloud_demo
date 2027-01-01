@@ -28,7 +28,7 @@ MODULES = {
     "tv_demo/runtime": "__init__ agent_runtime tv_policy",
     "tv_demo/simulator": "__init__ tools tv_state",
     "tv_demo/television": "__init__ agent broadcasts catalog channel_review desktop device live_stream "
-                          "model_tools server session",
+                          "model_tools observation receipt server session tools trajectory",
 }
 WEB = ("broadcast.js channel_picker.js collections.css collections.js guide.js icons.js index.html "
        "logo.svg programmes.js television.css timer.js tv.css tv.js").split()

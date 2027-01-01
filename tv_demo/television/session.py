@@ -1,35 +1,118 @@
-"""Request coordination. Inference never owns the lock used by the remote."""
+"""One environment for the running TV, remotes, model adapters and evaluation."""
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import asdict
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass, replace
+import json
 import threading
 from uuid import uuid4
 
 from . import model_tools
-from .agent import GUARDED, PURE, InvalidPlan, ModelUnavailable, authorize, resolve
-from .device import Command, PICTURE, Unavailable
+from .agent import GUARDED, PURE, InvalidPlan, LocalAgent, ModelUnavailable, authorize, resolve
+from .observation import InputProfile, observe, render
+from .receipt import receipt
+from .tools import BadArguments, Command, PICTURE, TOOLS, Unavailable, Unsupported, catalogue
+from .trajectory import Snapshot, replay
 
 
-class Session:
-    def __init__(self, tv, agent):
-        self.tv, self.agent = tv, agent
+@dataclass(frozen=True)
+class ModelAdapter:
+    """Translate one legacy menu. No device or conversation lives here."""
+    mode: str
+
+    def propose(self, agent, query, observation, history, muted, context):
+        if self.mode == GUARDED and context != history:
+            return agent.propose(query, observation, history, muted, self.mode, rule_context=context)
+        return agent.propose(query, observation, history, muted, self.mode)
+
+    def bind(self, plan, catalog, focus):
+        bind = model_tools.resolve if self.mode == PURE else resolve
+        command = bind(plan, catalog, focus)
+        if command.name not in TOOLS or not TOOLS[command.name].legacy:
+            raise Unsupported("当前助手工具菜单不支持此操作")
+        return command
+
+    def review(self, command, query, history, tv):
+        if self.mode == GUARDED:
+            authorize(command, query, history, tv.tv.get_previous_channel(), tv.catalog)
+
+
+ADAPTERS = {mode: ModelAdapter(mode) for mode in (PURE, GUARDED)}
+
+
+class TVEnvironment:
+    def __init__(self, tv, agent=None, profile=InputProfile(), *, adapters=None):
+        self.tv = tv
+        self.agent = agent if agent is not None else LocalAgent(None)
+        # Experiments can replace a planner for one TV without patching a
+        # process-wide registry or creating a separate execution path.
+        self.adapters = {**ADAPTERS, **(adapters or {})}
         self.lock = threading.RLock()
         self.pending = threading.Lock()
         self.events = deque(maxlen=20)
-        self.history = []
-        self.history_mode = None
-        self.asked = False
+        self.profile = profile
         self._previews = {}
+        self._stream = None
+
+    @property
+    def history(self):
+        """Compatibility view of the latest exchange, never a model input."""
+        with self.lock:
+            last = self.events[0] if self.events else None
+            if not last or last["source"] != "model":
+                return []
+            return [{"role": "user", "content": last["query"]},
+                    {"role": "assistant", "content": last["reply"]}]
+
+    @property
+    def user_history(self):
+        with self.lock:
+            return [e["query"] for e in reversed(self.events) if e["source"] == "model"]
+
+    @staticmethod
+    def tools():
+        return catalogue()
+
+    def configure(self, body):
+        with self.lock:
+            if not body or set(body) - {"observation", "history"}:
+                raise BadArguments("请输入观测方式或历史设置")
+            self.profile = replace(self.profile, **body)
+            self._record("profile", asdict(self.profile))
+            return asdict(self.profile)
+
+    def observe(self, view="full"):
+        with self.lock:
+            return observe(self.tv, self.state(), view)
+
+    def focus(self, body):
+        """The browser supplies a catalogue id, never a title inferred from text."""
+        with self.lock:
+            s = self.state()
+            if body.get("rev", s["rev"]) != s["rev"]:
+                return {"ok": False, "focus": self.tv.focus_id(s)}
+            key = body.get("id")
+            if not isinstance(key, str) or (key and key not in self.tv.catalog.items):
+                raise BadArguments("当前影片标识无效")
+            if not s["playing"]["mode"] and s["power"] == "ON" and key != self.tv.focus:
+                self.tv.focus = key
+                self._record("focus", {"id": key})
+            return {"ok": True, "focus": self.tv.focus_id(s)}
 
     def state(self, guide=False):
         with self.lock:
             self.tick()
-            s = self.tv.state()
-            if guide:
-                s["guide"] = self.tv.catalog.guide(s["time"])
-                s["library_size"] = len(self.tv.catalog.items)
-            return s
+            return self._state(guide)
+
+    def _state(self, guide):
+        s = self.tv.state()
+        if guide:
+            s["guide"] = self.tv.catalog.guide(s["time"])
+            s["library_size"] = len(self.tv.catalog.items)
+            s["focus"] = self.tv.focus_id(s)
+            s["profile"] = asdict(self.profile)
+        return s
 
     def tick(self):
         """The server owns the sleep clock, including when there are no UI polls."""
@@ -39,7 +122,6 @@ class Session:
             before = self.tv.state()
             command = Command("power_control", {"action": "off"})
             self.tv.apply(command)
-            self.history, self.history_mode, self.asked = [], None, False
             self._log({"source": "timer", "tool": asdict(command)}, before, "done", "定时结束，电视已关机")
 
     def library(self, discover=False):
@@ -56,32 +138,47 @@ class Session:
             self.tick()
             if not self.tv.receive(body):
                 return {"ok": False}
+            self._record("signal", body)
             state = self.tv.state()
+            serial = self.tv.tune_serial if self.tv.mode == "broadcast" else self.tv.media_serial
+            result = {"ok": True, "serial": serial, "resolution": self.tv.resolution}
             for entry in self.events:
                 change = entry["changes"].get("playing")
-                if change and change[1].get("serial") == self.tv.tune_serial:
-                    entry["reception"] = {"channel": state["channel"], **state["playing"]}
+                if change and change[1].get("serial") == serial:
+                    entry["reception"] = {**state["playing"], "signal": self.tv.signal,
+                                          "resolution": self.tv.resolution}
+                    if self.tv.mode != "vod":
+                        entry["reception"]["channel"] = state["channel"]
                     frames = body.get("frames")
                     if body["signal"] == "playing" and type(frames) is int and frames > 0:
                         entry["reception"]["presented_frames"] = frames
+                    entry["receipt"] = receipt(entry)
+                    result["receipt"] = entry["receipt"]
+                    result["reception"] = entry["reception"]
                     break
-            return {"ok": True, "state": self.state(guide=True)}
+            return {**result, "state": self.state(guide=True)}
 
     def checkpoint(self, body, save=True):
         with self.lock:
             ok = self.tv.checkpoint(body.get("serial"), body.get("id"), body.get("position"))
+            if ok:
+                self._record("checkpoint", body)
             if ok and save:
                 self.tv.save()
             return ok
 
     def _log(self, trace, before, result, reply, preview=None):
-        s = self.state(guide=True)
+        s = self._state(True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
         fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
                   "favorites", "saved_stations", "sleep_at", *PICTURE)
         trace["changes"] = {key: [before[key], s[key]] for key in fields if before[key] != s[key]}
         if before["playing"]["serial"] != s["playing"]["serial"]:
             trace["changes"]["playing"] = [before["playing"], s["playing"]]
+        trace["receipt"] = receipt(trace)
+        # Reproduce when the action started. Saving preferences and generating
+        # the reply may take time, but must not move a timer or a playhead.
+        self._record("trace", trace, at=before["time"])
         if len(self.events) == self.events.maxlen:
             self._previews.pop(self.events[-1].get("comparison_id"), None)
         if preview is not None:
@@ -89,17 +186,18 @@ class Session:
             trace["comparison_id"] = key
             self._previews[key] = preview
         self.events.appendleft(trace)
-        return {"state": s, "trace": trace, "reply": reply, "ok": result in ("done", "ask", "hold")}
+        return {"state": s, "trace": trace, "reply": reply, "receipt": trace["receipt"],
+                "ok": result in ("done", "ask", "hold")}
 
     def remote(self, body):
         with self.lock:
-            before = self.state()
             args = body.get("args", {})
             if not isinstance(body.get("name"), str) or not isinstance(args, dict):
-                raise Unavailable("遥控器参数不完整")
+                raise BadArguments("遥控器参数不完整")
             command = Command(body["name"], args)
             if "playhead" in body:
                 self.checkpoint(body["playhead"], save=False)
+            before = self.state()
             if command.name == "ended":
                 current = before["playing"]
                 if args.get("serial") != current["serial"] or current["mode"] != "vod":
@@ -108,11 +206,17 @@ class Session:
                 self.tv.offset = 0
                 self.tv.anchor = self.tv.clock()
                 command = Command("navigate", {"page": before["browse_page"], "keyword": before["keyword"]})
-            reply = self.tv.apply(command)
-            self.history = []
-            self.history_mode = None
-            self.asked = False
-            return self._log({"source": "remote", "tool": asdict(command)}, before, "done", reply)
+            trace = {"source": "remote", "stage": "device", "tool": asdict(command)}
+            if body["name"] == "ended":
+                trace["ended"] = True
+            try:
+                reply = self.tv.apply(command)
+            except Unavailable as exc:
+                trace["failure"] = exc.code
+                self._log(trace, before, "blocked", "未执行 · " + str(exc))
+                raise
+            result = command.name if command.name in ("ask", "hold") else "done"
+            return self._log(trace, before, result, reply)
 
     def converse(self, body):
         if not self.pending.acquire(blocking=False):
@@ -142,16 +246,15 @@ class Session:
                     raise Unavailable("这条操作记录已失效")
                 if cache in entry:
                     return {"comparison": entry[cache]}
-                saved, history, asked = self._previews[key]
+                saved, profile, context = self._previews[key]
                 device = saved.preview_at(saved.clock())
                 mode = GUARDED if entry["mode"] == PURE else PURE
-            trial = Session(device, self.agent)
+            trial = TVEnvironment(device, self.agent, profile, adapters=self.adapters)
             if kind == "audit":
-                result = trial._replay(entry, mode, history)
+                result = trial._replay(entry, mode, context)
             else:
-                trial.history, trial.history_mode, trial.asked = history, mode, asked
                 result = trial._converse({"text": entry["query"], "focus": entry["focus"], "mode": mode},
-                                         preview_only=True)["trace"]
+                                         preview_only=True, context=context)["trace"]
                 result["kind"] = "replan"
             if result["result"] != "offline":
                 with self.lock:
@@ -163,7 +266,8 @@ class Session:
     def _replay(self, entry, mode, history):
         """No model call, argument rebinding, live player or preference writes."""
         trace = {k: entry[k] for k in ("source", "model", "id", "query", "observation", "focus",
-                                         "initial", "plan", "raw", "order", "tool", "stage") if k in entry}
+                                         "initial", "plan", "raw", "order", "tool", "stage",
+                                         "profile", "input_history") if k in entry}
         trace.update(kind="audit", preview=True, model_calls=0, source_mode=entry["mode"],
                      mode=mode, review_enabled=mode == GUARDED)
         before = self.state()
@@ -172,25 +276,23 @@ class Session:
         else:
             # Format and binding failures happen before the optional check.
             status, reply = entry["result"], entry["reply"]
+            if "failure" in entry:
+                trace["failure"] = entry["failure"]
         return self._log(trace, before, status, reply)["trace"]
 
     def _execute(self, command, trace, history):
         try:
-            if trace["mode"] == GUARDED:
-                trace["stage"] = "rules"
-                authorize(command, trace["query"], history, self.tv.tv.get_previous_channel(), self.tv.catalog)
+            trace["stage"] = "rules"
+            self.adapters[trace["mode"]].review(command, trace["query"], history, self.tv)
             trace["stage"] = "device"
-            if command.name == "ask":
-                return "ask", command.args.get("question", "想看哪个节目，或调整哪项设置？")
-            if command.name == "hold":
-                return "hold", "保持当前状态"
-            if command.name == "settings":
-                return "done", "电视设置"
-            return "done", self.tv.apply(command)
+            result = command.name if command.name in ("ask", "hold") else "done"
+            return result, self.tv.apply(command)
         except Unavailable as exc:
+            if trace["stage"] == "device":
+                trace["failure"] = exc.code
             return "blocked", "未执行 · " + str(exc)
 
-    def _converse(self, body, *, preview_only=False):
+    def _converse(self, body, *, preview_only=False, context=None):
         mode = body.get("mode", PURE)
         if mode not in (PURE, GUARDED):
             raise Unavailable("未知助手模式，请选择 pure 或 guarded")
@@ -198,29 +300,28 @@ class Session:
         if not isinstance(query, str) or not 0 < len(query.strip()) <= 500:
             raise Unavailable("请输入 1 至 500 字的电视指令")
         query = query.strip()
+        adapter = self.adapters[mode]
         with self.lock:
             if "playhead" in body:
                 self.checkpoint(body["playhead"], save=False)
+            if "focus" in body:
+                self.focus({"id": body["focus"]})
             before = self.state()
-            observation = "当前屏幕：" + (before["current_app"] if before["power"] == "ON" else "未开机")
+            profile = self.profile
+            observation = render(profile.observation, observe(self.tv, before, profile.observation))
             playing = before["playing"]
-            if playing.get("id") and playing["paused"]:
-                observation += "（暂停中）"
-            focus = "" if playing["mode"] == "broadcast" else playing.get("id") or body.get("focus", "")
-            if not isinstance(focus, str):
-                raise Unavailable("当前影片标识无效")
-            history = list(self.history) if self.history_mode == mode else []
-            # In pure mode only an actual ask tool can open a clarification turn.
-            # No expression matching, no guessed intent and no cross-mode history.
-            if mode == PURE and not self.asked:
-                history = []
-            preview = None if preview_only else (self.tv.preview_at(before["time"]), history, self.asked)
+            focus = self.tv.focus_id(before)
+            if context is None:
+                context = profile.context(self.events[0] if self.events else None, mode)
+            history = profile.messages(context)
+            preview = None if preview_only else (self.tv.preview_at(before["time"]), profile, context)
         trace = {"source": "model", "model": self.agent.model, "mode": mode, "preview": preview_only,
                  "query": query, "observation": observation, "focus": focus,
+                 "input_history": history, "profile": asdict(profile),
                  "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
-                                                   "muted", "wifi_enabled", "playing", "sleep_at")}}
+                                                   "muted", "wifi_enabled", "playing", "sleep_at", *PICTURE)}}
         try:
-            trace.update(self.agent.propose(query, observation, history, before["muted"], mode))
+            trace.update(adapter.propose(self.agent, query, observation, history, before["muted"], context))
         except InvalidPlan as exc:
             trace.update(stage="format", raw=exc.raw)
             with self.lock:
@@ -236,13 +337,62 @@ class Session:
                 return self._log(trace, self.state(), "stale", "电视已变化，之前的指令未执行")
             try:
                 trace["stage"] = "arguments"
-                bind = model_tools.resolve if mode == PURE else resolve
-                command = bind(trace["plan"], self.tv.catalog, focus)
+                command = adapter.bind(trace["plan"], self.tv.catalog, focus)
             except Unavailable as exc:
+                if isinstance(exc, Unsupported):
+                    trace["failure"] = exc.code
                 status, reply = "blocked", "未执行 · " + str(exc)
             else:
                 trace["tool"] = asdict(command)
-                status, reply = self._execute(command, trace, history)
-            self.history_mode, self.asked = mode, status == "ask"
-            self.history = [{"role": "user", "content": query}, {"role": "assistant", "content": reply}]
-            return self._log(trace, before, status, reply, preview)
+                if command.name in ("watch", "favorite") and focus != self.tv.focus_id(current):
+                    trace["stage"] = "state"
+                    return self._log(trace, current, "stale", "选中的影片已变化，请重新选择")
+                status, reply = self._execute(command, trace, context)
+            return self._log(trace, current, status, reply, preview)
+
+    def snapshot(self):
+        with self.lock:
+            self.tick()
+            return Snapshot.capture(self)
+
+    def reset(self, snapshot=None):
+        """Reset in place without replacing the live TV or writing preferences."""
+        with self.lock:
+            if self.pending.locked() or self._stream is not None:
+                raise Unavailable("请在推理或录制结束后重置")
+            if snapshot is None:
+                fresh = type(self.tv)(self.tv.catalog, clock=self.tv.clock)
+                snapshot = TVEnvironment(fresh, profile=self.profile).snapshot()
+            self.tv.restore(snapshot.tv)
+            self.profile = snapshot.profile
+            self.events.clear()
+            self.events.extend(snapshot.events())
+            self._previews.clear()
+            return self.state()
+
+    @contextmanager
+    def record(self, stream):
+        """Opt-in JSONL for this interval only. The caller owns the stream."""
+        with self.lock:
+            if self._stream is not None or self.pending.locked():
+                raise Unavailable("请在推理或录制结束后开始录制")
+            start = self.snapshot()
+            self._stream = stream
+        try:
+            yield start
+        finally:
+            with self.lock:
+                self._stream = None
+
+    @classmethod
+    def replay(cls, snapshot, lines):
+        return replay(cls, snapshot, lines)
+
+    def _record(self, kind, data, *, at=None):
+        if self._stream is not None:
+            when = self.tv.clock() if at is None else at
+            self._stream.write(json.dumps({"at": when, kind: data}, ensure_ascii=False) + "\n")
+
+
+# Existing callers and archived evaluation entry points use this name.
+Session = TVEnvironment

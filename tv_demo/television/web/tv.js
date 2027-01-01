@@ -3,7 +3,7 @@ import {icon} from './icons.js';
 import {bar, clock, details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser, timecode} from './programmes.js';
 import {collection, collectionTarget, selectedProgramme, selectSubject} from './collections.js';
-import {BroadcastPlayer, drawBroadcast, liveFormat, reception, sources, visitProvider} from './broadcast.js';
+import {BroadcastPlayer, drawBroadcast, liveFormat, sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
 import {matchesChannel, mountChannelPicker} from './channel_picker.js';
@@ -12,10 +12,12 @@ const $ = id => document.getElementById(id);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const screen = $('screen'), video = $('video'), input = $('command');
 const now = () => Date.now()/1000;
-let state, stations = [], library = [], films = new Map(), featured = [], featureIndex = 0;
+let state, stations = [], library = [], films = new Map(), featured = [], featureId = '';
+const currentFeature = () => films.get(featureId) || featured[0];
 let pictureOptions, genreAliases = {};
 let platform = {}, desktopWindow;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
+const drawerTrail = [];
 let updateDial;
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
@@ -25,18 +27,34 @@ let assistantMode = 'pure', comparing = '', connected = false, loadingModel = fa
 let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = false;
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
-  if (state?.playing.mode==='broadcast') return;
+  if (state?.power!=='ON' || state.playing.mode==='broadcast') return;
   if (state?.playing?.id) return films.get(state.playing.id);
   if (drawer==='detail') return films.get(detailId);
   const selection = selectedProgramme(state?.page);
   if (selection) return films.get(selection);
+  if (selectedFilm===null) return; // A channel tile has focus, not the home feature.
   const list = $$('#browse [data-film]');
   const current = list.find(el=>el.dataset.film === selectedFilm);
   if (current) return films.get(current.dataset.film);
-  if (state?.page === 'home') return featured[featureIndex];
-  if (list.length === 1) return films.get(list[0].dataset.film);
+  if (state?.page === 'home') return currentFeature();
+  if (list.length === 1 && state.page!=='guide') return films.get(list[0].dataset.film);
 };
 const onPlayer = () => state?.page === 'player' && state?.power === 'ON';
+// Send only a visible catalogue id. Coalesce repeats from fast arrow-key moves,
+// and serialize with remote actions so a late selection cannot replace a new page.
+let queuedFocus = false;
+function syncFocus() {
+  if (queuedFocus) return;
+  queuedFocus = true;
+  commands = commands.then(async ()=>{
+    queuedFocus = false;
+    if (onPlayer() || state?.power!=='ON') return;
+    const id = activeFilm()?.id || '', rev = state.rev;
+    if (id===state.focus) return;
+    const result = await api('focus',{id,rev});
+    if (result.ok && rev===state.rev) state.focus = result.focus;
+  }).catch(problem);
+}
 const broadcast = () => onPlayer() && state.playing.mode==='broadcast';
 const station = () => stations.find(ch=>ch.channel_id===state?.playing.station);
 const channelByNumber = n => [...stations,...state.guide].find(c=>c.number===n);
@@ -109,14 +127,6 @@ function assistantReply(trace) {
   if (feature==='播放' && action==='播放' && arg) return '未播放 · 无法按片名或分类匹配'+arg;
   return trace.reply;
 }
-function modePicker() {
-  return `<div class="modePicker" role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
-    `<button data-mode="${key}" aria-pressed="${assistantMode===key}" ${processing || comparing || listening ? 'disabled' : ''}
-      title="${key==='pure'?'本机模型直接选工具，只检查格式和参数':'本机模型配合原话规则与写前审核'}">${label}</button>`).join('')}</div>`;
-}
-function modePanel() {
-  return `<section class="modePanel">${modePicker()}<p class="fine modeHelp"></p></section>`;
-}
 function refreshModes() {
   const busy = processing || !!comparing || listening;
   $$('[data-mode]').forEach(el=>{
@@ -124,22 +134,18 @@ function refreshModes() {
     el.disabled = busy;
   });
   $$('.modeHelp').forEach(el=>{
-    el.textContent = assistantMode==='pure' ? '模型直接选工具，只检查格式与参数，可能误操作模拟电视。' :
-      '规则先筛选工具，再核对模型提出的动作。部分明确请求会推理两次。';
+    el.textContent = assistantMode==='pure' ? '模型直接选择操作，可能误操作模拟电视。' :
+      '规则筛选工具，并在执行前审核模型的选择。';
   });
   $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
   const status = $('modelStatus');
-  status.dataset.short = connected ? modes[assistantMode] : loadingModel ? '加载中' : '离线';
+  status.dataset.short = connected ? '记录' : loadingModel ? '加载中' : '离线';
   status.setAttribute('aria-label',status.textContent + '，' + modes[assistantMode] + '，查看操作记录与同句对比');
 }
 function selectMode(mode) {
   if (processing || comparing || listening || !modes[mode] || mode===assistantMode) return;
   assistantMode = mode;
   refreshModes();
-  if (!drawer) {
-    message('已切换到' + modes[mode], '', false, 1500);
-    input.focus({preventScroll:true});
-  }
 }
 function assistant(show) {
   if (!show && listening) return;
@@ -150,7 +156,6 @@ function assistant(show) {
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
-$('dockModes').innerHTML = modePicker();
 refreshModes();
 function playhead() {
   if (state?.playing.mode !== 'vod' || video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
@@ -173,6 +178,10 @@ function remote(name, args = {}, notify = false) {
 }
 async function ask(text) {
   text = text.trim();
+  // The input is mounted before the first library and screen arrive. Never
+  // pair a just-submitted command with the blank focus from that interval.
+  if (!state) await firstScreen;
+  if (!state) return message('电视服务尚未连接，请稍后重试');
   if (!text || processing || comparing) return;
   const mode = assistantMode;
   processing = true;
@@ -183,7 +192,7 @@ async function ask(text) {
   $('talk').classList.add('busy');
   input.blur();
   wakeControls();
-  message(text, modes[mode] + ' · 正在理解', false, 0);
+  message(text, '正在理解', false, 0);
   await commands;
   try {
     const data = await api('agent', {text, mode, focus:activeFilm()?.id || '', playhead:playhead()});
@@ -221,8 +230,50 @@ function home() {
     <button class="basic primary" data-ui="surf">${icon('play')}随便看</button>
     <button class="basic" data-ui="import">${icon('plus')}添加本地影片</button></section>` +
     shelves(state,library,films,stations);
-  return hero(featured,featureIndex,state) + shelves(state,library,films,stations);
+  return hero(featured,currentFeature(),state) + shelves(state,library,films,stations);
 }
+// Expanded labels are an overlay. Remember the original tile so Right or
+// Back can close the rail without losing the current movie or shelf offset.
+const sidebar = document.querySelector('.sidebar');
+const sideLayout = matchMedia('(min-width:681px)');
+let fromContent;
+sidebar.addEventListener('pointerover',event=>{
+  if (sideLayout.matches && event.pointerType==='mouse' && event.target.closest('button')) {
+    sidebar.classList.add('expanded');
+  }
+});
+sidebar.addEventListener('pointerleave',()=>sidebar.classList.remove('expanded'));
+sidebar.addEventListener('click',()=>sidebar.classList.remove('expanded'));
+sidebar.addEventListener('focusin',event=>{
+  if (!sidebar.contains(event.relatedTarget)) {
+    stopTeaser();
+    fromContent = event.relatedTarget?.closest('#browse') ? event.relatedTarget : null;
+  }
+});
+function enterContent(restore) {
+  sidebar.classList.remove('expanded');
+  const previous = restore && fromContent?.isConnected && fromContent.offsetWidth ? fromContent : null;
+  const target = previous || $('browse').querySelector(
+    '#searchField,.guideTabs .current,.docFilters [aria-pressed=true],.primary,.filters .current,.tile'
+  ) || $('browse').querySelector('button');
+  if (target) focusTile(target);
+  else document.activeElement.blur();
+}
+function moveSidebar(key, here) {
+  const buttons = focusables(sidebar);
+  if (key==='ArrowRight') return enterContent(true);
+  const target = buttons[buttons.indexOf(here)+(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)];
+  if (target) target.focus({preventScroll:true});
+}
+function atLeftEdge(here) {
+  if (here===document.body) return true;
+  if (!here.closest('#browse')) return false;
+  if (here.closest('.rail')) return here===here.closest('.rail').querySelector('.tile,[data-pick]');
+  if (here.closest('.grid')) return here.getBoundingClientRect().left<=here.closest('.grid').getBoundingClientRect().left+2;
+  return here.matches('.actions button:first-child,.liveIntro button:first-of-type,.filters button:first-child,'+
+    '.guideTabs button:first-child,.docFilters button:first-child,.epgSide button');
+}
+
 function markNavigation() {
   $$('nav button').forEach(b=>{
     const current = b.dataset.page===state.page;
@@ -261,6 +312,7 @@ function stationCard(ch) {
   return stationTile(ch,state.saved_stations.includes(ch.channel_id),films);
 }
 function renderSearch() {
+  syncFocus();
   const normalize = s=>s.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const q = normalize(search);
   const matches = library.filter(item=>item.genre===genreAliases[q] ||
@@ -275,6 +327,7 @@ function renderSearch() {
 }
 function renderBrowse(focusSearch = false) {
   const root = $('browse'), page = state.page;
+  syncFocus();
   let title, detail, content;
   stopPreview();
   stopTeaser();
@@ -341,6 +394,18 @@ function scheduleChanged(next) {
   return next.guide.length!==state?.guide.length || next.guide.some((ch,i)=>
     ch.id!==state.guide[i].id || Math.abs(ch.start-state.guide[i].start)>.2);
 }
+// A refresh replaces the DOM. Keep the selected copy of a title (the same
+// film may also be on the billboard and in a different row).
+function rememberTile(el) {
+  if (!el?.closest('#browse')) return null;
+  const prop = ['pick','playGenre','channel','film','favorite','detail','hero'].find(k=>el.dataset[k]);
+  if (!prop) return null;
+  return {id:el.dataset[prop],prop,rail:el.closest('.rail')?.id || '',keyboard:el.matches(':focus-visible')};
+}
+function findTile(saved) {
+  return $$('button',$('browse')).find(b=>b.dataset[saved.prop]===saved.id &&
+    (b.closest('.rail')?.id || '')===saved.rail);
+}
 function accept(next, refresh = false) {
   if (state && next.rev < state.rev && !reconnecting) return;
   const prev = state;
@@ -384,6 +449,7 @@ function accept(next, refresh = false) {
   screen.dataset.view = next.page;
   screen.dataset.picture = next.picture_mode;
   screen.dataset.fit = next.picture_fit;
+  screen.classList.toggle('offline', !next.wifi_enabled);
   screen.classList.toggle('asleep', next.power !== 'ON');
   $('sleep').hidden = next.power === 'ON';
   if (next.power !== 'ON') {
@@ -399,14 +465,19 @@ function accept(next, refresh = false) {
   const rebuild = prev?.power!==next.power || (next.page==='guide' && prev?.wifi_enabled!==next.wifi_enabled) ||
     pageChanged || subsetChanged || favoritesChanged || prev?.keyword !== next.keyword || refresh;
   if (rebuild) {
+    const keep = favoritesChanged && !pageChanged && rememberTile(drawer==='detail'?lastFocus:document.activeElement);
     if (next.power==='ON') renderBrowse(pageChanged);
+    if (keep) {
+      const el = findTile(keep);
+      if (drawer==='detail') lastFocus = el;
+      else if (keep.keyboard) el?.focus({preventScroll:true});
+    }
     if (returning) {
       $('browse').scrollTop = browseOffset;
       $$('#browse .rail').forEach(r=>{ r.scrollLeft = railOffsets[r.id] || 0; });
-      if (previousTile) {
-        const el = $$('button',$('browse')).find(b=>b.dataset[previousTile.prop]===previousTile.id &&
-          (b.closest('.rail')?.id||'')===previousTile.rail);
-        if (el && previousTile.keyboard) el.focus({preventScroll:true});
+      if (previousTile?.keyboard) {
+        const el = findTile(previousTile);
+        if (el) focusTile(el);
       }
       previousTile = null;
     }
@@ -450,7 +521,7 @@ function accept(next, refresh = false) {
     clearLocal();
     clearNetwork();
   }
-  if (drawer === 'settings' || drawer === 'remote') updateSettings();
+  if (['settings','picture','remote','experiments'].includes(drawer)) updateSettings();
   if (drawer==='channels' && (guideChanged || favoritesChanged || prev?.channel!==next.channel || pageChanged)) {
     updateDial?.(state);
     tickBars();
@@ -468,11 +539,53 @@ const player = new BroadcastPlayer($('signalHost'), (serial,signal,width,height,
   commands = commands.then(async ()=>{
     if (!broadcast() || serial!==state.playing.serial) return;
     const data = await api('signal',{serial,signal,width,height,frames,station:channel.channel_id});
-    if (data.ok && serial===state.playing.serial) accept(data.state);
+    if (data.ok && serial===state.playing.serial) acceptSignal(data);
   }).catch(problem);
 });
 
+function acceptSignal(data) {
+  accept(data.state);
+  if (drawer!=='records' || !data.receipt) return;
+  const label = document.querySelector(`[data-receipt-serial="${data.serial}"]`);
+  if (!label) return;
+  label.textContent = receiptText(data.receipt, data.resolution);
+  // A viewer may already be reading the details when the first frame arrives.
+  // Patch the two fields in place to keep the drawer open and preserve focus.
+  const detail = label.closest('.traceProfile').querySelector('[data-trace]');
+  detail.textContent = JSON.stringify({...JSON.parse(detail.textContent),
+    receipt:data.receipt, reception:data.reception},null,2);
+}
+let localReception = '', frameWatch = 0;
+function localSignal(signal,frames) {
+  if (!onPlayer() || broadcast() || state.playing.paused || signal===localReception) return;
+  const {id,serial} = state.playing;
+  const body = {id,serial,signal,frames,width:video.videoWidth,height:video.videoHeight};
+  if (state.playing.mode==='vod' && video.readyState>=1 && !video.seeking && Number.isFinite(video.currentTime)) {
+    body.position = video.currentTime;
+  }
+  if (signal==='playing' && (video.paused || !body.width || !body.height || video.seeking)) return;
+  localReception = signal;
+  commands = commands.then(async ()=>{
+    if (serial!==state.playing.serial || id!==state.playing.id) return;
+    const data = await api('signal',body);
+    if (data.ok && serial===state.playing.serial && id===state.playing.id) acceptSignal(data);
+  }).catch(problem);
+}
+function confirmFrame() {
+  if (!video.requestVideoFrameCallback || frameWatch || localReception==='playing') return;
+  const token = playbackRequest;
+  frameWatch = video.requestVideoFrameCallback((_,info)=>{
+    frameWatch = 0;
+    if (token===playbackRequest && info.presentedFrames>0) localSignal('playing',info.presentedFrames);
+  });
+}
+function clearFrame() {
+  if (frameWatch) video.cancelVideoFrameCallback(frameWatch);
+  frameWatch = 0;
+  localReception = '';
+}
 function clearLocal() {
+  clearFrame();
   if (video.hasAttribute('src')) {
     ++playbackRequest;
     video.onloadedmetadata = null;
@@ -518,6 +631,7 @@ function syncSound() {
   paint($('soundToggle'), (broadcast()?state.muted:video.muted) || !state.volume ? 'mute' : 'sound');
   $$('input[data-setting]').forEach(el => {
     if (document.activeElement !== el) el.value = state[el.dataset.setting];
+    el.style.setProperty('--level',el.value+'%');
   });
 }
 function videoNote(text, action) {
@@ -526,8 +640,12 @@ function videoNote(text, action) {
 }
 function loadVideo() {
   const token = ++playbackRequest;
+  clearFrame();
   const p = state.playing, item = films.get(p.id);
-  if (!item) return videoNote('节目暂不可用');
+  if (!item) {
+    localSignal('failed');
+    return videoNote('节目暂不可用');
+  }
   const isLive = p.mode === 'live';
   const nextShow = isLive && films.get(p.next);
   $('nowType').textContent = isLive ? state.channel + '　·　本地轮播' + (nextShow && nextShow.id!==p.id ?
@@ -550,6 +668,7 @@ function loadVideo() {
     }
     try {
       await video.play();
+      if (token===playbackRequest) confirmFrame();
     } catch (e) {
       if (token !== playbackRequest || e.name === 'AbortError') return;
       if (e.name === 'NotAllowedError') {
@@ -558,13 +677,19 @@ function loadVideo() {
         try {
           await video.play();
           videoNote('点击开启声音', 'unlock');
-        } catch { videoNote('点击开始播放', 'unlock'); }
-      } else videoNote('视频无法播放，请检查媒体格式');
+        } catch {
+          if (token!==playbackRequest) return;
+          localSignal('unlock');
+          videoNote('点击开始播放', 'unlock');
+        }
+      } else {
+        localSignal('failed');
+        videoNote('视频无法播放，请检查媒体格式');
+      }
     }
   };
   if (video.getAttribute('src') !== item.video) {
-    $('seek').max = item.seconds || 1;
-    $('seek').value = p.position;
+    positionSlider(p.position,item.seconds || 1);
     $('elapsed').textContent = timecode(p.position);
     $('total').textContent = item.seconds ? timecode(item.seconds) : '--:--';
     video.poster = item.cover || '';
@@ -574,7 +699,14 @@ function loadVideo() {
   if (video.readyState >= 1) start();
   else video.onloadedmetadata = start;
 }
-video.onerror = () => { if (video.hasAttribute('src')) videoNote('节目文件无法打开，请切换节目'); };
+video.onerror = () => {
+  if (!video.hasAttribute('src') || !video.error) return;
+  localSignal('failed');
+  videoNote('节目文件无法打开，请切换节目');
+};
+video.onwaiting = () => {
+  if (!video.paused && !video.error && localReception==='playing') localSignal('waiting');
+};
 // WebViews can suspend media independently of the simulated TV (for instance
 // when its window is minimised). Do not report playing over a frozen frame.
 function suspended() {
@@ -583,12 +715,14 @@ function suspended() {
 }
 video.onpause = () => {
   if (suspended()) {
+    localSignal('unlock');
     paint($('playToggle'),'play');
     videoNote('继续观看','unlock');
   }
 };
 video.onplaying = () => {
-  if (onPlayer() && !state.playing.paused) {
+  if (onPlayer() && !broadcast() && !state.playing.paused) {
+    confirmFrame();
     paint($('playToggle'),'pause');
     if (!mutedByBrowser) videoNote('');
   }
@@ -614,18 +748,34 @@ video.onended = async () => {
     }, 250);
   } else if (state.playing.mode === 'vod') remote('ended', {serial:state.playing.serial});
 };
+function positionSlider(position, duration) {
+  const seek = $('seek');
+  seek.max = duration;
+  seek.value = position;
+  seek.style.setProperty('--level',100*seek.value/seek.max+'%');
+}
 function renderPosition() {
   if (!onPlayer() || broadcast() || dragging) return;
   const len = video.duration || films.get(state.playing.id)?.seconds;
   if (!Number.isFinite(len)) return;
   const t = video.currentTime;
-  $('seek').max = len;
-  $('seek').value = t;
+  positionSlider(t,len);
   $('elapsed').textContent = timecode(t);
   $('total').textContent = timecode(len);
 }
-video.ontimeupdate = renderPosition;
-$('seek').oninput = e => { dragging = true; $('elapsed').textContent = timecode(+e.target.value); wakeControls(); };
+video.ontimeupdate = () => {
+  renderPosition();
+  if (video.readyState>=2 && !video.paused && localReception!=='playing') {
+    if (video.requestVideoFrameCallback) confirmFrame();
+    else if (video.currentTime>0) localSignal('playing');
+  }
+};
+$('seek').oninput = e => {
+  dragging = true;
+  e.target.style.setProperty('--level',100*e.target.value/e.target.max+'%');
+  $('elapsed').textContent = timecode(+e.target.value);
+  wakeControls();
+};
 $('seek').onchange = e => {
   dragging = false;
   remote('seek', {position:Math.floor(+e.target.value)});
@@ -652,6 +802,9 @@ function meter(name) {
 }
 
 function updateSettings() {
+  $$('[data-profile]').forEach(el=>{
+    el.setAttribute('aria-pressed',String(state.profile[el.dataset.profile]===el.value));
+  });
   $$('[data-picture-key]').forEach(el=>{
     el.setAttribute('aria-pressed',String(state[el.dataset.pictureKey]===el.value));
   });
@@ -659,30 +812,65 @@ function updateSettings() {
   if (toggle) paint(toggle, onPlayer() && !state.playing.paused ? 'pause' : 'play');
   $$('[data-value]').forEach(b=>{ b.textContent = state[b.dataset.value]; });
   $$('[data-switch]').forEach(el=>{
-    const on = state[el.dataset.switch];
-    el.textContent = on ? '开' : '关';
-    el.classList.toggle('off', !on);
+    el.setAttribute('aria-checked', String(state[el.dataset.switch]));
   });
 }
 function setting(key, title, image) {
-  return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}"><b data-value="${key}">${state[key]}</b></label>`;
+  return `<label class="setting">${icon(image)}${title}<input data-setting="${key}" aria-label="${title}" type="range" min="0" max="100" value="${state[key]}" style="--level:${state[key]}%"><b data-value="${key}">${state[key]}</b></label>`;
 }
 function pictureSetting(key,title) {
-  return `<section class="pictureSetting"><h3>${title}</h3>
+  return `<section class="settingGroup"><h3>${title}</h3>
     <div role="group" aria-label="${title}">${pictureOptions[key].map(value=>
-      `<button data-picture-key="${key}" value="${esc(value)}">${esc(value)}</button>`).join('')}</div></section>`;
+      `<button class="entry" data-picture-key="${key}" value="${esc(value)}">${esc(value)}${icon('check')}</button>`).join('')}</div></section>`;
+}
+function picture() {
+  return pictureSetting('picture_mode','画面模式') + pictureSetting('picture_fit','播放比例');
+}
+function inputSetting(key,title,labels) {
+  return `<section class="experiment"><h3>${title}</h3>
+    <div role="group" aria-label="${title}">${Object.entries(labels).map(([value,label])=>
+      `<button data-profile="${key}" value="${value}">${label}</button>`).join('')}</div></section>`;
+}
+function menuLink(key,label,glyph,value='') {
+  return `<button class="entry menuLink" data-ui="${key}">${icon(glyph)}${label}
+    <small>${value}</small>${icon('right')}</button>`;
+}
+function switchRow(key,label,glyph,field) {
+  return `<button class="entry" data-ui="${key}" role="switch" data-switch="${field}">
+    ${icon(glyph)}${label}<span class="switch" aria-hidden="true"></span></button>`;
+}
+function experiments() {
+  return `<section class="experiment"><h3>助手模式</h3>
+    <div role="group" aria-label="助手模式">${Object.entries(modes).map(([key,label])=>
+      `<button data-mode="${key}">${label}</button>`).join('')}</div>
+    <p class="fine modeHelp"></p></section>` +
+    inputSetting('observation','助手看到的电视状态',{legacy:'原有提示',compact:'精简',full:'完整'}) +
+    inputSetting('history','对话上下文',{clarify:'仅追问',user:'上句原话',none:'不带上文'}) +
+    `<details class="notes"><summary>选项说明</summary>
+      <p>原有提示只含页面、暂停和静音状态。精简状态加入焦点和在播节目，完整状态还包含音量、画面、进度和定时。</p>
+      <p>「仅追问」在助手追问后带入上轮对话。「上句原话」只带入上一条用户指令。「不带上文」每次单独处理。</p>
+      <p>上文只限同一模式的连续对话。切换模式或使用遥控器会中断续答。</p>
+    </details>` +
+    menuLink('records','操作记录与同句对比','list');
 }
 function settings() {
-  return `<button class="entry" data-ui="timer">${icon('timer')}定时关机<small data-remaining></small></button>` +
-    setting('volume','音量','sound') + setting('brightness','亮度','sun') +
-    `<button data-ui="mute" class="entry">${icon('mute')}静音<small data-switch="muted"></small></button>
-    ${pictureSetting('picture_mode','画面模式')}${pictureSetting('picture_fit','播放比例')}
-    <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
-    <p class="fine">只影响本机电视。关闭电视 Wi-Fi 会中断网络直播，本地影片仍可播放。</p>
-    <div class="divider"></div>` +
-    btn('remote','遥控器','remote') + btn('records','电视助手与操作记录','ai') + modePanel() +
-    btn('import','添加本地影片','plus') + btn('credits','关于与节目来源','tv') +
-    btn('standby','待机','power') + btn('off','关机','power');
+  return `<section class="settingGroup"><h3>声音与画面</h3>
+      ${setting('volume','音量','sound')}
+      ${setting('brightness','亮度','sun')}
+      ${switchRow('mute','静音','mute','muted')}
+      ${menuLink('picture','画面设置','tv','<span data-value="picture_mode"></span> · <span data-value="picture_fit"></span>')}
+    </section>
+    <section class="settingGroup"><h3>设备与内容</h3>
+      ${switchRow('wifi','电视 Wi-Fi','wifi','wifi_enabled')}
+      ${menuLink('remote','遥控器','remote')}
+      ${menuLink('import','添加本地影片','plus')}
+      ${menuLink('credits','关于与节目来源','info')}
+    </section>
+    <section class="settingGroup"><h3>电源</h3>
+      ${menuLink('timer','定时关机','timer','<span data-remaining></span>')}
+      ${btn('standby','待机','moon')}${btn('off','关机','power')}
+    </section>
+    <div class="labLink">${menuLink('experiments','实验选项','lab')}</div>`;
 }
 function addMedia() {
   return '<p class="fine">把本地视频复制到片库文件夹，文件名会成为片名。推荐使用 H.264 编码的 MP4。</p>' +
@@ -747,6 +935,24 @@ function traceReply(entry) {
   if (field && changes[field]) return (field==='volume'?'音量':'亮度') + ' ' + changes[field].join(' → ');
   return assistantReply(entry);
 }
+const receiptLabels = {
+  success:'工具执行成功', ask:'等待回答', hold:'已保持原状', invalid_format:'模型输出格式错误',
+  invalid_arguments:'工具参数错误', offline:'模型未连接', stale:'电视状态已变化',
+  review_blocked:'审核拦截', unavailable:'当前状态无法执行', unsupported:'设备不支持',
+  connecting:'等待直播信号', opening:'等待播放器出画', buffering:'缓冲中', external:'需要在央视频收看',
+  needs_confirmation:'等待手动播放', network_offline:'电视网络已关闭', playing:'播放器已出画',
+  signal_failed:'直播信号失败', media_failed:'影片播放失败'
+};
+function receiptText(result,resolution) {
+  return [receiptLabels[result.code] || result.code,resolution].filter(Boolean).join(' · ');
+}
+function inputDetails(e) {
+  if (!e.profile || e.kind==='audit') return '';
+  const history = e.input_history.map(m=>(m.role==='user'?'上句原话':'助手追问')+'　'+m.content);
+  const lines = [...(history.length?history:['本轮未带上文']),e.observation,'用户：'+e.query];
+  return `<details data-input><summary>${e.result==='offline'?'待发送的输入':'本轮输入'}</summary>
+    <pre>${esc(lines.join('\n'))}</pre></details>`;
+}
 function traceDetail(entry) {
   const {comparison, replan, ...e} = entry;
   const replay = e.kind==='audit';
@@ -769,8 +975,9 @@ function traceDetail(entry) {
       '<p class="ruleHint">换台审核　原话与本机频道匹配</p>' : ''}
     ${replay ? `<p class="proposal">${auditHint(e)}</p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
-    ${e.reception ? `<p class="proposal">播放器　${esc(e.reception.channel)} · ${esc(reception[e.reception.signal])} ${esc(e.reception.resolution)}</p>` : ''}
-    <details><summary>查看详情</summary><pre>${esc(JSON.stringify(e,null,2))}</pre></details>
+    ${e.receipt && !e.preview ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}
+    ${inputDetails(e)}
+    <details><summary>查看详情</summary><pre data-trace>${esc(JSON.stringify(e,null,2))}</pre></details>
   </div>`;
 }
 function traceRows(events) {
@@ -779,7 +986,9 @@ function traceRows(events) {
     if (result) return traceDetail(result);
     return `<button class="compare" data-kind="${kind}" data-compare="${esc(entry.comparison_id)}">${title}</button>`;
   };
-  return modePanel() + `<p class="fine">${esc(modelName)} · 最近 20 次操作<br>同句对比只切换审核。换模式重跑会重新询问模型。两者都不改变现场。</p>` +
+  return `<p class="fine">${esc(modelName)} · 最近 20 次操作</p>` +
+    (events.some(e=>e.comparison_id) ? `<details class="notes"><summary>两种对比有什么区别？</summary>
+      <p>同句对比只切换审核。换模式重跑会重新询问模型。两者都在副本中执行。</p></details>` : '') +
     (events.length ? events.map(e=>`<article class="trace"><small>${clock(e.at)}</small>
       ${e.query ? `<p class="utterance">“${esc(e.query)}”</p>`:''}
       ${traceDetail(e)}
@@ -817,6 +1026,8 @@ async function compareTurn(el) {
 function closeDrawer() {
   if (!drawer) return;
   drawer = '';
+  drawerTrail.length = 0;
+  syncFocus();
   updateDial = null;
   $('shade').hidden = true;
   $('shade').removeAttribute('data-panel');
@@ -824,24 +1035,28 @@ function closeDrawer() {
   if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
   wakeControls();
 }
-async function showDrawer(key) {
+async function showDrawer(key, restore) {
   cancelDigits();
   dismissChoices();
   stopTeaser();
-  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
+  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',picture:'画面设置',experiments:'实验选项',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
   const same = drawer === key;
   if (!drawer) lastFocus = document.activeElement;
   drawer = key;
+  syncFocus();
   updateDial = null;
   wakeControls();
   $('display').inert = $('dock').inert = true;
   $('shade').hidden = false;
   $('shade').dataset.panel = key;
   $('drawerName').textContent = titles[key];
+  const up = $('drawerBack');
+  up.hidden = !drawerTrail.length;
+  if (!up.hidden) up.setAttribute('aria-label','返回' + titles[drawerTrail.at(-1).panel]);
   if (!same) {
-    $('drawer').scrollTop = 0;
-    $('drawer').querySelector('[data-ui=close]').focus({preventScroll:true});
+    content.scrollTop = 0;
+    (up.hidden ? $('drawer').querySelector('[data-ui=close]') : up).focus({preventScroll:true});
   }
   if (key === 'channels') {
     updateDial = mountChannelPicker(content,state,stations,films);
@@ -856,12 +1071,18 @@ async function showDrawer(key) {
       }
     } catch (e) { problem(e); }
   } else {
-    content.innerHTML = {settings, remote:remoteUI, credits, import:addMedia,
+    content.innerHTML = {settings, picture, experiments, remote:remoteUI, credits, import:addMedia,
       timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
     updateTimer(state);
+    if (key==='detail' && !same) content.querySelector('.primary').focus({preventScroll:true});
     if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
     updateSettings();
-    if (key === 'settings') refreshModes();
+    if (key==='experiments') refreshModes();
+    if (restore) {
+      content.scrollTop = restore.scroll;
+      const trigger = content.querySelector(`[data-ui="${restore.item}"]`);
+      if (trigger) focusTile(trigger);
+    }
   }
 }
 function schedule(minutes) {
@@ -870,12 +1091,16 @@ function schedule(minutes) {
 }
 function navigate(page) {
   closeDrawer();
-  remote('navigate', {page, keyword:page==='search' && state.page==='player' ? search : ''});
+  return remote('navigate', {page, keyword:page==='search' && state.page==='player' ? search : ''});
 }
 function back() {
   if (typed) cancelDigits();
-  else if (drawer) closeDrawer();
+  else if (drawerTrail.length) {
+    const parent = drawerTrail.pop();
+    showDrawer(parent.panel, parent);
+  } else if (drawer) closeDrawer();
   else if (!$('dock').hidden) assistant(false);
+  else if (sideLayout.matches && sidebar.contains(document.activeElement)) enterContent(true);
   else if (onPlayer()) navigate(lastBrowse);
   else if (state.page!=='home') navigate('home');
 }
@@ -907,7 +1132,12 @@ function tune(channel) {
 }
 function choose(key) {
   const item = activeFilm();
-  if (['settings','records','credits','channels','remote','import','timer'].includes(key)) return showDrawer(key);
+  if (['settings','picture','experiments','records','credits','channels','remote','import','timer'].includes(key)) {
+    if (['settings','experiments','remote'].includes(drawer) && key!==drawer) {
+      drawerTrail.push({panel:drawer, item:key, scroll:$('drawerContent').scrollTop});
+    }
+    return showDrawer(key);
+  }
   switch (key) {
     case 'assistant': return assistant(true);
     case 'dismiss': return assistant(false);
@@ -963,18 +1193,47 @@ function choose(key) {
     case 'voice': return voice();
   }
 }
-function pickFeature(i, focus) {
-  featureIndex = (i + featured.length)%featured.length;
-  selectedFilm = '';
+function showFeature(item) {
   const block = document.querySelector('.hero');
-  if (!block) return;
-  block.outerHTML = hero(featured,featureIndex,state);
-  previewFeature(featured[featureIndex]);
-  if (focus) $$('#browse [data-hero]')[featureIndex].focus({preventScroll:true});
+  if (!block || !item) return;
+  featureId = item.id;
+  if (block.querySelector('.heroScene').dataset.art!==item.id) block.outerHTML = hero(featured,item,state);
+  if ($('browse').scrollTop<=20) previewFeature(item);
 }
-$('browse').addEventListener('focusin',e=>{
-  if (e.target.dataset.film || e.target.dataset.detail) selectedFilm = e.target.dataset.film || e.target.dataset.detail;
-  else if (e.target.closest('.hero')) selectedFilm = '';
+function pickFeature(i, focus) {
+  const index = (i + featured.length)%featured.length;
+  selectedFilm = '';
+  showFeature(featured[index]);
+  syncFocus();
+  if (focus) document.querySelector('.steps [aria-pressed=true]').focus({preventScroll:true});
+}
+let hoverDelay;
+function trackSelection(el, pointer=false) {
+  clearTimeout(hoverDelay);
+  const d = el.dataset;
+  if (el.closest('.hero + .shelf .cardFrame') && !$('display').inert) {
+    // Keep the assistant and the artwork on the same title while the pointer
+    // crosses a row. Remote keys and clicks take effect immediately.
+    if (pointer && $('browse').scrollTop<=20) {
+      hoverDelay = setTimeout(()=>{
+        if (el.isConnected && el.matches(':hover') && !drawer && state.page==='home' && $('browse').scrollTop<=20) {
+          trackSelection(el);
+        }
+      },220);
+      return;
+    }
+    if (!pointer) showFeature(films.get(d.film || d.detail));
+  }
+  if (d.channel) {
+    stopTeaser();
+    selectedFilm = null;
+  } else selectedFilm = d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
+  syncFocus();
+}
+$('browse').addEventListener('focusin',e=>trackSelection(e.target));
+$('browse').addEventListener('pointerover',e=>{
+  const el = e.target.closest('[data-film],[data-detail],[data-favorite],[data-channel],[data-hero]');
+  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el,true);
 });
 document.addEventListener('click', e=>{
   if (!state) return;
@@ -1003,8 +1262,15 @@ document.addEventListener('click', e=>{
   }
   if (d.mode) return selectMode(d.mode);
   if (d.pictureKey) return remote('set_picture',{[d.pictureKey]:el.value});
+  if (d.profile) {
+    commands = commands.then(async ()=>{
+      state.profile = await api('profile',{[d.profile]:el.value});
+      updateSettings();
+    }).catch(problem);
+    return;
+  }
   if (d.playGenre) {
-    if (el.closest('#browse')) previousTile = {id:d.playGenre,prop:'playGenre',rail:'',keyboard:el.matches(':focus-visible')};
+    previousTile = rememberTile(el);
     return remote('watch',{genre:d.playGenre},true);
   }
   if (d.subject!==undefined) {
@@ -1029,31 +1295,35 @@ document.addEventListener('click', e=>{
     $('matches').querySelector('button')?.focus();
     return;
   }
-  if (d.detail) { detailId=d.detail; return showDrawer('detail'); }
+  if (d.detail) { selectedFilm=detailId=d.detail; return showDrawer('detail'); }
   if (d.favorite) {
-    const origin = drawer;
+    const origin = drawer, keyboard = el.matches(':focus-visible');
     return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
-      if (origin==='detail' && drawer==='detail') showDrawer('detail');
+      if (origin==='detail' && drawer==='detail') {
+        showDrawer('detail');
+        if (keyboard) $('drawerContent').querySelector('[data-favorite]')?.focus({preventScroll:true});
+      }
     });
   }
   if (d.film || d.channel || d.restart) {
-    if (!onPlayer()) {
-      previousTile = {id:d.film || d.channel || d.restart, prop:d.pick?'pick':d.channel?'channel':'film',
-        rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
-    }
+    if (!onPlayer()) previousTile = rememberTile(drawer==='detail'?lastFocus:el);
     closeDrawer();
   }
   if (d.restart) return remote('watch',{id:d.restart,start_over:true});
   if (d.compare) return compareTurn(el);
   if (d.ui) return choose(d.ui);
   if (d.page) {
+    const enter = sideLayout.matches && sidebar.contains(el) && el.matches(':focus-visible');
     if (d.page==='guide' && state.page!=='guide') guideSection();
     if (d.page===state.page) {
       $('browse').scrollTo({top:0,behavior:'smooth'});
       if (d.page==='library' && genre) { genre=''; renderBrowse(); }
+      if (enter) enterContent(false);
       return;
     }
-    return navigate(d.page);
+    return navigate(d.page).then(()=>{
+      if (enter && !drawer && state.page===d.page && sidebar.contains(document.activeElement)) enterContent(false);
+    });
   }
   if (d.film) return remote('watch',{id:d.film});
   if (d.channel) return tune(d.channel);
@@ -1070,6 +1340,7 @@ document.addEventListener('input', e=>{
   const k = e.target.dataset.setting;
   if (!k) return;
   const value = +e.target.value;
+  e.target.style.setProperty('--level',value+'%');
   if (k==='volume') { video.volume = value/100; player.sound(state.muted,value); }
   if (k==='brightness') $('display').style.filter = 'brightness(' + (.35 + value/100) + ')';
   $$('[data-value]').filter(x=>x.dataset.value===k).forEach(x=>{ x.textContent = value; });
@@ -1098,12 +1369,20 @@ function focusables(root) {
 }
 function focusTile(target) {
   target.focus({preventScroll:true});
-  target.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'});
+  // Repeated remote presses must never leave the highlighted row off screen.
+  const behavior = (drawer || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth';
+  target.scrollIntoView({block:'nearest',inline:'nearest',behavior});
 }
 function shelfTarget(key, here) {
   const hero = here.closest('.hero');
-  if (hero && key==='ArrowDown') return document.querySelector('.rail .tile');
-  if (hero && key==='ArrowUp') return document.querySelector('nav .current');
+  if (hero && key==='ArrowDown') {
+    const options = $$('.tile',hero.nextElementSibling);
+    return options.find(el=>el.dataset.film===featureId) || options[0];
+  }
+  if (hero && key==='ArrowUp') return document.querySelector(sideLayout.matches?'.indicators .askKey':'nav .current');
+  if (hero && key==='ArrowRight') return here.nextElementSibling ||
+    hero.querySelector('[data-hero][aria-pressed=true]') || hero.querySelector('[data-hero]') || here;
+  if (hero && key==='ArrowLeft') return here.previousElementSibling || here;
   const rail = here.closest('.rail');
   if (!rail || !here.matches('.tile')) return;
   const row = $$('.tile',rail);
@@ -1123,7 +1402,34 @@ function move(key) {
   const root = drawer ? $('drawer') : screen;
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
+  if (drawer && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
+  if (drawer==='detail') {
+    const play = root.querySelector('.primary');
+    if (key==='ArrowUp') return focusTile(here.matches('[data-restart]') ? play : root.querySelector('[data-ui=close]'));
+    if (key==='ArrowDown') return focusTile(here.closest('.drawerTop') ? play : root.querySelector('[data-restart]') || here);
+    if (here.closest('.actions')) focusTile(key==='ArrowRight' ? root.querySelector('[data-favorite]') : play);
+    return;
+  }
+  if (drawer==='settings' || drawer==='picture') {
+    // These rows form one vertical list, including the two range controls.
+    if (key==='ArrowDown' || key==='ArrowUp') {
+      const rows = focusables($('drawerContent'));
+      const from = rows.indexOf(here);
+      const top = drawerTrail.length ? $('drawerBack') : items[0];
+      const target = key==='ArrowDown' ? rows[from+1] : rows[from-1] || top;
+      if (target) focusTile(target);
+      return;
+    }
+    if (!here.closest('.drawerTop')) {
+      if (key==='ArrowLeft' && drawer==='picture') back();
+      return;
+    }
+  }
   if (!drawer) {
+    if (sideLayout.matches) {
+      if (sidebar.contains(here)) return moveSidebar(key,here);
+      if (key==='ArrowLeft' && atLeftEdge(here)) return focusTile(document.querySelector('nav .current'));
+    }
     if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
       return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
     }
@@ -1193,14 +1499,14 @@ document.addEventListener('keydown', e=>{
   }
   if (k===' ' && active.closest('#choiceGrid')) return;
   if (active?.type==='number') {
-    if (k==='Escape') { e.preventDefault(); closeDrawer(); }
+    if (k==='Escape') { e.preventDefault(); back(); }
     return;
   }
   if (active?.type==='text') {
     if (k==='Escape') {
       e.preventDefault();
       if (active===input) assistant(false);
-      else if (drawer) closeDrawer();
+      else if (drawer) back();
       else active.blur();
     }
     if (k==='Enter' && active.id==='searchField') {
@@ -1216,7 +1522,7 @@ document.addEventListener('keydown', e=>{
     }
     return;
   }
-  if (k==='Enter' && active.dataset.hero!==undefined && +active.dataset.hero===featureIndex) {
+  if (k==='Enter' && active.dataset.hero!==undefined && featured[+active.dataset.hero]===currentFeature()) {
     e.preventDefault();
     document.querySelector('.hero .primary')?.click();
     return;
@@ -1326,7 +1632,7 @@ async function refreshModel() {
   const status = $('modelStatus');
   status.classList.toggle('ready',online);
   status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') :
-    loadingModel ? '正在加载模型…' : '模型未连接';
+    loadingModel ? '正在加载…' : '助手离线';
   connected = online;
   refreshModes();
 }
@@ -1343,7 +1649,7 @@ function setLibrary(info) {
   genreAliases = info.genre_aliases || {};
   films = new Map(library.map(i=>[i.id,i]));
   featured = highlights(library,films);
-  if (featureIndex>=featured.length) featureIndex = 0;
+  if (!films.has(featureId)) featureId = '';
 }
 async function discover() {
   try {
@@ -1370,6 +1676,7 @@ async function refresh() {
     const changed = next.library_size !== library.length;
     if (changed) setLibrary(await api('library'));
     if (reconnecting || !state || changed || next.rev > state.rev || next.playing.id !== state.playing.id ||
+        next.profile.observation!==state.profile.observation || next.profile.history!==state.profile.history ||
         scheduleChanged(next)) accept(next,reconnecting || !state);
     if (changed && !onPlayer()) renderBrowse();
     if (reconnecting) message('电视已重新连接');
@@ -1387,9 +1694,9 @@ function tick() {
     $('goLive').hidden = false;
   }
   tickBars();
-  refresh();
+  return refresh();
 }
-tick();
+const firstScreen = tick();
 setInterval(tick, 1000);
 setInterval(refreshModel, 5500);
 setInterval(savePosition, 4500);

@@ -79,8 +79,21 @@ def load(parts=PARTS, only=(), root=DATA, massive=None):
     return episodes
 
 
+class ObservedTV(Television):
+    """Observe actual reads on private evaluation copies, without supplying any values."""
+    def describe(self, channel="", field=""):
+        reply = super().describe(channel, field)
+        self.read = dict(path="status", channel=channel, field=field, value=reply)
+        return reply
+
+    def timer_status(self):
+        reply = super().timer_status()
+        self.read = dict(path="timer_status", value=reply, sleep_at=self.sleep_at)
+        return reply
+
+
 def fixture(catalog, scene):
-    tv = Television(catalog, clock=lambda: EPOCH)
+    tv = ObservedTV(catalog, clock=lambda: EPOCH)
     tv.tuner.seed(SEED)
     session = Session(tv, None)
     for cmd in scene.get("setup", []):

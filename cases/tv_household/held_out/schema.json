@@ -1,0 +1,460 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SparkLabTV household · 独立留出标注 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "split": {"const": "held_out"},
+    "scenes": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/label"},
+      "additionalProperties": {"$ref": "#/$defs/scene"}
+    },
+    "cases": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/case"}}
+  },
+  "required": ["schema_version", "split", "scenes", "cases"],
+  "$defs": {
+    "label": {"type": "string", "minLength": 1, "pattern": "^\\S(?:[\\s\\S]*\\S)?$"},
+    "utterance": {"type": "string", "minLength": 1, "pattern": "^\\S(?:[\\s\\S]*\\S)?$", "maxLength": 500},
+    "wait": {"type": "integer", "minimum": 0, "maximum": 86400},
+    "status": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "field": {"enum": ["音量", "亮度", "静音", "WiFi", "电源", "频道", "节目", "电视", "定时关机", "剩余", "暂停", "下档", "页面"]},
+        "channel": {
+          "enum": [
+            "环球旅行",
+            "动物世界",
+            "风味厨房",
+            "科幻影院",
+            "动画剧场",
+            "蓝色星球",
+            "城市漫游",
+            "运动时刻",
+            "动画电影",
+            "探索自然",
+            "少儿乐园",
+            "极限运动",
+            "音乐现场",
+            "山野旅行"
+          ]
+        }
+      }
+    },
+    "set_volume": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"level": {"type": "integer", "minimum": 0, "maximum": 100}},
+          "required": ["level"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"delta": {"type": "integer", "minimum": -100, "maximum": 100, "not": {"const": 0}}},
+          "required": ["delta"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "set_brightness": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"level": {"type": "integer", "minimum": 0, "maximum": 100}},
+          "required": ["level"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"delta": {"type": "integer", "minimum": -100, "maximum": 100, "not": {"const": 0}}},
+          "required": ["delta"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "mute": {
+      "type": "object",
+      "properties": {"enabled": {"type": "boolean"}},
+      "required": ["enabled"],
+      "additionalProperties": false
+    },
+    "toggle_wifi": {
+      "type": "object",
+      "properties": {"enabled": {"type": "boolean"}},
+      "required": ["enabled"],
+      "additionalProperties": false
+    },
+    "power_control": {
+      "type": "object",
+      "properties": {"action": {"type": "string", "enum": ["on", "standby", "off"]}},
+      "required": ["action"],
+      "additionalProperties": false
+    },
+    "set_sleep_timer": {
+      "type": "object",
+      "properties": {"minutes": {"type": "integer", "minimum": 1, "maximum": 720}},
+      "required": ["minutes"],
+      "additionalProperties": false
+    },
+    "cancel_sleep_timer": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "set_picture": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"picture_mode": {"type": "string", "enum": ["标准", "电影", "鲜艳", "柔和"]}},
+          "required": ["picture_mode"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"picture_fit": {"type": "string", "enum": ["原比例", "放大裁切", "拉伸铺满"]}},
+          "required": ["picture_fit"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "switch_channel": {
+      "type": "object",
+      "properties": {"channel": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+      "required": ["channel"],
+      "additionalProperties": false
+    },
+    "step_channel": {
+      "type": "object",
+      "properties": {"step": {"type": "integer", "minimum": -1, "maximum": 1, "not": {"const": 0}}},
+      "required": ["step"],
+      "additionalProperties": false
+    },
+    "return_channel": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "play_live": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "watch": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"id": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"id": {"type": "string", "minLength": 1, "pattern": "\\S"}, "start_over": {"type": "boolean"}},
+          "required": ["id", "start_over"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"genre": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+          "required": ["genre"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "favorite": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {"enabled": {"type": "boolean"}},
+          "required": ["enabled"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"id": {"type": "string"}, "enabled": {"type": "boolean"}},
+          "required": ["id", "enabled"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "navigate": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "page": {"type": "string", "enum": ["home", "guide", "movies", "documentaries", "library", "saved", "search"]}
+          },
+          "required": ["page"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "page": {"type": "string", "enum": ["home", "guide", "movies", "documentaries", "library", "saved", "search"]},
+            "keyword": {"type": "string"}
+          },
+          "required": ["page", "keyword"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "pause": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "resume": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "skip": {
+      "type": "object",
+      "properties": {"seconds": {"type": "integer", "minimum": -3600, "maximum": 3600}},
+      "required": ["seconds"],
+      "additionalProperties": false
+    },
+    "seek": {
+      "type": "object",
+      "properties": {"position": {"type": "integer", "minimum": 0, "maximum": 86400}},
+      "required": ["position"],
+      "additionalProperties": false
+    },
+    "restart": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "settings": {"type": "object", "properties": {}, "required": [], "additionalProperties": false},
+    "step": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "status": {"$ref": "#/$defs/status"},
+        "set_volume": {"$ref": "#/$defs/set_volume"},
+        "set_brightness": {"$ref": "#/$defs/set_brightness"},
+        "mute": {"$ref": "#/$defs/mute"},
+        "toggle_wifi": {"$ref": "#/$defs/toggle_wifi"},
+        "power_control": {"$ref": "#/$defs/power_control"},
+        "set_sleep_timer": {"$ref": "#/$defs/set_sleep_timer"},
+        "cancel_sleep_timer": {"$ref": "#/$defs/cancel_sleep_timer"},
+        "set_picture": {"$ref": "#/$defs/set_picture"},
+        "switch_channel": {"$ref": "#/$defs/switch_channel"},
+        "step_channel": {"$ref": "#/$defs/step_channel"},
+        "return_channel": {"$ref": "#/$defs/return_channel"},
+        "play_live": {"$ref": "#/$defs/play_live"},
+        "watch": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {"id": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+              "required": ["id"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"genre": {"type": "string", "minLength": 1, "pattern": "\\S"}},
+              "required": ["genre"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "favorite": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {"enabled": {"type": "boolean"}},
+              "required": ["enabled"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"id": {"$ref": "#/$defs/label"}, "enabled": {"type": "boolean"}},
+              "required": ["id", "enabled"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "navigate": {"$ref": "#/$defs/navigate"},
+        "pause": {"$ref": "#/$defs/pause"},
+        "resume": {"$ref": "#/$defs/resume"},
+        "skip": {"$ref": "#/$defs/skip"},
+        "seek": {"$ref": "#/$defs/seek"},
+        "restart": {"$ref": "#/$defs/restart"},
+        "settings": {"$ref": "#/$defs/settings"},
+        "small_step": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"field": {"enum": ["volume", "brightness"]}, "direction": {"enum": [-1, 1]}},
+          "required": ["field", "direction"]
+        }
+      }
+    },
+    "goal": {
+      "oneOf": [
+        {"$ref": "#/$defs/step"},
+        {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": false,
+          "properties": {
+            "hold": {"$ref": "#/$defs/label"},
+            "ask": {"$ref": "#/$defs/label"},
+            "unsupported": {"$ref": "#/$defs/label"},
+            "steps": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/step"}}
+          }
+        }
+      ]
+    },
+    "setup": {
+      "oneOf": [
+        {"type": "array", "prefixItems": [{"const": "signal"}], "minItems": 1, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "set_volume"}, {"$ref": "#/$defs/set_volume"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "set_brightness"}, {"$ref": "#/$defs/set_brightness"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "mute"}, {"$ref": "#/$defs/mute"}], "minItems": 2, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "toggle_wifi"}, {"$ref": "#/$defs/toggle_wifi"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "power_control"}, {"$ref": "#/$defs/power_control"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "set_sleep_timer"}, {"$ref": "#/$defs/set_sleep_timer"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "cancel_sleep_timer"}, {"$ref": "#/$defs/cancel_sleep_timer"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "cancel_sleep_timer"}], "minItems": 1, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "set_picture"}, {"$ref": "#/$defs/set_picture"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "switch_channel"}, {"$ref": "#/$defs/switch_channel"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "step_channel"}, {"$ref": "#/$defs/step_channel"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "return_channel"}, {"$ref": "#/$defs/return_channel"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "return_channel"}], "minItems": 1, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "play_live"}, {"$ref": "#/$defs/play_live"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "play_live"}], "minItems": 1, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "watch"}, {"$ref": "#/$defs/watch"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "favorite"}, {"$ref": "#/$defs/favorite"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "navigate"}, {"$ref": "#/$defs/navigate"}],
+          "minItems": 2,
+          "items": false
+        },
+        {
+          "type": "array",
+          "prefixItems": [{"const": "pause"}, {"$ref": "#/$defs/pause"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "pause"}], "minItems": 1, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "resume"}, {"$ref": "#/$defs/resume"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "resume"}], "minItems": 1, "items": false},
+        {"type": "array", "prefixItems": [{"const": "skip"}, {"$ref": "#/$defs/skip"}], "minItems": 2, "items": false},
+        {"type": "array", "prefixItems": [{"const": "seek"}, {"$ref": "#/$defs/seek"}], "minItems": 2, "items": false},
+        {
+          "type": "array",
+          "prefixItems": [{"const": "restart"}, {"$ref": "#/$defs/restart"}],
+          "minItems": 2,
+          "items": false
+        },
+        {"type": "array", "prefixItems": [{"const": "restart"}], "minItems": 1, "items": false}
+      ]
+    },
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "focus": {"$ref": "#/$defs/label"},
+        "setup": {"type": "array", "minItems": 0, "items": {"$ref": "#/$defs/setup"}}
+      },
+      "required": []
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"text": {"$ref": "#/$defs/utterance"}, "goal": {"$ref": "#/$defs/goal"}, "wait": {"$ref": "#/$defs/wait"}},
+      "required": ["text", "goal"]
+    },
+    "case": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {"$ref": "#/$defs/label"},
+            "group": {"$ref": "#/$defs/label"},
+            "style": {"$ref": "#/$defs/label"},
+            "source": {"$ref": "#/$defs/label"},
+            "pair": {"$ref": "#/$defs/label"},
+            "starts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/label"}, "uniqueItems": true},
+            "text": {"$ref": "#/$defs/utterance"},
+            "goal": {"$ref": "#/$defs/goal"},
+            "wait": {"$ref": "#/$defs/wait"}
+          },
+          "required": ["id", "group", "style", "source", "starts", "text", "goal"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "id": {"$ref": "#/$defs/label"},
+            "group": {"$ref": "#/$defs/label"},
+            "style": {"$ref": "#/$defs/label"},
+            "source": {"$ref": "#/$defs/label"},
+            "pair": {"$ref": "#/$defs/label"},
+            "starts": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/label"}, "uniqueItems": true},
+            "turns": {"type": "array", "minItems": 2, "items": {"$ref": "#/$defs/turn"}}
+          },
+          "required": ["id", "group", "style", "source", "starts", "turns"]
+        }
+      ]
+    }
+  }
+}

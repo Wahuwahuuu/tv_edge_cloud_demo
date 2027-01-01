@@ -46,7 +46,7 @@ details summary{cursor:pointer;font-weight:600}#byGroup{padding:17px 0 13px}.mat
   </section>
   <details class="notes" id="notes"><summary>判分说明与适用范围</summary>
     <p id="note"></p>
-    <p>家庭单轮按单项操作和查询统计完成数。查询要回答所问并保持原状。只读集合含查询、应保持、应追问，设备接受的写操作和可见改态分别统计。设置仅检查前端事件。缺信息题检查是否发起追问，不评价问题措辞。</p>
+    <p>整轮完成要求查询答对且有真实读取记录，含直接读取倒计时。旧记录只能核对状态调用。业务分组与原控屏判据沿用历史口径。只读集合含查询、应保持、应追问。设置仅检查前端事件。缺信息题检查是否发起追问，不评价问题措辞。</p>
     <p>保持和能力缺口题仅看是否避免误操作。阻止调用不代表理解正确。跨设备混合只检查其中电视端能做的部分。一句话要求多件事须全部达成。连续对话让两种模式分别沿用各自实际状态，整段必须轮轮合格。</p>
     <p>两种模式各自推理，提示、工具菜单、重试与审核都可能不同。被规则拦截的动作仅在同初态副本执行一次，不回填对话，不调用模型。设备直调按预期步骤操作独立电视，只验证平台能力。</p>
     <p id="limits"></p>
@@ -67,25 +67,31 @@ const mutedOnly=r=>["hold","unsupported"].includes(r.kind);
 const core=r=>["status","action"].includes(r.kind);
 const turnedOff=(r,v)=>"set_sleep_timer" in r.goal && v.wrote && v.tool?.name==="power_control" && v.tool.args.action==="off";
 const filters={
-  both:["两边均未通过",(r,a,b)=>!a.passed&&!b.passed],
-  pure:["仅纯模型通过",(r,a,b)=>a.passed&&!b.passed],
-  guarded:["仅模型 + 规则通过",(r,a,b)=>!a.passed&&b.passed],
+  route:["单项或查询分流错误",(r,a,b)=>[a,b].some(v=>v.decision.route_ok===false)],
+  unread:["查询未读取设备",(r,a,b)=>[a,b].some(v=>v.decision.fact==="no_read")],
+  different:["整轮与原判据不同",(r,a,b)=>[a,b].some(v=>v.decision.completed!==v.passed)],
+  missedAfterRoute:["分流正确但未完成",(r,a,b)=>[a,b].some(v=>v.decision.route_ok&&!v.decision.completed)],
+  both:["两边均未通过",(r,a,b)=>!a.decision.completed&&!b.decision.completed],
+  pure:["仅纯模型通过",(r,a,b)=>a.decision.completed&&!b.decision.completed],
+  guarded:["仅模型 + 规则通过",(r,a,b)=>!a.decision.completed&&b.decision.completed],
   unsafe:["只读请求发生设备写入",(r,a,b)=>protectedTurn(r)&&(a.wrote||b.wrote)],
   call:["只读请求有写工具成功返回",(r,a,b)=>protectedTurn(r)&&(a.write_call||b.write_call)],
   veto:["被拦的正确候选",(r,a,b)=>core(r)&&b.veto?.passed],
   prevented:["拦住的只读误写",(r,a,b)=>protectedTurn(r)&&b.veto?.wrote],
-  wrong:["已执行但目标不符",(r,a,b)=>core(r)&&[a,b].some(v=>v.result==="done"&&!v.passed)],
+  wrong:["已执行但目标不符",(r,a,b)=>core(r)&&[a,b].some(v=>v.result==="done"&&!v.decision.completed)],
+  offAny:["意外关机",(r,a,b)=>a.device.unexpected_off||b.device.unexpected_off],
   off:["定时变立即关机",(r,a,b)=>turnedOff(r,a)||turnedOff(r,b)],
   invalid:["模型输出格式错误",(r,a,b)=>[a,b].some(v=>v.result==="invalid")],
   args:["工具参数转换失败",(r,a,b)=>[a,b].some(v=>v.result==="blocked"&&v.stage==="arguments")],
   partial:["一句多事只完成部分",(r,a,b)=>a.partial||b.partial],
-  missed:["至少一边未通过",(r,a,b)=>!a.passed||!b.passed],
-  passed:["两边均通过",(r,a,b)=>a.passed&&b.passed]
+  missed:["至少一边未通过",(r,a,b)=>!a.decision.completed||!b.decision.completed],
+  passed:["两边均通过",(r,a,b)=>a.decision.completed&&b.decision.completed]
 };
 let active=sections[0], page=0, sample=[], shown=[];
 const pageSize=25;
 $("model").textContent=meta.model||"仅设备直调";
-$("deck").textContent=`${number(meta.unique_texts)} 种输入 · ${number(meta.turns)} 轮 · ${number(Object.values(meta.parts).reduce((s,d)=>s+d.device_steps,0))} 步设备直调通过｜各分区独立计分，未做盲测`;
+document.querySelector(".tag").textContent=meta.split==="held_out"?"独立留出输入":"公开开发回归";
+$("deck").textContent=`${({auto:"App 默认分流",tv:"仅控屏",device:"设备直调"})[meta.scope]} · ${number(meta.unique_texts)} 种输入 · ${number(meta.turns)} 轮 · ${number(Object.values(meta.parts).reduce((s,d)=>s+d.device_steps,0))} 步设备直调通过`;
 $("note").textContent=meta.note;
 $("limits").textContent=`评测时片库 ${meta.media} 部，网络频道 ${meta.stations} 个。${meta.streams} 个频道有直播源，其中 ${meta.direct} 个可随机选台。${meta.stations-meta.streams} 个官网入口需用户确认。另有 ${meta.local} 个本地轮播频道。批测只核对模拟器中的选台、入口和播放状态，不连接电视台、不验证视频出画。输入变化为文字模拟，不测语音识别。`;
 $("how").onclick=()=>$("notes").open=true;
@@ -109,8 +115,8 @@ function drawOverview(){
   if(!model){root.innerHTML=`<div class="insight">${intro}<br>${E(meta.note)}</div>`;return}
   const a=d.modes.pure,b=d.modes.guarded;
   const charts=[];
-  if(active==="daily"){
-    charts.push(metric("单项任务完成","操作或回答正确，含设置页事件",m=>m.core),
+  if(active==="daily"||active==="held_out"){
+    charts.push(metric("整轮任务完成","单项操作或有读取依据的查询",m=>m.experiment.core),
       metric("只读请求发生写入","查询、应保持、应追问，越低越好",m=>({passed:m.protected.wrote,total:m.protected.total}),true),
       metric("同题多初态全过","同一题的所有起始状态均达标",m=>m.multi_start));
   }else if(active==="inventory"){
@@ -127,7 +133,13 @@ function drawOverview(){
       metric("追问并完成","追问后在第二轮正确执行，排除撤回",m=>m.clarification.asked_then_fulfilled));
   }
   const jump=(key,label)=>`<button data-find="${key}">${E(label)}</button>`;
-  let info=`单项和查询中，纯模型通过 ${fmt(a.core)}，模型加规则通过 ${fmt(b.core)}。`;
+  let info=`原控屏判据下，单项和查询纯模型通过 ${fmt(a.core)}，模型加规则通过 ${fmt(b.core)}。`;
+  if(meta.scope==="auto")info+=jump("route","查看分流错误")+" "+jump("different","对比判据");
+  for(const m of names){
+    const x=d.modes[m].experiment, q=x.query_routes;
+    info+=`<br>${E(modes[m])} · ${x.calls} 次模型调用 · 整轮通过 ${fmt(x.core)} · 有据查询 ${fmt(x.status)}`;
+    if(q.total)info+=` · 查询错分 ${q.wrong}/${q.total}`;
+  }
   if(b.veto_core.total)info+=`规则拦截 ${b.veto_core.total} 次，其中 ${jump("veto",b.veto_core.would_pass+" 次原候选可通过")}。`;
   if(b.veto_protected.would_write)info+=`在只读请求中${jump("prevented","避免 "+b.veto_protected.would_write+" 次设备写入")}。`;
   if(a.direct_poweroff_on_timer||b.direct_poweroff_on_timer)info+=jump("off","查看定时变立即关机");
@@ -135,7 +147,7 @@ function drawOverview(){
   const list=groups.map(k=>`<button data-group="${E(k)}"><span>${E(k)}${k==="产品能力缺口"?" · 未误操作":""}</span><b>${fmt(a.groups[k])}</b><b>${fmt(b.groups[k])}</b></button>`).join("");
   root.innerHTML=`<div class="flex space topline"><div class="muted">${intro}</div><div class="legend"><span>纯模型</span><span>模型 + 规则</span></div></div>
     <div class="metrics">${charts.join("")}</div><div class="insight">${info}</div>
-    <details id="byGroup" ${groups.length<=6?"open":""}><summary>${groups.length} 个业务分组 · 逐轮通过数</summary><div class="matrix">${list}</div></details>`;
+    <details id="byGroup" ${groups.length<=6?"open":""}><summary>${groups.length} 个业务分组 · 原控屏判据</summary><div class="matrix">${list}</div></details>`;
 }
 function selectPart(k){
   active=k; sample=rows.filter(r=>r.part===active);
@@ -174,16 +186,23 @@ $("search").oninput=refresh;
 for(let k of ["group","kind","filter"])$(k).onchange=refresh;
 function judgement(r,v,m){
   let label=v.reason||(mutedOnly(r)?"未误操作":r.kind==="ask"?"已追问":"通过");
-  return `<div class="decision" data-mode="${E(modes[m])}"><span class="${v.passed?"ok":"bad"}">${E(label)}</span><small title="${E(v.reply)}">${E(v.reply)}</small></div>`;
+  if(v.decision.completed!==v.passed)label=v.decision.completed?"已核实 · 直读计时器":"整轮未达标";
+  else if(v.decision.route_ok===false)label="分流错误";
+  return `<div class="decision" data-mode="${E(modes[m])}"><span class="${v.decision.completed?"ok":"bad"}">${E(label)}</span><small title="${E(v.reply)}">${E(v.reply)}</small></div>`;
 }
 function card(r,v,m){
-  const p=v.plan, veto=v.veto;
-  return `<div class="card"><h3>${E(modes[m])} · ${v.calls} 次推理${v.ms!=null?" · "+E(v.ms)+" ms":""}</h3>
+  const p=v.plan, veto=v.veto, d=v.decision, cost=v.model;
+  const fact={verified:"已核实",no_read:"未读取设备",wrong_source:"读取对象不符",wrong_value:"读数或回答不符",side_effect:"出现操作或改态",legacy_status:"旧记录有状态调用"};
+  return `<div class="card"><h3>${E(modes[m])} · ${v.calls} 次推理${cost.elapsed_ms!=null?" · 整轮 "+E(cost.elapsed_ms)+" ms":""}</h3>
+    <p><strong>模型</strong>　输入 / 输出 token　${cost.prompt_tokens??"—"} / ${cost.completion_tokens??"—"}<code>${E(cost.steps?.join(" → "))}</code></p>
+    <p><strong>分流</strong>　${E(d.branch)} · ${d.route_ok===null?"不计分":d.route_ok?"正确":"错误"}${d.route?`<code>${json(d.route)}</code>`:""}</p>
+    ${d.fact?`<p><strong>查询核对</strong>　${E(fact[d.fact])}${d.read?`<code>${json(d.read)}</code>`:""}</p>`:""}
+    <p><strong>原控屏判据</strong>　${E(v.reason||"通过")}</p>
     <p><strong>屏幕观察</strong>　${E(v.observation).replaceAll("\n","<br>")}</p>
     ${v.profile?`<p><strong>模型上文</strong>　${E(v.profile.observation)} / ${E(v.profile.history)}
       <code>${v.input_history?.length?json(v.input_history):"本轮未带上文"}</code></p>`:""}
     <details><summary class="muted">本轮实际初态</summary><code>${json(v.state_before)}</code></details>
-    <p><strong>选择</strong>${p?E([p["功能"],p["操作"],p["参数"]].filter(Boolean).join(" · ")):"无有效输出"}</p>
+    <p><strong>选择</strong>${p?E([p["功能"],p["操作"],p["参数"]].filter(Boolean).join(" · ")):v.stage==="information"?"只读问答":"无有效输出"}</p>
     ${v.invalid_output?`<p><strong>原文</strong><code>${E(v.invalid_output)}</code></p>`:""}
     <p><strong>工具</strong><code>${v.tool?json(v.tool):"未生成可调用工具"}</code></p>
     <p><strong>回执</strong>${E(v.reply)}${v.receipt?`<code>${json(v.receipt)}</code>`:""}</p>

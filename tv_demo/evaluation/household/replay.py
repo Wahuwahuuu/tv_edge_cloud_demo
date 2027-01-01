@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from tv_demo.television.device import Unavailable
 from tv_demo.television.session import TVEnvironment
-from .capture import TRACKS
+from .capture import TRACKS, arms
+from .evidence import extend
 from .judge import assess, kind_of, reference
 from .scenarios import episode_key, fixture, lines, turns
 
@@ -16,6 +17,8 @@ def prepare(episodes, catalog):
         try:
             refs[key] = reference(ep, catalog)
         except (Unavailable, ValueError, KeyError) as exc:
+            if ep["part"] == "held_out":
+                raise ValueError(f'{key} 无法完成参考步骤，请核对初态、节目目录与目标前提') from exc
             raise ValueError(f"{key} 设备直调失败，请检查用例与本机媒体目录。{exc}") from exc
     return refs
 
@@ -34,24 +37,34 @@ def recordings(episodes, root):
         raise ValueError(f"缺少 {len(wanted-found.keys())} 个场景，例如 {min(wanted-found.keys())}")
     if len({r["model"] for r in found.values()}) != 1:
         raise ValueError("本次结果混入不同模型")
+    first = next(iter(found.values()))
+    for row in found.values():
+        scope = row.get("scope", "tv")
+        if scope not in ("tv", "auto", "both") or scope != first.get("scope", "tv"):
+            raise ValueError("同一批次混入不同入口")
+        if row.get("experiment") != first.get("experiment") or row.get("profile") != first.get("profile"):
+            raise ValueError("同一批次混入不同实验配置")
     return found
 
 
-def check_capture(ep, record, catalog, *, verify_device=False):
+def check_capture(ep, record, catalog, *, verify_device=False, scope="tv"):
     key = episode_key(ep)
     device = fixture(catalog, ep["scene"])
-    if any(record[k] != v for k, v in ep.items()) or record["initial"] != device.state():
+    if any(record.get(k) != v for k, v in ep.items()) or record.get("initial") != device.state():
         raise ValueError(f"{key} 用例、初态或本机片库与采集时不同")
     script = turns(ep["case"])
+    field = arms(record.get("scope", "tv")).get(scope)
+    if not isinstance(record.get(field), dict) or set(record[field]) != set(TRACKS):
+        raise ValueError(f"{key} 缺少 {scope} 入口的完整记录")
     for mode in TRACKS:
-        stream = record["modes"][mode]
+        stream = record[field][mode]
         if len(stream) != len(script):
             raise ValueError(f"{key} {mode} 轮次不完整")
         last = record["initial"]
         for req, rec in zip(script, stream):
             tr = rec["trace"]
             wait = req.get("wait", 0)
-            if (tr["mode"] != mode or tr["query"] != req["text"] or
+            if (tr["mode"] != mode or tr.get("scope", "tv") != scope or tr["query"] != req["text"] or
                     rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
                 raise ValueError(f"{key} {mode} 发言或状态不连续")
             last = rec["after"]
@@ -60,16 +73,20 @@ def check_capture(ep, record, catalog, *, verify_device=False):
                 TVEnvironment.replay(TVEnvironment(device).snapshot(), stream)
             except ValueError as exc:
                 raise ValueError(f"{key} {mode} 设备回放失败，{exc}") from exc
+    return record[field]
 
 
-def score(episodes, catalog, refs, root=None, *, verify_device=False):
-    raw = recordings(episodes, root) if root else {}
+def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, scope=None):
+    if raw is None:
+        raw = recordings(episodes, root) if root else {}
+    if scope is None:
+        scope = "auto" if raw and next(iter(raw.values())).get("scope") == "auto" else "tv"
     rows = []
     for ep in episodes:
         case, key = ep["case"], episode_key(ep)
         record = raw.get(key)
         if record:
-            check_capture(ep, record, catalog, verify_device=verify_device)
+            modes = check_capture(ep, record, catalog, verify_device=verify_device, scope=scope)
         script = turns(case)
         for i, (turn, ref) in enumerate(zip(script, refs[key])):
             goal = turn["goal"]
@@ -79,7 +96,7 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False):
                        kind=kind_of(case, goal), device=ref["device"], modes={})
             if record:
                 for mode in TRACKS:
-                    rec = record["modes"][mode][i]
+                    rec = modes[mode][i]
                     tr = rec["trace"]
                     result = assess(goal, rec, catalog, ref["target"])
                     result.update({k: tr.get(k) for k in ("plan", "tool", "stage", "result", "reply",
@@ -95,7 +112,7 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False):
                     before = rec["before"]
                     result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
                                                                     "wifi_enabled", "sleep_at", "channel", "playing")}
-                    result["calls"] = len(tr.get("attempts", [])) or 1
+                    extend(result, rec, scope, goal, row["kind"], catalog)
                     row["modes"][mode] = result
             rows.append(row)
     model = next(iter(raw.values()))["model"] if raw else None

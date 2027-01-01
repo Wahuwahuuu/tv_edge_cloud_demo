@@ -81,14 +81,19 @@ python3 -B -m tv_demo household --device-only --sample-catalog
 
 ## 电视机指令
 
-要复现下面的整套评测，请先[准备完整的 54 部片库](docs/跨平台运行.md#按平台选包)，将媒体放在源码仓库的 `outputs/television/media/`。测试模型时还要准备 [Qwen3-0.6B 与 llama-server](docs/电视使用与开发.md#本机智能体)。
+要复现含本机媒体的整套评测，请先[准备完整的 54 部片库](docs/跨平台运行.md#按平台选包)，将媒体放在源码仓库的 `outputs/television/media/`。`household --sample-catalog` 也可用内置节目元数据。测试模型时可使用 [Qwen3-0.6B 与 llama-server](docs/电视使用与开发.md#本机智能体) 或[评测专用的兼容端点](cases/tv_household/README.md#接入模型和实验适配器)。
 
 [家庭电视指令扩展评测](cases/tv_household/README.md)包含 1,150 个家庭单轮场景、190 项片库与频道核对、66 段连续对话。另可加载 MASSIVE 1.1 的 62 条中文原话。各分区独立计分，点击[本机实测记录](docs/家庭电视指令实测.md)查看完成、误操作、拦截和多轮结果。
 
 ```bash
 # 使用本机模型和媒体，默认运行前三个分区，生成可离线筛选的 HTML 和 CSV
 python3 -B -m tv_demo household
+
+# 在相同初态下比较仅控屏与 App 默认分流
+python3 -B -m tv_demo household --scope both --sample-catalog --only READ003 READ025 DIA051 --out-dir outputs/television/paired
 ```
+
+批测默认 `--scope tv` 仅控屏，`--scope auto` 使用 App 默认分流。双入口报告在 `report/双入口对照.html`，可逐轮核对模型请求、路由、状态读取与设备回执。详见[评测与回放](cases/tv_household/README.md#双入口与分层结果)及[24 工具留出集规范](cases/tv_household/held_out/README.md)。开发集成绩不代表独立盲测。
 
 [原有快速回归集](cases/tv_commands_dev.json)覆盖 69 种说法、75 个起始场景。用同一批初态分别测试遥控器直调、纯模型和模型加规则。程序核对最终片目、页面、参数、状态或查询回执，并单列误写。测试不改正在使用的电视和观看记录。
 

@@ -143,10 +143,21 @@ export function metadata(item) {
   return [year,...tags,duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
 
-// Typeset each film title from the catalogue, including imported films.
+// Display lettering belongs to the artwork. Keep the catalogue title as text
+// so the same cards work for screen readers, imports and translated titles.
+const chargeWord = `<svg class="chargeWord" viewBox="0 0 412 72" aria-hidden="true" fill="currentColor" fill-rule="evenodd">
+  <path d="M13 0h47v16H20v40h40v16H13L0 59V13Z"/>
+  <path d="M69 0h20v27h22V0h20v72h-20V44H89v28H69Z"/>
+  <path d="M158 0h30l21 72h-21l-3.4-12h-23.2L158 72h-21Zm7.5 45h15L173 17Z"/>
+  <path d="M215 0h50l13 13v22l-12 11 15 26h-23l-19-36h19V16h-23v56h-20Z"/>
+  <path d="M298 0h49v16h-42v40h23V44h-13V30h32v42h-49l-13-13V13Z"/>
+  <path d="M356 0h56v16h-36v12h33v15h-33v13h36v16h-56Z"/>
+</svg>`;
+
 export function filmTitle(item) {
   const word = spotlight[item.id]?.[0];
-  const translated = word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
+  const translated = item.id==='charge' ? chargeWord :
+    word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
   return `<span class="lettering" data-title="${esc(item.id)}"><span>${esc(item.title)}</span>${translated}</span>`;
 }
 
@@ -202,7 +213,7 @@ export function shelves(state, library, films, stations) {
   const recent = shortHistory ? '' : shelf('继续观看','resumeRail',
     ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
-    ['精选影片',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
+    ['精选电影',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
     ['动画片',['动画']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
@@ -215,7 +226,7 @@ export function shelves(state, library, films, stations) {
     }
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
-      return shelf('继续观看与精选影片','collection0',picks.map(item=>filmCard(item,state.resume,true)).join(''),
+      return shelf('继续观看与精选电影','collection0',picks.map(item=>filmCard(item,state.resume,true)).join(''),
         all('data-history="true"','观看记录')+all('data-page="library"','浏览片库'));
     }
     const destination = {'电影':'library','纪实':'documentaries'}[genres[0]];

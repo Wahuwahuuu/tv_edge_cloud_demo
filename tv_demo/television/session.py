@@ -194,6 +194,15 @@ class TVEnvironment:
             return ok
 
     def _log(self, trace, before, result, reply):
+        if result == "done" and trace.get("tool", {}).get("name") == "search_library":
+            trace["matches"] = reply
+            terms = trace["tool"]["args"]
+            term = " · ".join(terms[k] for k in ("genre", "keyword") if k in terms)
+            if reply:
+                names = "、".join(f"《{row['title']}》" for row in reply[:6])
+                reply = f"找到 {len(reply)} 部，有{names}等。" if len(reply) > 6 else f"片库里有{names}。"
+            else:
+                reply = f"片库里没找到「{term}」。" if term else "片库里暂时没有影片。"
         s = self._state(True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
         fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
@@ -304,7 +313,8 @@ class TVEnvironment:
         try:
             planner = getattr(self.adapter, "episode_plan", None)
             proposal = None
-            if titles and planner and isinstance(self.agent, LocalAgent) and "weather_id" not in body:
+            if ((titles or catalog.personal_directory is not None) and planner
+                    and isinstance(self.agent, LocalAgent) and "weather_id" not in body):
                 proposal = planner(self.agent, query, titles, trace)
             if proposal is None and scope == "auto":
                 answer = self.assistant.respond(self.agent, trace, self.state, self.tv.clock, self._timer_status,

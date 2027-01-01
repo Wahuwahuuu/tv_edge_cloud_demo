@@ -335,6 +335,40 @@ class AssistantTests(LocalFiles):
                 self.assertEqual(call.args[1]['response_format']['type'], 'json_schema')
             return result
 
+    def test_lookup_is_read_only_and_results_are_works_not_episodes(self):
+        self.add('动画/山海奇遇/第1集.mp4')
+        self.add('动画/山海奇遇/第2集.mp4')
+        self.add('电影/山海漫游.mp4')
+        env = TVEnvironment(Television(Catalog(self.media), clock=lambda: 100))
+        before = env.state()
+        result = self.respond(env, '有什么动画片？', {'类别':'查片'}, {'检索词':'动画片'})
+        self.assertEqual(result['trace']['tool'], {'name':'search_library', 'args':{'genre':'动画片'}})
+        self.assertEqual(result['trace']['changes'], {})
+        self.assertIn('《山海奇遇》', result['reply'])
+        self.assertEqual([row['episodes'] for row in result['trace']['matches']], [2])
+        found = env.remote({'name':'search_library', 'args':{'keyword':'山海'}})
+        self.assertEqual({r['title'] for r in found['trace']['matches']}, {'山海奇遇', '山海漫游'})
+        empty = env.remote({'name':'search_library', 'args':{'keyword':'漫游','genre':'动画片'}})
+        self.assertEqual(empty['trace']['matches'], [])
+        self.assertEqual(env.state(), before)
+
+    def test_only_unambiguous_model_title_is_played(self):
+        self.add('动画/山海奇遇/第1集.mp4')
+        self.add('动画/山海奇遇/第2集.mp4')
+        self.add('电影/山海漫游.mp4')
+        env = TVEnvironment(Television(Catalog(self.media), clock=lambda: 100))
+        def watch(title):
+            return self.respond(env, '一个与片名无关的请求', {'类别':'其他'},
+                                {'操作':'播放','功能':'播放','参数':title}, scope='tv')
+        self.assertEqual(watch('奇遇')['trace']['tool']['args'], {'series':'山海奇遇'})
+        before = env.state()
+        ambiguous = watch('山海')
+        self.assertFalse(ambiguous['ok'])
+        self.assertIn('山海漫游', ambiguous['reply'])
+        self.assertEqual(before, env.state())
+        self.assertTrue(watch('漫游')['ok'])
+        self.assertEqual(env.tv.catalog.items[env.tv.movie].title, '山海漫游')
+
     def test_pure_model_selects_episode_and_parameters_in_both_scopes(self):
         for scope in ('tv', 'auto'):
             tv = Television(self.shows(), clock=lambda:0)

@@ -69,6 +69,8 @@ class Tool:
 # represented to avoid accepting mixed forms such as a level AND a delta.
 TOOLS = {
     "status": Tool("读取状态", ({}, {"field": choice(STATUS)}, {"channel": TEXT}), "read"),
+    "search_library": Tool("查询片库", ({}, {"genre": TEXT}, {"keyword": TEXT},
+                                      {"genre": TEXT, "keyword": TEXT}), "read"),
     "set_volume": Tool("调节音量", LEVEL),
     "set_brightness": Tool("调节亮度", LEVEL),
     "mute": Tool("静音", ({"enabled": BOOL},)),

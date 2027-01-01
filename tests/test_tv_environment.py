@@ -164,7 +164,8 @@ class EnvironmentTests(unittest.TestCase):
         tools = self.env.tools()
         self.assertEqual(set(tools), set(TOOLS))
         self.assertEqual({k for k, v in tools.items() if not v["legacy"]}, {"set_picture", "seek"})
-        self.assertEqual(len(tools), 24)
+        self.assertEqual(len(tools), 25)
+        self.assertEqual(tools["search_library"]["effect"], "read")
         names = json.dumps(model_tools.RESPONSE_FORMAT, ensure_ascii=False)
         for label in ("画面模式", "播放比例", "绝对跳转", "set_picture", "seek"):
             self.assertNotIn(label, names)

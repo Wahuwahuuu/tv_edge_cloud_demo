@@ -391,7 +391,7 @@ class Catalog:
             meta, seconds = {}, 0
         if not math.isfinite(seconds) or seconds < 0:
             seconds = 0
-        defaults = (path.stem, "本地", "", "本地媒体", "本地文件")
+        defaults = (path.stem, "本地", "", "", "")
         if not personal and path.parent == root:
             defaults = PROGRAMMES.get(key, defaults)
         fields = ("title", "genre", "tags", "synopsis", "credit")
@@ -492,6 +492,43 @@ class Catalog:
         if not isinstance(label, str) or not label.strip():
             return None
         return self.genre_labels.get(label.strip())
+
+    def works(self):
+        """One catalogue entry per film or series, in the same order as the shelves."""
+        for item in self.items.values():
+            if not item.show or item.id == self.series[item.show][0]:
+                yield item
+
+    def title_matches(self, label, *, series_only=False, partial=False):
+        """Match only the title argument supplied by a tool, never tags or user text."""
+        key = compact(label)
+        if not key:
+            return []
+        matches = []
+        for item in self.works():
+            if series_only and not item.show:
+                continue
+            name = compact(item.series or item.title)
+            if (key in name if partial else key == name):
+                matches.append(item)
+        return matches
+
+    def search_library(self, genre="", keyword=""):
+        """Return public identifiers and display names, without paths or viewing data."""
+        category = self.genre(genre)
+        term = compact(keyword)
+        results = []
+        for item in self.works():
+            if genre and item.genre != category:
+                continue
+            title = item.series or item.title
+            if term and not any(term in compact(s) for s in (title, item.tags, item.synopsis)):
+                continue
+            row = {"id": item.id, "title": title, "genre": item.genre}
+            if item.show:
+                row.update(show=item.show, episodes=len(self.series[item.show]))
+            results.append(row)
+        return results
 
     def matches(self, keyword):
         q = compact(keyword)

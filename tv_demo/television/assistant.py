@@ -65,7 +65,7 @@ def _infer(agent, prompt, query, **options):
 
 
 def plan_series(agent, query, titles, trace):
-    """Only when shows exist. Each decision is made by the local model.
+    """Select a read-only lookup or episode tool. Each decision is made by the local model.
 
     No user text reaches the device binder. Keep compact structured choices
     separately observable, including when control goes to the ordinary menu.
@@ -78,13 +78,20 @@ def plan_series(agent, query, titles, trace):
         steps.append(response)
         return response
 
-    group = select("电视助手，判断用户指令的类别（剧集/上下集/频道/其他）。"
+    group = select("电视助手，判断用户指令的类别（查片/剧集/上下集/频道/其他）。"
+                   "查片指询问有什么影片、能看哪些、是否有某部作品或搜索片单，只列出结果。"
                    "剧集指播放指定剧名、续看某部剧或选集。切换上一集、下一集归上下集。"
-                   "频道指电视台。其他包括单部影片、类别、暂停、继续、查询、否定、未来时间和其它控制。",
-                   query, 类别="剧集/上下集/频道/其他")["类别"]
+                   "频道指电视台。其他包括播放单部影片、按类别播放、暂停、继续、状态查询、否定、未来时间和其它控制。",
+                   query, 类别="查片/剧集/上下集/频道/其他")["类别"]
+    if group == "查片":
+        term = select("从用户的片库查询中提取检索词。只填写原话中的影片分类名、片名或主题词，"
+                      "不带字段名前缀。未限定范围时填空字符串。", query, 检索词="")["检索词"]
+        trace["series_ms"] = round((time.monotonic() - start) * 1000)
+        return {"plan": {"功能": "片库", "操作": "查询", "参数": term},
+                "order": "片库检索", "ms": trace["series_ms"]}
     action = ""
     params = {}
-    if group in ("剧集", "上下集"):
+    if titles and group in ("剧集", "上下集"):
         # Ask for presence before asking for a number. A required number alone
         # made a plain movie request turn into the first episode of a series.
         numbered = select("用户是否给出了明确的集数？选择（有/无）。请求观看指定第几集选有。"

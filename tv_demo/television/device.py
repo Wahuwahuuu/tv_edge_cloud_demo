@@ -452,15 +452,18 @@ class Television:
                 raise Unavailable("已经是最后一集" if args["step"] == 1 else "已经是第一集")
             return key
         if "series" in args:
-            title = args["series"].strip().casefold()
-            matches = [k for k, ids in catalog.series.items()
-                       if title in (k, catalog.items[ids[0]].series.casefold())]
+            title = args["series"].strip()
+            matches = ([title] if title in catalog.series else
+                       [p.show for p in catalog.title_matches(title, series_only=True)])
             if title == "当前剧" and not matches and self.last_episodes:
                 matches = [next(reversed(self.last_episodes))]
+            if not matches and title != "当前剧":
+                matches = [p.show for p in catalog.title_matches(title, series_only=True, partial=True)]
             if not matches:
                 raise Unavailable("没有找到这部剧集")
             if len(matches) != 1:
-                raise Unavailable("有多部同名剧集，请在片库选择")
+                names = "、".join(f"《{catalog.items[catalog.series[k][0]].series}》" for k in matches[:4])
+                raise Unavailable(f"找到多部剧集，想看哪一部？{names}")
             show = matches[0]
         elif current and current.show:
             show = current.show
@@ -519,6 +522,8 @@ class Television:
             raise Unavailable("请先打开电视")
         if name == "status":
             return self.describe(args.get("channel", ""), args.get("field", ""))
+        if name == "search_library":
+            return self.catalog.search_library(**args)
         if name in HARDWARE:
             reply = self._hardware(name, args)
         elif name == "set_picture":

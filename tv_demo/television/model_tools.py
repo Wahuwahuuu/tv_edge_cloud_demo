@@ -118,18 +118,25 @@ def watch_target(catalog, label):
     """Validate the complete argument selected by the model for 播放."""
     if label.startswith("《") and label.endswith("》"):
         label = label[1:-1].strip()
-    matches = [item.id for item in catalog.items.values()
-               if label.casefold() in (item.id.casefold(), item.title.casefold())]
+    # An explicit file or full episode title can address one specific episode.
+    matches = catalog.title_matches(label)
+    files = [item for item in catalog.items.values() if label.casefold() == item.id.casefold()
+             or (item.show and label.casefold() == item.title.casefold())]
+    matches.extend(item for item in files if item not in matches)
+    if not matches:
+        genre = catalog.genre(label)
+        if genre:
+            return Command("watch", {"genre": genre})
+        matches = catalog.title_matches(label, partial=True)
     if len(matches) > 1:
-        raise Unavailable("片库中有多部同名影片，请在搜索里选择")
-    if matches:
-        return Command("watch", {"id": matches[0]})
-    if any(catalog.items[ids[0]].series.casefold() == label.casefold() for ids in catalog.series.values()):
-        return Command("watch", {"series": label})
-    genre = catalog.genre(label)
-    if genre:
-        return Command("watch", {"genre": genre})
-    return None
+        names = "、".join(f"《{p.series or p.title}》" for p in matches[:4])
+        raise Unavailable(f"找到多部同名或相近的作品，想看哪一部？{names}")
+    if not matches:
+        return None
+    item = matches[0]
+    if item.show and item not in files:
+        return Command("watch", {"series": item.series})
+    return Command("watch", {"id": item.id})
 
 
 def _ordinal(label):
@@ -168,6 +175,12 @@ def series_command(action, params):
 def resolve(plan, catalog, focus=""):
     """Bind only the model-selected tool. Reject invalid arguments without guessing."""
     feature, action, arg = (plan[key] for key in ("功能", "操作", "参数"))
+    if feature == "片库" and action == "查询" and isinstance(arg, str):
+        term = arg.strip()
+        if len(term) > 100:
+            raise Unavailable("搜索词不能超过 100 个字")
+        field = "genre" if catalog.genre(term) else "keyword"
+        return Command("search_library", {field: term} if term else {})
     if feature == "剧集":
         return series_command(action, arg)
     kind = ARGUMENTS.get((feature, action))

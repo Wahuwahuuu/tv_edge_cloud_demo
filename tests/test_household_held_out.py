@@ -31,7 +31,8 @@ class AnnotationsTests(unittest.TestCase):
         schema = json.loads((DATA / "held_out" / "schema.json").read_text(encoding="utf-8"))
         defs = schema["$defs"]
         goals = defs["step"]["properties"]
-        self.assertEqual(set(goals) - {"small_step"} | {"ask", "hold"}, set(TOOLS))
+        # The frozen v1 labels cover the original 24 tools, not library lookup.
+        self.assertEqual(set(goals) - {"small_step"} | {"ask", "hold"}, set(TOOLS) - {"search_library"})
         self.assertEqual(defs["status"]["properties"]["field"]["enum"], list(FIELDS))
         scenes = json.loads((DATA / "scenes.json").read_text(encoding="utf-8"))
         self.write(dict(self.data, scenes=scenes, cases=[c for p in PARTS for c in lines(DATA / (p + ".jsonl"))]))

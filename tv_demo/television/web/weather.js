@@ -28,10 +28,10 @@ function forecast(trace) {
 }
 
 // Search submits only text from this visible form. Loading the drawer never looks up a city.
-export function mountWeather(host, trace, saved, api, pick) {
+export function mountWeather(host, trace, saved, findCities, pick) {
   if (trace?.info.forecast) {
     host.innerHTML = forecast(trace);
-    host.querySelector('[data-repick]').onclick = ()=>mountWeather(host,{query:trace.query,info:{}},saved,api,pick);
+    host.querySelector('[data-repick]').onclick = ()=>mountWeather(host,{query:trace.query,info:{}},saved,findCities,pick);
     return;
   }
   const question = trace ? '想查哪个城市的天气？' : '选择常用城市';
@@ -60,7 +60,7 @@ export function mountWeather(host, trace, saved, api, pick) {
     rows.replaceChildren();
     status.textContent = '正在查找…';
     try {
-      const {cities} = await api('weather',{city});
+      const {cities} = await findCities(city);
       if (!form.isConnected) return;
       status.textContent = cities.length ? '请选择城市' : '没有找到，可以试试城市全名或英文名';
       for (const place of cities) {

@@ -10,7 +10,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tv_demo.television.catalog import PROGRAMMES
-from tv_demo.television.server import HOME, MODEL
+from tv_demo.television.server import HOME, MODEL, WEB_ASSETS
 
 DATA = "outputs/television"
 MODEL_LICENSE = Path("docs/licenses/Qwen3-0.6B-GGUF-LICENSE.txt")
@@ -30,8 +30,6 @@ MODULES = {
     "tv_demo/television": "__init__ agent assistant broadcasts catalog channel_review desktop device live_stream "
                           "model_tools observation receipt server session tools trajectory weather",
 }
-WEB = ("broadcast.js channel_picker.js collections.css collections.js guide.js icons.js index.html "
-       "logo.svg programmes.js television.css timer.js tv.css tv.js weather.js").split()
 APP_FILES = ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV")
 
 
@@ -39,7 +37,7 @@ def software(targets):
     for directory, names in MODULES.items():
         for name in names.split():
             yield ROOT / directory / (name + ".py")
-    for name in WEB:
+    for name in WEB_ASSETS:
         yield ROOT / "tv_demo/television/web" / name
     if "windows-x64" in targets:
         yield ROOT / "scripts/start-tv.cmd"

@@ -247,6 +247,6 @@ export function mountGuide(host, next, films, stations) {
     align();
   });
   // Browsing is not a tune. Only the selected row's click/Enter handler
-  // in tv.js can replace the station. Focus does not own the decoder.
+  // in browse.js can replace the station. Focus does not own the decoder.
   align();
 }

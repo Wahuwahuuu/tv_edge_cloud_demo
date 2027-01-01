@@ -59,6 +59,13 @@ try {
   select('header [data-ui="settings"]').click();
   await verify('日常设置',()=>select('#drawer [data-setting="volume"]') &&
     select('#drawer [data-ui="developer"]') && !select('#drawer [data-mode],#drawer [data-profile],#dock [data-mode]'));
+  // A second controller changes the actual TV. The open settings panel must
+  // follow the next device snapshot without a click or a local value override.
+  const other=await fetch('/api/remote',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:'set_volume',args:{level:32}})});
+  if (!other.ok) throw Error('second controller failed');
+  await verify('外部遥控同步',()=>select('#drawer [data-setting=volume]').value==='32' &&
+    select('#drawer [data-value=volume]').textContent==='32');
   setValue('#drawer [data-setting="volume"]','37','change');
   await verify('音量',async()=> (await json('state')).volume===37);
   select('#drawer [data-ui="picture"]').click();
@@ -113,7 +120,20 @@ try {
   select('#drawer [data-ui=remote]').click();
   select('[data-hand=settings]').click();
   await verify('遥控器返回原设置',()=>select('#drawer [data-ui=remote]:focus') && select('#drawerBack').hidden);
-  select('#drawer [data-ui=close]').click();
+  select('#drawer [data-ui=timer]').click();
+  select('#drawer [data-minutes="30"]').click();
+  await verify('定时关机标记',async()=>select('#shade').hidden && !select('header .timerBadge').hidden &&
+    (await json('state')).sleep_at!=null);
+  select('header .timerBadge').click();
+  await verify('首页查看定时',()=>select('#drawer [data-remaining]')?.textContent.includes(':') &&
+    !select('#drawer [data-ui=cancelTimer]').hidden);
+  select('#drawer [data-ui=cancelTimer]').click();
+  await verify('取消定时同步',async()=>select('#shade').hidden && select('header .timerBadge').hidden &&
+    (await json('state')).sleep_at==null);
+  press('/');
+  await verify('快捷键打开助手',()=>!select('#dock').hidden && select('#command:focus'));
+  press('Escape');
+  await verify('退出助手',()=>select('#dock').hidden);
   select('header [data-ui="remote"]').click();
   await verify('遥控器本体',()=>select('#drawer [data-hand=ok]') &&
     !select('#drawer [data-ui=timer],#drawer [data-ui=surf],#drawer .keys,#drawer .setting'));

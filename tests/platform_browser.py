@@ -93,7 +93,7 @@ def check(root, serve=False):
                 raise TimeoutError("Browser did not return a result")
             result = http.result
             print(desktop.target(), "·", " / ".join(result["checks"]), flush=True)
-            if result["error"] or len(result["checks"]) != 48:
+            if result["error"] or len(result["checks"]) != 54:
                 raise AssertionError(result["error"] or "Incomplete UI check")
             if json.loads(tv.preferences.read_text(encoding="utf-8"))["volume"] != 37:
                 raise AssertionError("Preference did not persist")

@@ -29,6 +29,14 @@ from .session import TVEnvironment
 
 HOME = desktop.data_home()
 WEB = Path(__file__).with_name("web")
+# Only these assets are served and included in portable builds.
+WEB_ASSETS = (
+    "index.html", "logo.svg", "tv.css", "television.css", "collections.css",
+    "tv.js", "api.js", "ui.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
+    "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "collections.js",
+    "guide.js", "icons.js", "programmes.js", "timer.js", "weather.js",
+)
+WEB_PATHS = {"/" + name for name in WEB_ASSETS}
 MODEL = "Qwen3-0.6B-Q8_0"
 HOST = "127.0.0.1"
 # Windows may map .js to text/plain in the registry. Browsers require an
@@ -195,9 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(events)
         if path.startswith("/media/"):
             return self._file(catalog.files.get(path), cache=True)
-        if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
-                    "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css",
-                    "/collections.js", "/collections.css", "/channel_picker.js", "/weather.js"):
+        if path == "/" or path in WEB_PATHS:
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 

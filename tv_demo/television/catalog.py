@@ -159,6 +159,8 @@ class Programme:
     season: int = 0
     episode: int = 0
     personal: bool = False
+    title_art: str = ""
+    backdrop: str = ""
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,7 @@ class Catalog:
         if self.personal_directory:
             self._scan(self.personal_directory, personal=True)
         self._scan(self.directory, personal=self.personal_only)
+        self._display_art()
         if self.personal_directory and len(self.items) != before:
             # A rescan can append personal items after already loaded stock.
             self.items = dict(sorted(self.items.items(), key=lambda row: not row[1].personal))
@@ -232,6 +235,24 @@ class Catalog:
         if not self.channel_aliases or len(self.channels) != previous_channels:
             self.channel_aliases = self._aliases()
         return len(self.items) - before
+
+    def _display_art(self):
+        """Local artwork can decorate both shelves without altering stock media."""
+        local = self.directory if self.personal_only else self.personal_directory
+        if not local or local.is_symlink():
+            return
+        folder = local / ".titles"
+        available = folder.is_dir() and not folder.is_symlink()
+        urls = {}
+        for key, item in self.items.items():
+            name = item.show or key
+            if name not in urls:
+                image = cover(folder / name) if available else None
+                scene = cover(folder / (name + ".backdrop")) if available else None
+                urls[name] = (self._url(image) if image else "", self._url(scene) if scene else "")
+            title_art, backdrop = urls[name]
+            if (item.title_art, item.backdrop) != (title_art, backdrop):
+                self.items[key] = replace(item, title_art=title_art, backdrop=backdrop)
 
     def _scan(self, root, *, personal):
         priority = {} if personal else {k: i for i, k in enumerate(PROGRAMMES)}

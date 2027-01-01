@@ -45,6 +45,29 @@ class LocalFiles(unittest.TestCase):
 
 
 class LibraryTests(LocalFiles):
+    def test_private_title_art_and_still_do_not_replace_the_cover_or_ship_with_stock(self):
+        stock = self.home / 'media'
+        stock.mkdir()
+        (stock / 'spring.mp4').touch()
+        self.add('动画/片名/01.mp4')
+        self.add('动画/片名/02.mp4')
+        poster = self.add('动画/片名/cover.jpg')
+        cat = Catalog(stock, personal_directory=self.media)
+        show, episodes = next(iter(cat.series.items()))
+        title = self.add('.titles/' + show + '.png')
+        wide = self.add('.titles/' + show + '.backdrop.jpg')
+        extra = self.add('.titles/spring.webp')
+        self.assertEqual(cat.discover(), 0)
+        self.assertEqual(len(cat.items), 3)
+        for k in episodes:
+            ep = cat.items[k]
+            self.assertEqual(cat.files[ep.cover], poster)
+            self.assertEqual(cat.files[ep.title_art], title)
+            self.assertEqual(cat.files[ep.backdrop], wide)
+            self.assertNotIn('media_sensitive', ep.title_art)
+        self.assertEqual(cat.files[cat.items['spring'].title_art], extra)
+        self.assertFalse(Catalog(stock).items['spring'].title_art)
+
     def test_default_roots_and_explicit_directory(self):
         with patch.object(desktop, 'PROJECT_ROOT', self.root), patch.object(server, 'HOME', self.home):
             self.add('动画片/剧名/cover.jpg')

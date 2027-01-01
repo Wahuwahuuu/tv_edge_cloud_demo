@@ -12,10 +12,10 @@ const selected = {movies:'',documentaries:''};
 let topic = '';
 
 function feature(item, state, movie) {
-  return `<div class="collectionArt">${art(item)}</div>
+  return `<div class="collectionArt">${art(item,'hero')}</div>
     <div class="collectionInfo">
       ${movie?'<h1>电影</h1>':''}
-      <h2 class="${item.title.length>8?'long':''}">${movie || item.personal ? filmTitle(item) : esc(item.title)}</h2>
+      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${movie || item.personal || item.title_art ? filmTitle(item) : esc(item.title)}</h2>
       <div class="meta">${metadata(item)}</div>
       ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}

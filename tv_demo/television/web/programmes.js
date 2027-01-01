@@ -16,8 +16,10 @@ function duration(seconds) {
   return s ? (s >= 60 ? Math.floor(s/60) + ' 分 ' : '') + (s%60 ? s%60 + ' 秒' : '') : '';
 }
 
-export function art(item) {
-  return item.cover ? `<img loading="lazy" src="${esc(item.cover)}" alt="" draggable="false">` :
+export function art(item, mode='cover') {
+  const url = (['hero','still'].includes(mode) && item.backdrop) || item.cover;
+  const loading = mode==='hero' ? 'fetchpriority="high"' : mode==='visible' ? 'loading="eager"' : 'loading="lazy"';
+  return url ? `<img ${loading} src="${esc(url)}" alt="" draggable="false">` :
     `<video src="${esc(item.video)}#t=0.1" aria-hidden="true" preload="metadata" muted playsinline></video>`;
 }
 export function bar(value) {
@@ -26,16 +28,22 @@ export function bar(value) {
 export function airBar(ch, item) {
   return `<span class="bar"><i data-air="${ch.start}" data-len="${item.seconds}"></i></span>`;
 }
-export function filmCard(item, resume, poster=false) {
+export function filmCard(item, resume, poster=false, visible=false) {
   const previous = item.previous || item;
   const progress = resume[previous.id];
   const caption = item.previous ? '上次看到 第'+previous.season+'季 第'+previous.episode+'集' :
     progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
-  const length = item.count ? `<span class="timeTag">共 ${item.count} 集</span>` : item.seconds > 0 ? `<span class="timeTag">${timecode(item.seconds)}</span>` : '';
+  // Use the printed poster on the opening shelf. A clean still leaves room
+  // for separate lettering, progress and episode numbers in the grid.
+  const printed = poster && item.cover && item.backdrop && (!item.show || item.count);
+  const image = visible ? 'visible' : poster ? 'cover' : 'still';
+  const title = printed ? '' : poster || item.title_art ? filmTitle(item,!visible) : esc(item.title);
+  const length = item.count ? `共 ${item.count} 集` : item.seconds > 0 ? timecode(item.seconds) : '';
+  const inline = image==='still' && item.backdrop && length;
   return `<div class="cardFrame">
-    <button class="tile" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}" title="${esc(item.synopsis || item.summary)}">
-    ${art(item)}<span class="tileInner">${length}
-      <span class="tileTitle">${poster?filmTitle(item):esc(item.title)}</span><span class="tileSub">${esc(caption)}</span>
+    <button class="tile${printed?' printed':''}" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}" title="${esc(printed?item.title:item.synopsis || item.summary)}">
+    ${art(item,image)}<span class="tileInner">${length && !inline ? `<span class="timeTag">${length}</span>` : ''}
+      ${title ? `<span class="tileTitle">${title}</span>` : ''}<span class="tileSub">${esc(caption)}${inline?' · '+length:''}</span>
       ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
     </span></button>
     <button class="cardInfo" data-detail="${esc(item.id)}" title="影片详情 · I"
@@ -161,7 +169,12 @@ const chargeWord = `<svg class="chargeWord" viewBox="0 0 412 72" aria-hidden="tr
   <path d="M356 0h56v16h-36v12h33v15h-33v13h36v16h-56Z"/>
 </svg>`;
 
-export function filmTitle(item) {
+export function filmTitle(item, lazy=false) {
+  // Individual history rows still need their explicit season and episode.
+  if (item.title_art && (!item.show || item.title===item.series)) {
+    return `<span class="titleArt"><img ${lazy?'loading="lazy"':'fetchpriority="high"'} src="${esc(item.title_art)}"
+      draggable="false" alt=""><span>${esc(item.title)}</span></span>`;
+  }
   const word = spotlight[item.id]?.[0];
   const translated = item.id==='charge' ? chargeWord :
     word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
@@ -183,9 +196,9 @@ export function hero(featured, item, state) {
   const choices = featured.map((p,i)=>`<button data-hero="${i}" aria-label="推荐 ${esc(p.title)}"
       aria-pressed="${p===item}" title="${esc(p.title)}"></button>`).join('');
   return `<section class="hero" aria-label="精选影片">
-    <div class="heroScene" data-art="${esc(item.id)}">${art(item)}</div>
+    <div class="heroScene" data-art="${esc(item.id)}"${item.backdrop?' data-still':''}>${art(item,'hero')}</div>
     <div class="heroText">
-      <h1 class="${item.title.length>7?'long':''}">${filmTitle(item)}</h1>
+      <h1 class="${!item.title_art && item.title.length>7?'long':''}">${filmTitle(item)}</h1>
       <div class="meta">${metadata(item)}</div>
       ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
@@ -238,13 +251,13 @@ export function shelves(state, library, films, stations) {
     }
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
-      return shelf('继续观看与精选电影','collection0',picks.map(item=>filmCard(item,state.resume,true)).join(''),
+      return shelf('继续观看与精选电影','collection0',picks.map((item,k)=>filmCard(item,state.resume,true,k<6)).join(''),
         all('data-history="true"','观看记录')+all('data-page="library"','浏览片库'));
     }
     const destination = {'电影':'library','纪实':'documentaries'}[genres[0]];
     const link = destination ? `data-page="${destination}"` : `data-category="${genres[0]}"`;
     const shuffle = genres[0]==='动画' ? `<button class="surf" data-play-genre="动画">${icon('shuffle')}随便看</button>` : '';
-    return shelf(title, 'collection'+i, entries.map(item=>filmCard(item,state.resume,i===0)).join(''),
+    return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,i===0,i===0 && k<6)).join(''),
       shuffle+all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
@@ -256,8 +269,8 @@ export function details(item, state) {
   const progress = state.resume[item.id];
   return `<div class="filmDetail">
     <div class="detailArt">
-      ${art(item)}
-      <h2 class="${item.title.length>8?'long':''}">${filmTitle(item)}</h2>
+      ${art(item,'hero')}
+      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${filmTitle(item)}</h2>
       ${featureActions(item,state,true)}
     </div>
     <div class="detailBody">

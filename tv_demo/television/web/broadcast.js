@@ -1,13 +1,14 @@
 import {icon} from './icons.js';
 import {esc, pad} from './programmes.js';
 
-// Prefer native HLS. Other browsers can consume a stream from the local
-// FFmpeg process by channel ID and source index, never a caller-supplied URL.
+const mp4Type = 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"';
+// Default fallback and explicit format overrides. The local endpoint only
+// accepts a station ID and source index, never a caller-supplied URL.
 export function liveFormat(video, {ffmpeg,live_format:mode='auto'}={}, native=true) {
   if ((mode==='hls' || mode==='auto') && native && (video.canPlayType('application/vnd.apple.mpegurl') ||
       video.canPlayType('application/x-mpegURL'))) return 'hls';
   if (!ffmpeg || mode==='hls') return '';
-  if (mode!=='webm' && video.canPlayType('video/mp4; codecs="avc1.4d401f, mp4a.40.2"')) return 'mp4';
+  if (mode!=='webm' && video.canPlayType(mp4Type)) return 'mp4';
   if (mode!=='mp4' && video.canPlayType('video/webm; codecs="vp8, opus"')) return 'webm';
   return '';
 }
@@ -22,8 +23,64 @@ export function sources(stations, ids) {
   return ids.map(id=>stations.find(s=>s.channel_id===id)).filter(Boolean);
 }
 
+// The connection belongs to the element. Moving it between the guide,
+// full screen and standby must not restart either the fetch or the decoder.
+const fragments = new WeakMap();
+function accelerated(station) {
+  const platform = station.platform;
+  return platform?.live_format==='auto' && platform.fast_channels?.includes(station.channel_id)
+    && window.MediaSource?.isTypeSupported(mp4Type);
+}
+function streamFragments(video, url) {
+  const source = new MediaSource();
+  const objectURL = URL.createObjectURL(source);
+  const controller = new AbortController();
+  const {signal} = controller;
+  const fail = () => {
+    if (signal.aborted) return;
+    video.dataset.streamFailed = '1';
+    video.dispatchEvent(new Event('error'));
+    fragments.get(video)?.();
+  };
+  fragments.set(video,()=>{
+    fragments.delete(video);
+    controller.abort();
+    URL.revokeObjectURL(objectURL);
+  });
+  source.addEventListener('sourceopen', async ()=>{
+    try {
+      const response = await fetch(url,{signal,cache:'no-store'});
+      if (!response.ok) return fail();
+      const reader = response.body.getReader();
+      const buffer = source.addSourceBuffer(mp4Type);
+      buffer.onerror = fail;
+      const update = fn => new Promise(resolve=>{
+        buffer.onupdateend = resolve;
+        fn();
+      });
+      let started = false;
+      while (!signal.aborted) {
+        const {value,done} = await reader.read();
+        if (done) return fail();
+        await update(()=>buffer.appendBuffer(value));
+        if (signal.aborted || !buffer.buffered.length) continue;
+        const start = buffer.buffered.start(0);
+        if (!started && start > .05 && !video.currentTime) video.currentTime = start;
+        started = true;
+        // WebKit may suspend a hidden, silent decoder. Keep a bounded live
+        // window even when no playhead is advancing.
+        const end = buffer.buffered.end(buffer.buffered.length-1);
+        if (end-video.currentTime>32 && (document.hidden || video.paused)) video.currentTime = end-5;
+        if (video.currentTime-start > 35) await update(()=>buffer.remove(0,video.currentTime-15));
+      }
+    } catch { fail(); }
+  },{once:true});
+  video.src = objectURL;
+}
+
 export function dropDecoder(node) {
   if (!node) return;
+  fragments.get(node)?.();
   node.pause();
   node.removeAttribute('src');
   node.load();
@@ -38,22 +95,27 @@ export function releaseBroadcast() {
   dropDecoder(held);
   held = null;
 }
-export function holdBroadcast(player) {
+export function holdBroadcast(player, switching=false) {
   const v = player?.video;
-  if (!v || v.error || v.ended) return;
+  if (!v || v.error || v.ended || v.dataset.streamFailed) return;
+  if (switching && held?.readyState>=2 && v.readyState<2) return;
   releaseBroadcast();
   player.sound(true,0);
   held = player.detach();
   document.getElementById('standbyStream').append(held);
   expiry = setTimeout(releaseBroadcast,20000);
 }
+export function heldStation() {
+  return held && !held.error && !held.ended && !held.dataset.streamFailed ? held.dataset.station : '';
+}
 export function resumeBroadcast(channel) {
   const v = held;
   if (!v) return;
-  if (v.error || v.ended || v.dataset.station!==channel?.channel_id) {
+  if (v.error || v.ended || v.dataset.streamFailed) {
     releaseBroadcast();
     return;
   }
+  if (v.dataset.station!==channel?.channel_id) return;
   clearTimeout(expiry);
   held = null;
   return v;
@@ -91,12 +153,13 @@ export class BroadcastPlayer {
       this.video.muted = muted;
     }
   }
-  watch(station, key, {preview, index=0, reconnected=false, native=true}={}) {
+  watch(station, key, {preview, index=0, reconnected=false, native=true, fast=true}={}) {
     this.close();
     this.key = key;
     if (preview) index = Number(preview.dataset.streamIndex);
     const v = preview || document.createElement('video');
-    const format = preview?.dataset.streamFormat || liveFormat(v,station.platform,native);
+    const format = preview?.dataset.streamFormat ||
+      (fast && native && accelerated(station) ? 'fmp4' : liveFormat(v,station.platform,native));
     if (!format || !station.streams[index]) {
       this.report(key,'unsupported');
       return;
@@ -113,7 +176,7 @@ export class BroadcastPlayer {
     this.sound(this.muted,this.volume);
     this.host.append(v);
     let previous = null, shown = false, status = '', last = 0, size = '';
-    let initialFrame, presented, sampled = false;
+    let initialFrame, presented, sampled = false, resumed = false;
     // The same HTMLVideoElement can return to this owner on a later tune.
     const owner = this.owner = Symbol();
     const alive = () => this.owner===owner;
@@ -124,13 +187,17 @@ export class BroadcastPlayer {
     };
     const fail = () => {
       if (!alive()) return;
+      if (format==='fmp4') {
+        send(shown ? 'waiting' : 'tuning');
+        return this.watch(station,key,{index,fast:false});
+      }
       if (!shown && format==='hls' && v.error?.code===4 && liveFormat(v,station.platform,false)) {
         return this.watch(station,key,{index,native:false});
       }
       // After seeing a picture keep the same station, even for a random tune.
       if (shown && !reconnected) {
         send('waiting');
-        return this.watch(station,key,{index,reconnected:true,native:format==='hls'});
+        return this.watch(station,key,{index,reconnected:true,native:format==='hls',fast:false});
       }
       if (index+1 < station.streams.length) return this.watch(station,key,{index:index+1,native:format==='hls'});
       this.close();
@@ -138,13 +205,14 @@ export class BroadcastPlayer {
     };
     const arm = () => {
       clearTimeout(this.deadline);
-      if (!document.hidden) this.deadline = setTimeout(fail, 22000);
+      if (!document.hidden) this.deadline = setTimeout(fail, format==='fmp4' && !shown ? 8500 : 22000);
     };
     // A hidden WebKit window may stop receiving compositor callbacks.
     this.onVisibility = ()=>{
       if (!alive()) return;
       if (document.hidden) clearTimeout(this.deadline);
       else if (!v.paused) arm();
+      else if (status!=='unlock') this.start?.();
     };
     document.addEventListener('visibilitychange',this.onVisibility);
     const progress = (time,frames)=>{
@@ -159,6 +227,7 @@ export class BroadcastPlayer {
       // Require a moving *decoded* picture. A 200 response, a play promise,
       // loaded metadata or the first still frame alone is not reception.
       shown = true;
+      resumed = false;
       if (performance.now()-last>900 || status!=='playing') {
         last = performance.now();
         arm();
@@ -184,11 +253,21 @@ export class BroadcastPlayer {
     v.onpause = ()=>{
       if (alive() && v.paused && !v.error && !v.ended) {
         clearTimeout(this.deadline);
+        // Explicit TV pause detaches the element. A hidden window can
+        // suspend it independently, without a remote command or a lock.
+        if (document.hidden) return;
+        if (!resumed && (v.muted || !v.volume)) {
+          resumed = true;
+          return this.start?.();
+        }
         send('unlock');
       }
     };
     v.onerror = v.onended = fail;
-    if (!preview) v.src = src;
+    if (!preview) {
+      if (format==='fmp4') streamFragments(v,src);
+      else v.src = src;
+    }
     this.start = () => {
       if (!alive()) return;
       arm();

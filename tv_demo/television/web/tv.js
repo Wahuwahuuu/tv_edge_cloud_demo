@@ -33,6 +33,13 @@ installDrawers({
 });
 
 subscribe('error',problem);
+// Keep the catalogue text visible until the actual wordmark arrives.
+document.addEventListener('load',e=>{
+  if (e.target.matches?.('.titleArt>img')) e.target.classList.add('ready');
+},true);
+document.addEventListener('error',e=>{
+  if (e.target.matches?.('.titleArt>img')) e.target.remove();
+},true);
 subscribe('reconnected',()=>message('电视已重新连接'));
 subscribe('state',change=>{
   const {pageChanged,next} = change;
@@ -103,7 +110,7 @@ document.addEventListener('click', e=>{
   if (d.minutes || d.pictureKey || d.profile) return settingsButton(el);
   if (d.resumeSerial) return resumeIfPaused(d.resumeSerial);
   if (d.ui) return choose(d.ui);
-  return browseButton(el);
+  return browseButton(el, e.detail);
 });
 
 function tick() {

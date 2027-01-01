@@ -125,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
         payload = self.session.library(discover)
         payload["platform"] = {"os": desktop.system_name(), "managed_window": self.server.desktop,
                                "personal_import": self.server.personal_import is not None,
+                               "fast_channels": self.server.streams.fast_channels,
                                "ffmpeg": bool(self.server.streams.binary), "live_format": self.server.live_format}
         return self._json(payload)
 
@@ -401,7 +402,7 @@ def options(argv=None):
     parser.add_argument("--ffmpeg", type=Path, default=os.getenv("FFMPEG") or None,
                         help="为不支持原生 HLS 的浏览器指定已有 FFmpeg")
     parser.add_argument("--live-format", choices=("auto", "hls", "mp4", "webm"), default="auto",
-                        help="直播播放方式，默认优先原生 HLS，MP4 和 WebM 需本机 FFmpeg")
+                        help="直播播放方式，自动模式对兼容的直连台优先尝试快速起播，MP4 和 WebM 需本机 FFmpeg")
     model = parser.add_mutually_exclusive_group()
     model.add_argument("--connect-port", type=int, help="使用已有的本机 llama-server")
     model.add_argument("--no-model", action="store_true", help="只用遥控器，不启动本机模型")

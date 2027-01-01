@@ -10,7 +10,7 @@ import {collection, resetCollections, selectedProgramme, selectSubject} from './
 import {alignHeader, enterContent, findTile, inSidebar, markNavigation, moveContent, rememberTile,
   updateRails} from './navigation.js';
 import {sources} from './broadcast.js';
-import {guideSection, mountGuide, stopPreview, updateGuide} from './guide.js';
+import {guideSection, mountGuide, selectStation, stopPreview, updateGuide} from './guide.js';
 import {matchesChannel, mountChannelPicker} from './channel_picker.js';
 
 let featured = [], featureId = '';
@@ -27,6 +27,8 @@ subscribe('library',()=>{
   if (!films.has(featureId)) featureId = '';
 });
 subscribe('rediscovered',()=>{
+  // Importing poster metadata must not rebuild the guide under the pointer.
+  if (state?.page==='guide') return updateGuide(state,films,stations);
   const here = document.activeElement;
   const keep = rememberTile(here);
   if (here?.id==='searchField') return renderSearch();
@@ -285,6 +287,12 @@ function trackSelection(el, pointer=false) {
     // Keep the assistant and the artwork on the same title while the pointer
     // crosses a row. Remote keys and clicks take effect immediately.
     if (pointer && $('browse').scrollTop<=20) {
+      // Use the hover delay to fetch this title's local still and lettering.
+      // The whole library can contain hundreds of high-resolution images.
+      const item = browseItem(d.film || d.detail);
+      for (const url of [item?.backdrop,item?.title_art]) {
+        if (url) new Image().src = url;
+      }
       hoverDelay = setTimeout(()=>{
         if (el.isConnected && el.matches(':hover') && !drawer && state.page==='home' && $('browse').scrollTop<=20) {
           trackSelection(el);
@@ -306,8 +314,9 @@ $('browse').addEventListener('pointerover',e=>{
   if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el,true);
 });
 
-export function browseButton(el) {
+export function browseButton(el, clicks) {
   const d = el.dataset;
+  if (d.station!==undefined && selectStation(el,clicks)) return;
   if (d.scroll) {
     const rail = el.closest('.shelf').querySelector('.rail');
     return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:'smooth'});

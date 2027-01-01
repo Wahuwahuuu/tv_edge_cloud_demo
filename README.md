@@ -39,7 +39,7 @@ The interface and assistant use Simplified Chinese. Press <kbd>/</kbd>, paste on
 
 Use the arrow keys to browse, <kbd>Enter</kbd> to select, <kbd>Space</kbd> to pause or resume, and <kbd>Esc</kbd> to go back.
 
-In the live TV guide, the current channel keeps playing while you browse. Press <kbd>Enter</kbd> to switch. If you leave the guide, the TV keeps the stream muted for up to 20 seconds so you can jump back in.
+In the live TV guide, move the pointer or focus to browse. Click a channel once to preview it on the left. Click the preview or double-click the channel to watch full screen. With a remote, press OK on a different channel to preview it, then press OK again to watch. The TV can keep one previous stream muted for up to 20 seconds for a quick return.
 
 Try the film request, then open **电视设置 → 开发者模式 → 操作记录** (Settings → Developer mode → Activity log). You can see which tool the model chose, whether the TV accepted the request, and whether the player displayed a frame.
 

@@ -148,6 +148,36 @@ try {
   otherStation.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
   await delay(620);
   await verify('浏览不换台',()=>original && select('.stations .tuned')===original && original!==otherStation);
+  const clickRow=(button, detail=1)=>button.dispatchEvent(new MouseEvent('click',{bubbles:true,detail}));
+  const beforePreview=await json('state');
+  clickRow(otherStation);
+  await verify('单击只更新小窗',async()=>{
+    const after=await json('state');
+    return select('.stations .tuned')===otherStation && select('.previewTitle').textContent===otherStation.dataset.channel &&
+      select('#cinema').hidden && after.page==='guide' && after.playing.serial===beforePreview.playing.serial &&
+      JSON.stringify(after.recent_stations)===JSON.stringify(beforePreview.recent_stations);
+  });
+  clickRow(otherStation);
+  await delay(180);
+  await verify('再次单击保持预览',async()=>select('#cinema').hidden && (await json('state')).page==='guide');
+  select('.previewBox').click();
+  await verify('小窗确认进全屏',async()=>!select('#cinema').hidden &&
+    (await json('state')).channel===otherStation.dataset.channel);
+  select('#cinema [data-ui="back"]').click();
+  await verify('返回上次预览',()=>select('#cinema').hidden && select('.previewBox')?.dataset.channel===otherStation.dataset.channel);
+  const remoteRow=select('.stations button:not(.tuned)');
+  remoteRow.click();
+  await verify('遥控确认先选台',()=>select('.stations .tuned')===remoteRow && select('#cinema').hidden);
+  remoteRow.click();
+  await verify('遥控再确认全屏',async()=>!select('#cinema').hidden && (await json('state')).channel===remoteRow.dataset.channel);
+  select('#cinema [data-ui="back"]').click();
+  await verify('遥控退出全屏',()=>select('#cinema').hidden && select('.previewBox')?.dataset.channel===remoteRow.dataset.channel);
+  const alternate=select('.stations button:not(.tuned)');
+  clickRow(alternate);
+  clickRow(alternate,2);
+  await verify('双击选定频道全屏',async()=>!select('#cinema').hidden && (await json('state')).channel===alternate.dataset.channel);
+  select('#cinema [data-ui="back"]').click();
+  await verify('双击后退回直播页',()=>select('#cinema').hidden && select('#browse [data-ui="channels"]'));
   select('#browse [data-ui="channels"]').click();
   setValue('#dialQuery','CCTV-5+','input');
   await verify('选台',()=>select('.dialResults')?.childElementCount===1 &&
@@ -337,6 +367,14 @@ try {
   select('nav [data-page="home"]').click();
   await verify('首页推荐与首排自用优先',()=>personalIds.has(select('.hero .primary')?.dataset.film) &&
     select('.hero .lettering[data-genre]') && personalFirst(idsOn('#collection0 [data-film]')));
+  await verify('自用字图装饰内置节目并保留片名',()=>{
+    const title=select('#collection0 [data-film="spring"] .titleArt');
+    return title?.querySelector('img.ready')?.naturalWidth>0 && title.textContent.includes('春之谷');
+  });
+  const lettering=select('#collection0 [data-film="spring"] .titleArt');
+  lettering.querySelector('img').dispatchEvent(new Event('error'));
+  await verify('字图失效显示原片名',()=>!lettering.querySelector('img') &&
+    lettering.innerText.includes('春之谷') && lettering.querySelector('span').offsetWidth>1);
   await verify('内置直播台卡封面',()=>select('#liveRail [data-service="cctv4"] img.identCover')?.naturalWidth>0);
   select('nav [data-page="movies"]').click();
   await verify('电影优先展示自用片',()=>personalIds.has(select('#movieRail [data-pick]')?.dataset.film) &&

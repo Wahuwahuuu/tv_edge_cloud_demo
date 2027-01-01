@@ -243,6 +243,7 @@ function keydown(e) {
     document.querySelector('.hero .primary')?.click();
     return;
   }
+  if (k==='Enter' && e.repeat && active.hasAttribute('data-station')) return e.preventDefault();
   if (k==='Enter' && ['BUTTON','SUMMARY'].includes(active.tagName)) return;
   if (active.type==='range' && ['ArrowLeft','ArrowRight','Home','End'].includes(k)) return;
   const run = task=>{ e.preventDefault(); task(); };

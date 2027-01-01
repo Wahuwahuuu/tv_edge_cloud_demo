@@ -18,6 +18,7 @@ from tv_demo.television.agent import LocalAgent
 from tv_demo.television.broadcasts import Station
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
+from tv_demo.television.live_stream import stream_command
 from tv_demo.television.session import Session
 
 
@@ -42,15 +43,16 @@ def exercise(binary, root, runtime=None):
         with server.new_server(0, Session(tv, LocalAgent(None)), ffmpeg=runtime or binary) as app:
             Thread(target=app.serve_forever, daemon=True).start()
             try:
-                for kind in ("mp4", "webm"):
-                    conn = HTTPConnection(server.HOST, app.server_port, timeout=30)
-                    try:
-                        conn.request("GET", f"/live/sample/0.{kind}")
-                        response = conn.getresponse()
-                        assert response.status == 200 and response.getheader("Content-Type") == "video/" + kind
-                        video = response.read()
-                    finally:
-                        conn.close()
+                for kind in ("mp4", "webm", "fmp4"):
+                    if kind == "fmp4":
+                        segments = b"".join((root / name).read_bytes()
+                                            for name in playlist.read_text().splitlines()
+                                            if name.endswith(".ts"))
+                        video = subprocess.run(stream_command(runtime or binary, "", "mp4", piped=True),
+                                               input=segments, stdout=subprocess.PIPE,
+                                               timeout=20, check=True).stdout
+                    else:
+                        video = read_stream(app, kind)
                     # Count actual decoded frames, not HTTP status or a metadata header.
                     decoded = subprocess.run(cmd + [
                         "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-",
@@ -63,6 +65,17 @@ def exercise(binary, root, runtime=None):
             finally:
                 app.shutdown()
                 feed.shutdown()
+
+
+def read_stream(app, kind):
+    conn = HTTPConnection(server.HOST, app.server_port, timeout=30)
+    try:
+        conn.request("GET", f"/live/sample/0.{kind}")
+        response = conn.getresponse()
+        assert response.status == 200 and response.getheader("Content-Type") == "video/" + kind
+        return response.read()
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

@@ -233,6 +233,12 @@ class PortableTests(unittest.TestCase):
         path = "/live/gstv/0.mp4"
         with serving(self.home, ffmpeg="local ffmpeg") as http, patch("subprocess.Popen") as start:
             self.assertEqual(request(http, path, method="HEAD")[0], 200)
+            quick = "/live/gstv/0.fmp4"
+            quick_reply = request(http, quick, method="HEAD")
+            self.assertEqual((quick_reply[0], quick_reply[1].get_content_type()), (200, "video/mp4"))
+            self.assertEqual(request(http, quick + "?url=https://example.org")[0], 404)
+            self.assertEqual(request(http, "/live/ysp_1/0.fmp4")[0], 404)
+            self.assertEqual(request(http, quick, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
             self.assertEqual(request(http, path + "?url=https://example.org")[0], 404)
             self.assertEqual(request(http, "/live/ysp_1/0.mp4")[0], 404)
             self.assertEqual(request(http, path, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
@@ -251,9 +257,11 @@ class PortableTests(unittest.TestCase):
             self.assertIn("libvpx", stream_command("ffmpeg", "unused", "webm"))
             request(http, "/api/remote", {"name": "toggle_wifi", "args": {"enabled": False}})
             self.assertEqual(request(http, path)[0], 409)
+            self.assertEqual(request(http, quick)[0], 409)
             start.assert_called_once()
         with serving(self.home) as http:
             self.assertEqual(request(http, path)[0], 404)
+            self.assertEqual(request(http, quick)[0], 404)
 
     def test_reload_keeps_service_and_last_window_closes_it(self):
         with serving(self.home, managed_window=True) as http:

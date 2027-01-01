@@ -25,11 +25,17 @@ function saveProgress() {
 
 // Transfer the existing preview before the guide drops its DOM.
 export function preparePlayer({prev,next,pageChanged,sourceChanged,refresh}) {
-  if (!next.wifi_enabled || next.power!=='ON') releaseBroadcast();
-  else if (!onPlayer() && prev?.playing.mode==='broadcast') holdBroadcast(player);
-  const preview = broadcast() && next.wifi_enabled && !next.playing.paused &&
-    (pageChanged || sourceChanged || refresh) ? takePreview(station()) || resumeBroadcast(station()) : null;
-  if (onPlayer()) releaseBroadcast();
+  const receiving = broadcast() && station()?.streams.length && !next.playing.paused;
+  let preview;
+  if (!next.wifi_enabled || next.power!=='ON' || (onPlayer() && !receiving)) {
+    releaseBroadcast();
+  } else if (!onPlayer() && prev?.playing.mode==='broadcast') {
+    holdBroadcast(player);
+  } else if (receiving && (pageChanged || sourceChanged || refresh)) {
+    // Retrieve the requested decoder before parking the one we just left.
+    preview = takePreview(station()) || resumeBroadcast(station());
+    if (player.video && player.video.dataset.station!==next.playing.station) holdBroadcast(player,true);
+  }
   if (prev?.playing.signal==='portal' && (sourceChanged || !next.wifi_enabled)) {
     bridge?.postMessage('closeProvider');
   }

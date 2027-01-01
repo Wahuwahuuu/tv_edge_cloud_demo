@@ -1,9 +1,10 @@
 import {icon} from './icons.js';
 import {airBar, art, clock, esc, pad} from './programmes.js';
-import {BroadcastPlayer, dropDecoder, holdBroadcast, resumeBroadcast, reception, sources} from './broadcast.js';
+import {BroadcastPlayer, dropDecoder, heldStation, holdBroadcast, resumeBroadcast, reception, sources} from './broadcast.js';
 
 let chosen = '', frame = '', root, guides, library, groups, state;
 let section = 'direct', preview;
+const lastSelection = new Map();
 
 export function guideSection(key='direct') {
   section = key;
@@ -44,8 +45,8 @@ export function guideTarget(key, here) {
   }
 }
 
-function release(keep) {
-  if (keep) holdBroadcast(preview);
+function release(keep, switching=false) {
+  if (keep) holdBroadcast(preview,switching);
   preview?.close();
   preview = null;
   dropDecoder(root?.querySelector('video.preview'));
@@ -59,7 +60,7 @@ export function stopPreview(keep=false) {
 
 export function takePreview(channel) {
   const v = preview?.video;
-  if (!v || v.error || v.ended || channel?.name!==chosen || channel.channel_id!==v.dataset.station) return;
+  if (!v || v.error || v.ended || v.dataset.streamFailed || channel?.name!==chosen || channel.channel_id!==v.dataset.station) return;
   return preview.detach();
 }
 
@@ -76,28 +77,28 @@ function line(ch) {
     <span class="stationNext">${esc(next.title)}</span>${icon('play')}`;
 }
 
-function previewStation(ch, key, box) {
+function previewStation(ch, key, box, video) {
   const caption = box.querySelector('.previewTime');
   const tag = box.querySelector('.previewStation');
   const note = box.querySelector('.previewNote');
   const show = (signal,w,h)=>{
     const playing = signal==='playing';
+    box.dataset.signal = signal;
     tag.textContent = playing ? (ch.limited?'分时播出':'直播') : ch.portal?'央视频':'电视直播';
     tag.classList.toggle('onAir',playing);
     caption.textContent = ch.portal ? '官方节目单' : ch.provider+(playing?`　·　${h}p`:'');
-    note.textContent = playing ? '' : signal==='portal' ? ch.name : reception[signal];
+    note.textContent = playing ? '' : signal==='portal' ? ch.name :
+      signal==='failed' ? '信号暂不可用，点频道重试' : reception[signal];
   };
   box.querySelector('.previewTitle').textContent = ch.portal ? pad(ch.number)+'　'+ch.group : ch.name;
   box.querySelector('.previewPlay').innerHTML = ch.portal ? '查看入口 ↗' : icon('play')+'全屏收看';
   root.querySelector('.upcoming').innerHTML = `<div class="previewInfo">
     <strong>${ch.portal?'央视频官网':esc(ch.group)}</strong>
-    <span>${ch.portal?'按确认键查看官网入口。可用节目和地区以央视频为准。':
-      ch.limited?'部分节目不提供网络直播，届时电视台会显示版权提示。':
-      !ch.surfable?'该台偶有缓冲。点击频道或按确认键收看。':
-      '上下浏览频道，点击或按确认键收看。'}</span></div>`;
+    <span>${ch.portal?'选中频道后，点左侧查看官网入口。可用节目和地区以央视频为准。':
+      '单击频道预览，双击或点小窗全屏。遥控器按确认键预览，再按一次全屏。'}</span>
+    ${ch.limited?'<span>部分节目不提供网络直播。</span>':''}</div>`;
   if (!state.wifi_enabled) return show('offline');
   if (ch.portal) return show('portal');
-  const video = resumeBroadcast(ch);
   if (video?.readyState>=2 && !video.paused) show('playing',video.videoWidth,video.videoHeight);
   else show('tuning');
   preview = new BroadcastPlayer(box.querySelector('.previewMedia'),(id,...args)=>{
@@ -108,6 +109,7 @@ function previewStation(ch, key, box) {
 }
 
 function previewLocal(row, key, box) {
+  delete box.dataset.signal;
   const item = library.get(row.id);
   const player = document.createElement('video');
   player.className = 'preview';
@@ -137,23 +139,38 @@ function previewLocal(row, key, box) {
     }).join('') : '';
 }
 
+// Focusing a row never changes the decoder. Mouse clicks select a preview,
+// double-click or a second remote OK promote the selection to the TV.
+export function selectStation(button, clicks) {
+  const channel = button.dataset.channel;
+  if (!button.hasAttribute('data-station') || !root?.contains(button)) return false;
+  const retry = ['failed','unlock'].includes(root.querySelector('.previewBox').dataset.signal);
+  if (channel===chosen && clicks!==1 && !retry) return false;
+  if (retry) frame = '';
+  highlight(channel);
+  return true;
+}
+
 function highlight(channel) {
   const row = guides.find(ch=>ch.name===channel) || guides[0];
   if (!root || !row) return;
   const id = [row.channel_id,row.id,row.start?Math.round(row.start):state.wifi_enabled].join('/');
   chosen = row.name;
+  lastSelection.set(section,chosen);
   root.querySelectorAll('[data-station]').forEach(el=>{
     el.classList.toggle('tuned',el.dataset.channel===chosen);
     el.setAttribute('aria-pressed',String(el.dataset.channel===chosen));
   });
   if (frame===id) return;
-  release(state.wifi_enabled);
+  // Take the previous decoder before parking the current one on A → B → A.
+  const video = state.wifi_enabled && row.streams?.length ? resumeBroadcast(row) : null;
+  release(state.wifi_enabled,true);
   frame = id;
   const box = root.querySelector('.previewBox');
   box.dataset.channel = chosen;
   box.classList.toggle('external',!!row.portal);
   box.setAttribute('aria-label',(row.portal?'查看央视频入口 ':'收看当前预览 ')+row.name);
-  if (row.provider) previewStation(row,id,box);
+  if (row.provider) previewStation(row,id,box,video);
   else previewLocal(row,id,box);
 }
 
@@ -179,7 +196,7 @@ function showList() {
   if (list.dataset.ids!==ids) {
     list.dataset.ids = ids;
     list.innerHTML = guides.map(ch=>`<button data-channel="${esc(ch.name)}" data-station
-      aria-label="${ch.portal?'查看官网入口':'收看'}${esc(ch.name)}"></button>`).join('');
+      aria-label="${ch.portal?'选择官网频道':'预览'}${esc(ch.name)}"></button>`).join('');
   }
   [...list.children].forEach((button,i)=>{
     const ch = guides[i];
@@ -189,7 +206,9 @@ function showList() {
       button.dataset.show = airing;
     }
   });
-  highlight(chosen || state.channel);
+  const parked = heldStation();
+  const warm = parked && guides.find(ch=>ch.channel_id===parked);
+  highlight(chosen || warm?.name || lastSelection.get(section) || state.channel);
 }
 
 export function updateGuide(next, films, stations) {
@@ -215,7 +234,7 @@ export function updateGuide(next, films, stations) {
 
 export function mountGuide(host, next, films, stations) {
   stopPreview();
-  chosen = next.channel;
+  chosen = '';
   root = host;
   root.innerHTML = `<div class="guideHead">
     <div class="guideTabs" role="group" aria-label="频道分类"></div>
@@ -246,7 +265,5 @@ export function mountGuide(host, next, films, stations) {
     showList();
     align();
   });
-  // Browsing is not a tune. Only the selected row's click/Enter handler
-  // in browse.js can replace the station. Focus does not own the decoder.
   align();
 }

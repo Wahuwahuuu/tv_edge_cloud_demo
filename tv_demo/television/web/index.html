@@ -12,6 +12,7 @@
 </head>
 <body>
 <div id="screen" data-view="home">
+  <div id="standbyStream" aria-hidden="true" inert></div>
   <div id="display">
     <div id="backdrop"></div>
     <header>
@@ -75,12 +76,11 @@
   </div>
   <footer id="dock" hidden>
     <div class="assistant">
-      <button id="modelStatus" data-ui="records" title="助手与操作记录 · 同句对比"><span></span><b>连接模型中</b><i data-icon="right"></i></button>
-      <div id="dockModes"></div>
+      <div id="modelStatus" role="status"><span></span><b>正在准备助手</b></div>
     </div>
     <form id="talk" autocomplete="off">
       <span data-icon="ai" class="waves"></span>
-      <input id="command" type="text" enterkeyhint="send" maxlength="500" aria-label="给电视下指令" placeholder="想看什么？告诉电视助手">
+      <input id="command" type="text" enterkeyhint="send" maxlength="500" aria-label="询问助手或控制电视" placeholder="想看什么，或是想问点什么？">
       <button type="button" data-ui="voice" data-icon="mic" aria-label="语音输入" title="语音输入"></button>
       <button type="submit" id="send" data-icon="send" aria-label="发送指令" title="发送"></button>
     </form>

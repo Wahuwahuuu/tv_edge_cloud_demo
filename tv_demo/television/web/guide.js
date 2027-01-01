@@ -1,9 +1,9 @@
 import {icon} from './icons.js';
 import {airBar, art, clock, esc, pad} from './programmes.js';
-import {BroadcastPlayer, dropDecoder, reception, sources} from './broadcast.js';
+import {BroadcastPlayer, dropDecoder, holdBroadcast, resumeBroadcast, reception, sources} from './broadcast.js';
 
 let chosen = '', frame = '', root, guides, library, groups, state;
-let section = 'direct', dwell, preview;
+let section = 'direct', preview;
 
 export function guideSection(key='direct') {
   section = key;
@@ -44,16 +44,16 @@ export function guideTarget(key, here) {
   }
 }
 
-function release() {
-  clearTimeout(dwell);
+function release(keep) {
+  if (keep) holdBroadcast(preview);
   preview?.close();
   preview = null;
   dropDecoder(root?.querySelector('video.preview'));
   frame = '';
 }
 
-export function stopPreview() {
-  release();
+export function stopPreview(keep=false) {
+  release(keep);
   root = null;
 }
 
@@ -93,20 +93,18 @@ function previewStation(ch, key, box) {
     <strong>${ch.portal?'央视频官网':esc(ch.group)}</strong>
     <span>${ch.portal?'按确认键查看官网入口。可用节目和地区以央视频为准。':
       ch.limited?'部分节目不提供网络直播，届时电视台会显示版权提示。':
-      !ch.surfable?'该台偶有缓冲。按确认键收看，播放中可按上下键换台。':
-      '预览静音播放。按确认键进入，播放中可按上下键换台。'}</span></div>`;
+      !ch.surfable?'该台偶有缓冲。点击频道或按确认键收看。':
+      '上下浏览频道，点击或按确认键收看。'}</span></div>`;
   if (!state.wifi_enabled) return show('offline');
   if (ch.portal) return show('portal');
-  show('tuning');
-  // A passing pointer or a held remote key should not start many streams.
-  dwell = setTimeout(()=>{
-    if (!root || frame!==key) return;
-    preview = new BroadcastPlayer(box.querySelector('.previewMedia'),(id,...args)=>{
-      if (id===frame) show(...args);
-    });
-    preview.sound(true,0);
-    preview.watch(ch,key);
-  },420);
+  const video = resumeBroadcast(ch);
+  if (video?.readyState>=2 && !video.paused) show('playing',video.videoWidth,video.videoHeight);
+  else show('tuning');
+  preview = new BroadcastPlayer(box.querySelector('.previewMedia'),(id,...args)=>{
+    if (id===frame) show(...args);
+  });
+  preview.sound(true,0);
+  preview.watch(ch,key,{preview:video});
 }
 
 function previewLocal(row, key, box) {
@@ -143,14 +141,14 @@ function highlight(channel) {
   const row = guides.find(ch=>ch.name===channel) || guides[0];
   if (!root || !row) return;
   const id = [row.channel_id,row.id,row.start?Math.round(row.start):state.wifi_enabled].join('/');
-  if (frame===id) return;
-  release();
-  frame = id;
   chosen = row.name;
   root.querySelectorAll('[data-station]').forEach(el=>{
     el.classList.toggle('tuned',el.dataset.channel===chosen);
     el.setAttribute('aria-pressed',String(el.dataset.channel===chosen));
   });
+  if (frame===id) return;
+  release(state.wifi_enabled);
+  frame = id;
   const box = root.querySelector('.previewBox');
   box.dataset.channel = chosen;
   box.classList.toggle('external',!!row.portal);
@@ -170,7 +168,7 @@ function showList() {
   const empty = root.querySelector('.empty');
   empty.hidden = !!guides.length;
   if (!guides.length) {
-    release();
+    release(state.wifi_enabled);
     empty.textContent = {saved:'在播放画面点按爱心收藏频道',recent:'收看的电视频道会出现在这里',
       local:'请先添加本地影片'}[section] || '暂无频道';
     return;
@@ -217,6 +215,7 @@ export function updateGuide(next, films, stations) {
 
 export function mountGuide(host, next, films, stations) {
   stopPreview();
+  chosen = next.channel;
   root = host;
   root.innerHTML = `<div class="guideHead">
     <div class="guideTabs" role="group" aria-label="频道分类"></div>
@@ -247,11 +246,7 @@ export function mountGuide(host, next, films, stations) {
     showList();
     align();
   });
-  const pick = e=>{
-    const entry = e.target.closest('[data-station]');
-    if (entry && entry.dataset.channel!==chosen) highlight(entry.dataset.channel);
-  };
-  list.addEventListener('focusin',pick);
-  list.addEventListener('pointermove',e=>{ if (e.pointerType==='mouse') pick(e); });
+  // Browsing is not a tune. Only the selected row's click/Enter handler
+  // in tv.js can replace the station. Focus does not own the decoder.
   align();
 }

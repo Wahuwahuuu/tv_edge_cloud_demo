@@ -146,12 +146,10 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .modePicker button[data-mode=guarded][aria-pressed=true]{background:#ffcc731f;color:#ffd494}
 .modePanel .modePicker button{flex:1;min-height:2.55rem;font-size:.96rem}
 .modePanel .modeHelp{margin:.72rem .25rem 1.1rem}
-#modelStatus{justify-self:start;gap:.58rem;color:#b3bfcb;font:400 .86rem/1.4 system-ui,sans-serif}
+#modelStatus{display:flex;align-items:center;justify-self:start;gap:.58rem;color:#b3bfcb;font:400 .86rem/1.4 system-ui,sans-serif}
 #modelStatus>span{width:.45rem;height:.45rem;border-radius:50%;background:#ffb868}
 #modelStatus.ready>span{background:var(--ice);box-shadow:0 0 10px #7dfbcd55}
 #modelStatus b{font-weight:450;white-space:nowrap}
-#modelStatus i{display:flex;margin-left:-.4rem}
-#modelStatus i .icon{width:1.07em;height:1.07em}
 #talk{height:clamp(48px,7.1vh,85px);border-radius:4rem;border:1px solid #ffffff2b;background:linear-gradient(110deg,#2f45459e,#262e3bb5 46%,#242936bf);backdrop-filter:blur(28px);display:flex;align-items:center;padding:0 .52rem 0 1.2rem;gap:.75rem;box-shadow:0 8px 36px #02060c40}
 #talk:focus-within{border-color:#92ffe0b5;box-shadow:0 0 22px #54eed817}
 #talk input{flex:1;min-width:0}
@@ -218,15 +216,46 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .entry small.off{color:#a4b1c1}
 .divider{height:1px;background:#ffffff18;margin:1.45rem 0}
 .fine{color:var(--sub);font-size:.86rem;line-height:1.75;margin:.8rem 0}
+/* City selection is the only place that sends a name to the weather provider. */
+.weatherPlace,.weatherActions,.weatherTemp,.weatherTemp span,.weatherDay .rain,.rememberCity,#cityForm{display:flex;align-items:center}
+.weatherPlace{gap:.65rem;flex-wrap:wrap}
+.weatherPlace b{font-size:1.14em;overflow-wrap:anywhere}
+.weatherPlace span{font-size:.85rem;color:#c1ccda;overflow-wrap:anywhere}
+.weatherPlace button{margin-left:auto;color:var(--ice)}
+#cityForm{gap:.8rem;margin:1.2rem 0 .9rem}
+#cityForm input{min-width:0;flex:1;background:#ffffff12;border:1px solid #ffffff25;border-radius:2rem;padding:.77rem 1.1rem}
+#cityForm input:focus{border-color:var(--ice);box-shadow:0 0 0 2px #7af3d81f}
+.rememberCity{height:2.3rem;gap:.55em;font-size:.94rem}
+.rememberCity i{width:1.85em;height:1.08em;border-radius:2em;background:#ffffff35;padding:.17em}
+.rememberCity i::after{display:block;content:"";height:.74em;width:.74em;background:white;border-radius:50%}
+.rememberCity[aria-pressed=true] i{background:var(--ice)}
+.rememberCity[aria-pressed=true] i::after{margin-left:auto;background:var(--night)}
+.weatherNow{padding:1.28rem 1.45rem;border-radius:1.18rem;background:linear-gradient(132deg,#263c57,#215b69)}
+.weatherNow small{color:#d6e0e9}
+.weatherTemp{font-size:3.4rem;font-weight:550;letter-spacing:-.025em;justify-content:space-between;margin:.56rem 0}
+.weatherTemp span{font-size:1.18rem;gap:.5rem;letter-spacing:0}
+.weatherTemp .icon{width:2.4rem;height:2.4rem}
+.weatherSummary{margin:1.1rem 0;line-height:1.7}
+.days{font-variant-numeric:tabular-nums}
+.weatherDay{display:grid;grid-template-columns:3.1fr 3fr 2.6fr 4fr;align-items:center;padding:.8rem .9rem;font-size:.94rem;border-radius:.8rem;gap:.4em}
+.weatherDay.requested{color:var(--ice);background:#7af3d812}
+.weatherDay small{display:block;font-size:.8em;font-weight:400;margin-top:.12rem;color:var(--sub)}
+.weatherDay .rain{color:#aacee8;font-size:.87em;gap:.25em}
+.weatherDay .icon{width:1em;height:1em}
+.weatherDay span:last-child{text-align:right;white-space:nowrap}
+.weatherActions{gap:.9em}
+.weatherActions .basic{flex:1}
+@media(max-height:610px){
+  #shade[data-panel=weather] #drawer{padding:.95rem 1.45rem}
+  #shade[data-panel=weather] .drawerTop{margin-bottom:.8rem}
+  .weatherNow{padding:.85rem 1.1rem}
+  .weatherTemp{font-size:2.3rem;margin:.17rem 0}
+  .weatherDay{padding:.44rem .7rem}
+  .weatherSummary,.forecast .fine{margin:.55rem 0}
+}
 .guideItem{display:flex;flex-direction:column;align-items:start;gap:.4em}
 .guideItem span{font-size:.92rem;color:var(--sub)}
 .currentChannel{background:#a0fbea24}
-.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:.62rem;margin:1rem 0}
-.pad button{border-radius:3rem;background:#ffffff10;min-height:3.3rem}
-.pad .ok{background:var(--ice);color:var(--night)}
-.pad .red{color:#ff8f92}
-.keys{font-size:.89rem;display:flex;align-items:center;justify-content:space-between;color:#d9e3eb;margin:.9em 0}
-.keys b{font-weight:550;color:var(--ice)}
 .trace{padding:1.1rem 0;border-top:1px solid #ffffff1c;line-height:1.6}
 .trace p{margin:.5em 0;overflow-wrap:anywhere}
 .trace .proposal{color:#a7bace;font-size:.86rem;line-height:1.5}
@@ -319,8 +348,8 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .cardFrame:not(:hover):not(:focus-within) .cardInfo{opacity:0;pointer-events:none}
   .cardInfo:hover{background:#001611ed}
   button:hover:not(:disabled){color:var(--ice)}
-  .basic:hover,.circle:hover,.pad button:hover,.entry:hover,.filters button:hover{background:#ffffff32;color:#fff}
-  .primary:hover,.pad .ok:hover,#playToggle:hover{background:#aeffed;color:#001c16}
+  .basic:hover,.circle:hover,.entry:hover,.filters button:hover{background:#ffffff32;color:#fff}
+  .primary:hover,#playToggle:hover{background:#aeffed;color:#001c16}
   .tile:hover{outline:2px solid #f3fffd;outline-offset:3px;color:white}
   .tile:hover>img{transform:scale(1.055)}
 }
@@ -397,7 +426,7 @@ time{font:500 1.16rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   #dock{display:flex;gap:.65rem}
   #talk{flex:1;min-width:0;gap:.42rem;padding-left:.78rem}
   #talk input{font-size:16px;width:0}
-  #modelStatus b,#modelStatus i,#dockModes{display:none}
+  #modelStatus b{display:none}
   #modelStatus{height:2.5rem;gap:.38rem}
   #modelStatus:after{content:attr(data-short);font-size:.78rem}
   .shortcuts{gap:.48rem}

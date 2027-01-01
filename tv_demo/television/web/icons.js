@@ -1,4 +1,7 @@
 const drawing = {
+  code:'<path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>',
+  weather:'<path d="M6 20a4.5 4.5 0 0 1 .2-9 6 6 0 0 1 11.6 1A4 4 0 1 1 18 20Z"/><path d="M4 3l1 1m6-3v2M1 8h2m2 0a4 4 0 0 1 4-3"/>',
+  drop:'<path d="M12 2C10 6 5 11 5 15a7 7 0 0 0 14 0c0-4-5-9-7-13Z"/>',
   timer:'<circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m7 1 1.5-1.5M12 14l3-4"/>',
   shuffle:'<path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2q2 0 4-3m5-6q2-3 4-3h3m-3-3 3 3-3 3"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/>',

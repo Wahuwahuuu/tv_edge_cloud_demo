@@ -86,7 +86,7 @@ class InputProfile:
         """Read one adjacent turn for the adapter. Exclude all device replies."""
         if self.history == "none" or not last or last.get("mode") != mode or last.get("source") != "model":
             return []
-        if last["result"] in ("stale", "offline"):
+        if last.get("info") or last["result"] in ("stale", "offline"):
             return []
         user = {"role": "user", "content": last["query"]}
         if self.history == "clarify" and last["result"] == "ask":

@@ -27,11 +27,11 @@ MODULES = {
     "tv_demo/context": "__init__ context_adapter",
     "tv_demo/runtime": "__init__ agent_runtime tv_policy",
     "tv_demo/simulator": "__init__ tools tv_state",
-    "tv_demo/television": "__init__ agent broadcasts catalog channel_review desktop device live_stream "
-                          "model_tools server session",
+    "tv_demo/television": "__init__ agent assistant broadcasts catalog channel_review desktop device live_stream "
+                          "model_tools observation receipt server session tools trajectory weather",
 }
 WEB = ("broadcast.js channel_picker.js collections.css collections.js guide.js icons.js index.html "
-       "logo.svg programmes.js television.css timer.js tv.css tv.js").split()
+       "logo.svg programmes.js television.css timer.js tv.css tv.js weather.js").split()
 APP_FILES = ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV")
 
 

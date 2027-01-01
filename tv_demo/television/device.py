@@ -14,6 +14,7 @@ from tv_demo.simulator.tv_state import MockTVState
 from .broadcasts import Station
 from .catalog import Catalog
 from .tools import Command, HARDWARE, PAGES, PICTURE, Unavailable, Unsupported, validate
+from .weather import city_record
 
 SIGNALS = {"tuning": "正在连接", "playing": "直播中", "waiting": "正在缓冲",
            "unlock": "请按确认键继续播放",
@@ -48,6 +49,7 @@ class Television:
         self.favorites = []
         self.saved_stations = []
         self.recent_stations = []
+        self.weather_place = None
         self.signal = self.signal_id = ""
         self.resolution = ""
         self.alternates = ()
@@ -63,6 +65,7 @@ class Television:
         self.tuner = random.Random()
         if preferences and preferences.exists():
             saved = json.loads(preferences.read_text(encoding="utf-8"))
+            self.weather_place = city_record(saved.get("weather_place"))
             for key, choices in PICTURE.items():
                 if saved.get(key) in choices:
                     self.picture[key] = saved[key]
@@ -80,6 +83,8 @@ class Television:
             self.preferences.parent.mkdir(parents=True, exist_ok=True)
             data = {k: getattr(self.tv, k) for k in ("volume", "brightness", "wifi_enabled")}
             data.update(self.picture)
+            if self.weather_place:
+                data["weather_place"] = self.weather_place
             data.update(favorites=self.favorites, resume=self.resume,
                         saved_stations=self.saved_stations, recent_stations=self.recent_stations)
             tmp = self.preferences.with_suffix(".tmp")

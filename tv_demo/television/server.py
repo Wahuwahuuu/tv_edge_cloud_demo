@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._file(catalog.files.get(path), cache=True)
         if path in ("/", "/index.html", "/tv.css", "/tv.js", "/icons.js", "/logo.svg",
                     "/programmes.js", "/guide.js", "/timer.js", "/broadcast.js", "/television.css",
-                    "/collections.js", "/collections.css", "/channel_picker.js"):
+                    "/collections.js", "/collections.css", "/channel_picker.js", "/weather.js"):
             return self._file(WEB / (path[1:] or "index.html"))
         self.send_error(404)
 
@@ -217,6 +217,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             if self.path == "/api/agent":
                 return self._json(self.session.converse(body))
+            if self.path == "/api/weather":
+                return self._json(self.session.weather(body))
             if self.path == "/api/profile":
                 return self._json(self.session.configure(body))
             if self.path == "/api/focus":

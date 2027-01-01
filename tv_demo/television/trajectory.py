@@ -39,6 +39,8 @@ def replay(environment, snapshot, lines):
         tv.clock = lambda at=at: at
         if "profile" in row and "source" not in row:
             trial.configure(row["profile"])
+        elif "weather_place" in row and "source" not in row:
+            tv.weather_place = row["weather_place"]
         elif "focus" in row and "source" not in row:
             trial.focus(row["focus"])
         elif "checkpoint" in row:
@@ -61,7 +63,7 @@ def replay(environment, snapshot, lines):
                 "comparison_id", "comparison", "replan", "reception", "receipt", "changes")}
             event.update(preview=True, model_calls=0)
             status, reply = trace["result"], trace["reply"]
-            if status in ("done", "ask", "hold"):
+            if status in ("done", "ask", "hold") and not trace.get("info"):
                 if trace.get("ended"):
                     trial.remote({"name": "ended", "args": {"serial": tv.media_serial}})
                     continue

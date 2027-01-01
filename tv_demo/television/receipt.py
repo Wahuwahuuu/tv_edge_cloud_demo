@@ -10,6 +10,8 @@ SIGNALS = {"tuning": "connecting", "waiting": "buffering", "portal": "external",
 def receipt(trace):
     """completed is null when action needs another participant (viewer or player)."""
     result = trace["result"]
+    if result == "answer":
+        return {"code": "answer", "executed": False, "completed": True}
     if result != "done":
         if result in ("ask", "hold"):
             return {"code": result, "executed": False, "completed": None}

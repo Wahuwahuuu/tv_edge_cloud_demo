@@ -3,9 +3,11 @@ import {icon} from './icons.js';
 import {bar, clock, details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser, timecode} from './programmes.js';
 import {collection, collectionTarget, selectedProgramme, selectSubject} from './collections.js';
-import {BroadcastPlayer, drawBroadcast, liveFormat, sources, visitProvider} from './broadcast.js';
+import {BroadcastPlayer, drawBroadcast, holdBroadcast, liveFormat, releaseBroadcast, resumeBroadcast,
+  sources, visitProvider} from './broadcast.js';
 import {guideSection, guideTarget, mountGuide, stopPreview, takePreview, updateGuide} from './guide.js';
 import {timerPanel, updateTimer} from './timer.js';
+import {mountWeather} from './weather.js';
 import {matchesChannel, mountChannelPicker} from './channel_picker.js';
 
 const $ = id => document.getElementById(id);
@@ -21,7 +23,8 @@ let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
 let modelName = '', processing = false, listening = false, reconnecting = false;
 const modes = {pure:'纯模型', guarded:'模型 + 规则'};
-let assistantMode = 'pure', comparing = '', connected = false, loadingModel = false;
+let assistantMode = 'pure', assistantScope = 'auto', comparing = '', connected = false, loadingModel = false;
+let followWeather = '';
 let idleTimer, feedbackTimer, meterTimer, typed = '', digitTimer, dragging = false;
 let commands = Promise.resolve(), playbackRequest = 0, mutedByBrowser = false;
 const activeFilm = () => {
@@ -144,21 +147,24 @@ function refreshModes() {
       '规则先筛选工具，再核对模型提出的动作。部分明确请求会推理两次。';
   });
   $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
-  const status = $('modelStatus');
-  status.dataset.short = connected ? modes[assistantMode] : loadingModel ? '加载中' : '离线';
-  status.setAttribute('aria-label',status.textContent + '，' + modes[assistantMode] + '，查看操作记录与同句对比');
+  $$('[data-scope]').forEach(el=>{
+    el.setAttribute('aria-pressed',String(el.dataset.scope===assistantScope));
+    el.disabled = busy;
+  });
+  const dev = $('devStatus');
+  if (dev) dev.textContent = (modelName || '本机模型') + (connected ? ' · 已连接' : loadingModel ? ' · 正在加载' : ' · 离线');
+  if (!processing && !listening) input.placeholder = followWeather ? `继续问${followWeather}的天气，或换个话题` :
+    assistantScope==='auto' ? '想看什么，或是想问点什么？' : '给电视下指令';
 }
 function selectMode(mode) {
   if (processing || comparing || listening || !modes[mode] || mode===assistantMode) return;
   assistantMode = mode;
   refreshModes();
-  if (!drawer) {
-    message('已切换到' + modes[mode], '', false, 1500);
-    input.focus({preventScroll:true});
-  }
 }
-function assistant(show) {
+function assistant(show, city='') {
   if (!show && listening) return;
+  followWeather = show && state?.profile?.history!=='none' ? city : '';
+  refreshModes();
   if (show) { cancelDigits(); closeDrawer(); }
   $('dock').hidden = !show;
   screen.classList.toggle('asking',show);
@@ -166,7 +172,6 @@ function assistant(show) {
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
-$('dockModes').innerHTML = modePicker();
 refreshModes();
 function playhead() {
   if (state?.playing.mode !== 'vod' || video.readyState < 1 || !Number.isFinite(video.currentTime)) return;
@@ -187,14 +192,15 @@ function remote(name, args = {}, notify = false) {
   }).catch(problem);
   return commands;
 }
-async function ask(text) {
+async function ask(text, weatherId) {
   text = text.trim();
   // The input is mounted before the first library and screen arrive. Never
   // pair a just-submitted command with the blank focus from that interval.
   if (!state) await firstScreen;
   if (!state) return message('电视服务尚未连接，请稍后重试');
   if (!text || processing || comparing) return;
-  const mode = assistantMode;
+  const mode = assistantMode, weatherFollowup = !!followWeather;
+  followWeather = '';
   processing = true;
   refreshModes();
   input.value = '';
@@ -203,10 +209,11 @@ async function ask(text) {
   $('talk').classList.add('busy');
   input.blur();
   wakeControls();
-  message(text, modes[mode] + ' · 正在理解', false, 0);
+  message(text, weatherId ? '正在查询天气' : '正在理解', false, 0);
   await commands;
   try {
-    const data = await api('agent', {text, mode, focus:activeFilm()?.id || '', playhead:playhead()});
+    const data = await api('agent', {text, mode, scope:assistantScope, weather_id:weatherId, weather_followup:weatherFollowup,
+      focus:activeFilm()?.id || '', playhead:playhead()});
     accept(data.state);
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
@@ -217,7 +224,12 @@ async function ask(text) {
       refreshModel();
     }
     const reply = assistantReply(tr);
-    message(reply, text, !data.ok, reply.length > 21 ? 5700 : 3200);
+    if (tr.info?.kind==='weather' && (tr.info.choose_city || tr.info.forecast) && data.ok && !drawer) {
+      message('');
+      assistant(false);
+      return showDrawer('weather',tr);
+    }
+    message(reply, text, !data.ok, tr.info ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
     manualChoices(tr);
   } catch (e) { problem(e); }
@@ -227,7 +239,6 @@ async function ask(text) {
     if (drawer==='records') showDrawer('records');
     $('send').disabled = false;
     $('talk').classList.remove('busy');
-    input.placeholder = '想看什么？告诉电视助手';
     wakeControls();
   }
 }
@@ -298,7 +309,7 @@ function renderBrowse(focusSearch = false) {
   const root = $('browse'), page = state.page;
   syncFocus();
   let title, detail, content;
-  stopPreview();
+  stopPreview(!onPlayer() && state.power==='ON' && state.wifi_enabled);
   stopTeaser();
   markNavigation();
   if (page === 'player') return;
@@ -367,7 +378,7 @@ function accept(next, refresh = false) {
   if (state && next.rev < state.rev && !reconnecting) return;
   const prev = state;
   const pageChanged = prev?.page !== next.page;
-  if (pageChanged || next.power!=='ON') dismissChoices();
+  if (pageChanged || next.power!=='ON') { dismissChoices(); clearHandTarget(); }
   const sourceChanged = prev?.playing.id !== next.playing.id ||
     (next.playing.mode==='live' && Math.abs(prev?.playing.start-next.playing.start)>.2) ||
     prev?.playing.serial !== next.playing.serial || prev?.channel !== next.channel;
@@ -375,8 +386,11 @@ function accept(next, refresh = false) {
     JSON.stringify(prev?.saved_stations) !== JSON.stringify(next.saved_stations);
   const guideChanged = scheduleChanged(next);
   state = next;
-  const preview = prev?.page==='guide' && broadcast() && next.wifi_enabled && !next.playing.paused ?
-    takePreview(station()) : null;
+  if (!next.wifi_enabled || next.power!=='ON') releaseBroadcast();
+  else if (!onPlayer() && prev?.playing.mode==='broadcast') holdBroadcast(player);
+  const preview = broadcast() && next.wifi_enabled && !next.playing.paused &&
+    (pageChanged || sourceChanged || refresh) ? takePreview(station()) || resumeBroadcast(station()) : null;
+  if (onPlayer()) releaseBroadcast();
   if (prev?.playing.signal==='portal' && (sourceChanged || !next.wifi_enabled)) {
     bridge?.postMessage('closeProvider');
   }
@@ -472,7 +486,7 @@ function accept(next, refresh = false) {
     clearLocal();
     clearNetwork();
   }
-  if (drawer === 'settings' || drawer === 'remote' || drawer === 'records') updateSettings();
+  if (['settings','remote','developer','records'].includes(drawer)) updateSettings();
   if (drawer==='channels' && (guideChanged || favoritesChanged || prev?.channel!==next.channel || pageChanged)) {
     updateDial?.(state);
     tickBars();
@@ -749,8 +763,21 @@ function updateSettings() {
   $$('[data-picture-key]').forEach(el=>{
     el.setAttribute('aria-pressed',String(state[el.dataset.pictureKey]===el.value));
   });
-  const toggle = document.querySelector('.pad [data-ui=toggle]');
+  const toggle = document.querySelector('.handset [data-hand=toggle]');
   if (toggle) paint(toggle, onPlayer() && !state.playing.paused ? 'pause' : 'play');
+  if (drawer==='remote') {
+    const film = activeFilm();
+    const favorite = document.querySelector('.handset [data-hand=favorite]');
+    if (favorite) {
+      favorite.disabled = !film && !broadcast();
+      favorite.setAttribute('aria-pressed',String(broadcast() ? state.saved_stations.includes(state.playing.station)
+        : !!film && state.favorites.includes(film.id)));
+    }
+    if (toggle) toggle.disabled = !onPlayer() && !film && !handTarget()?.dataset.channel;
+  }
+  $$('[data-hand=forward],[data-hand=rewind]').forEach(el=>{el.disabled=!onPlayer() || broadcast();});
+  const mute = document.querySelector('[data-hand=mute]');
+  if (mute) mute.setAttribute('aria-pressed',String(state.muted));
   $$('[data-value]').forEach(b=>{ b.textContent = state[b.dataset.value]; });
   $$('[data-switch]').forEach(el=>{
     const on = state[el.dataset.switch];
@@ -771,10 +798,17 @@ function inputSetting(key,title,labels) {
     <div role="group" aria-label="${title}">${Object.entries(labels).map(([value,label])=>
       `<button data-profile="${key}" value="${value}">${label}</button>`).join('')}</div></section>`;
 }
-function modelInputs() {
-  return inputSetting('observation','助手看到的电视状态',{legacy:'原有提示',compact:'精简',full:'完整'}) +
+function developer() {
+  return `<div class="devModel">${icon('ai')}<b id="devStatus"></b></div>` +
+    btn('records','操作记录与同句对比','list') +
+    `<section class="pictureSetting"><h3>助手入口</h3><div role="group" aria-label="助手入口">
+      <button data-scope="auto">控屏与问答</button><button data-scope="tv">仅控屏</button>
+    </div><p class="fine">仅控屏跳过问答分类，沿用原始电视指令入口，便于复测。</p></section>
+    <h3>控屏模式</h3>` + modePanel() +
+    inputSetting('observation','控屏时提供的电视状态',{legacy:'基础',compact:'精简',full:'完整'}) +
+    '<p class="fine">基础仅包含当前页面、暂停和静音。精简加入焦点与在播节目，完整加入音量、亮度、进度和定时等状态。</p>' +
     inputSetting('history','对话上下文',{clarify:'仅追问',user:'上句原话',none:'不带上文'}) +
-    '<p class="fine">精简状态包含焦点和在播内容。完整状态还包含音量、画面与定时等设置。上下文仅在当前模式连续对话时使用。</p>';
+    '<p class="fine">连续控屏时，选择传给模型的上一轮信息。操作回执不会写入模型历史。</p>';
 }
 function settings() {
   return `<button class="entry" data-ui="timer">${icon('timer')}定时关机<small data-remaining></small></button>` +
@@ -782,10 +816,11 @@ function settings() {
     `<button data-ui="mute" class="entry">${icon('mute')}静音<small data-switch="muted"></small></button>
     ${pictureSetting('picture_mode','画面模式')}${pictureSetting('picture_fit','播放比例')}
     <button data-ui="wifi" class="entry">${icon('wifi')}电视 Wi-Fi<small data-switch="wifi_enabled"></small></button>
-    <p class="fine">只影响本机电视。关闭电视 Wi-Fi 会中断网络直播，本地影片仍可播放。</p>
+    <p class="fine">关闭后暂停网络直播和天气更新，本地影片仍可播放。</p>
+    <button data-ui="weather" class="entry">${icon('weather')}天气城市<small>${esc(state.weather_city?.name || '未设置')}</small></button>
     <div class="divider"></div>` +
-    btn('remote','遥控器','remote') + btn('records','电视助手与操作记录','ai') + modePanel() + modelInputs() +
-    btn('import','添加本地影片','plus') + btn('credits','关于与节目来源','tv') +
+    btn('remote','遥控器','remote') + btn('import','添加本地影片','plus') +
+    btn('credits','关于与节目来源','tv') + btn('developer','开发者模式','code') + '<div class="divider"></div>' +
     btn('standby','待机','power') + btn('off','关机','power');
 }
 function addMedia() {
@@ -796,17 +831,75 @@ function addMedia() {
     btn('discover','查找新增影片','search');
 }
 function remoteUI() {
-  const key = (ui, glyph, title, cls = '') => `<button data-ui="${ui}" class="${cls}" aria-label="${title}" title="${title}">${glyph ? icon(glyph) : esc(title)}</button>`;
-  const byKey = [
-    ['off','power','关机','red'], ['home','home','首页'], ['back','back','返回'],
-    ['volUp','plus','音量加'], ['mute','mute','静音'], ['next','up','下一台'],
-    ['volDown','minus','音量减'], ['toggle','play','播放或暂停','ok'], ['prev','down','上一台'],
-    ['rewind','rewind','快退十秒'], ['channels','tv','频道'], ['forward','forward','快进十秒']
-  ];
-  return btn('surf','随便看一个直播频道','shuffle') + btn('timer','定时关机','timer') + `<div class="pad">${byKey.map(parts=>key(...parts)).join('')}</div>` +
-    setting('volume','音量','sound') + setting('brightness','亮度','sun') +
-    `<div class="divider"></div>` +
-    [['方向键 / 回车','移动焦点 / 确认'],['播放时 ↑ ↓','换台'],['直播时 ← →','频道列表 / 返回上一台'],['直播时确认','频道列表'],['点播时 ← →','快退 / 快进'],['输入数字','按台号选台'],['空格 / M','播放暂停 / 静音'],['+ / −','音量'],['/','输入电视指令'],['F / Esc','全屏 / 返回']].map(k=>`<div class="keys"><b>${k[0]}</b>${k[1]}</div>`).join('');
+  const key = (name, image, label) => `<button data-hand="${name}" aria-label="${label}" title="${label}">${image ? icon(image) : 'OK'}</button>`;
+  return `<div class="handset">
+    <div class="handRow">${key('off','power','关机')}${key('assistant','ai','电视助手')}${key('settings','settings','电视设置')}</div>
+    <div class="directionPad" role="group" aria-label="方向与确认">
+      ${key('up','up','向上')}${key('left','left','向左')}${key('ok','','确认')}${key('right','right','向右')}${key('down','down','向下')}
+    </div>
+    <div class="handRow">${key('back','back','返回')}${key('home','home','首页')}${key('channels','list','选台')}</div>
+    <div class="handRockers">
+      <div>${key('volUp','plus','音量加')}<span>音量</span>${key('volDown','minus','音量减')}</div>
+      <section>${key('mute','mute','静音')}${key('favorite','heart','收藏')}</section>
+      <div>${key('next','up','下一台')}<span>频道</span>${key('prev','down','上一台')}</div>
+    </div>
+    <div class="handRow">${key('rewind','rewind','快退十秒')}${key('toggle','play','播放或暂停')}${key('forward','forward','快进十秒')}</div>
+    <div class="handBrand">SparkLab<b>TV</b></div>
+  </div>`;
+}
+
+// Point the on-screen remote at the very same buttons as keyboard navigation.
+// Only the hand-held key has keyboard focus while the overlay is visible.
+function handTarget() {
+  return document.querySelector('#display .handTarget') ||
+    (state.page==='guide' ? document.querySelector('.stations .tuned') : null) ||
+    document.querySelector('#browse .primary, #browse .filters .current, #browse .tile, #browse .grid button') ||
+    document.querySelector('nav .current');
+}
+function clearHandTarget() {
+  document.querySelector('#display .handTarget')?.classList.remove('handTarget');
+}
+function handKey(key) {
+  if (key==='toggle' && !onPlayer() && handTarget()?.dataset.channel) return handKey('ok');
+  if (key==='next' || key==='prev') return remote('step_channel',{step:key==='next'?1:-1},true);
+  if (key==='home') return remote('navigate',{page:'home'});
+  if (key==='back') {
+    if (onPlayer()) return remote('navigate',{page:lastBrowse,keyword:lastBrowse==='search'?search:''});
+    if (state.page!=='home') return remote('navigate',{page:'home'});
+    return closeDrawer();
+  }
+  const arrow = {up:'ArrowUp',left:'ArrowLeft',right:'ArrowRight',down:'ArrowDown'}[key];
+  if (key!=='ok' && !arrow) return choose(key);
+  if (onPlayer()) {
+    if (key==='ok') return choose(broadcast()?'channels':'toggle');
+    if (key==='up' || key==='down') return handKey(key==='up'?'next':'prev');
+    if (broadcast()) return key==='left' ? choose('channels') : remote('return_channel',{},true);
+    return choose(key==='left'?'rewind':'forward');
+  }
+  const here = handTarget();
+  if (!here) return;
+  if (key==='ok') {
+    closeDrawer();
+    return here.click();
+  }
+  const control = document.activeElement;
+  const display = $('display');
+  // Make the TV focusable just for the synchronous directional move. This
+  // preserves native focusin handlers for the movie and documentary shelves.
+  display.inert = false;
+  try {
+    here.focus({preventScroll:true});
+    move(arrow,true);
+    const next = document.activeElement;
+    if (display.contains(next)) {
+      clearHandTarget();
+      next.classList.add('handTarget');
+      updateSettings();
+    }
+  } finally {
+    display.inert = true;
+    control?.focus({preventScroll:true});
+  }
 }
 function credits() {
   const os = {macos:'macOS',windows:'Windows',linux:'Linux'}[platform.os] || '本机';
@@ -814,6 +907,7 @@ function credits() {
   const decoder = {hls:'原生 HLS',mp4:'本机 FFmpeg · MP4',webm:'本机 FFmpeg · WebM'}[format];
   return `<h3>SparkLabTV · ${os}</h3><p class="fine">${decoder?'直播播放方式为 '+decoder+'。':'当前窗口不支持 HLS，请检查本机 FFmpeg 和浏览器。'}可用性受网络、地区和节目版权影响。标有 ↗ 的频道由央视频官方页面提供。本地轮播只使用片库素材。</p>
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
+    <p class="fine">天气预报由 Open-Meteo 提供，城市数据来自 GeoNames，采用 CC BY 4.0 许可。预报及当前天气均为气象模型数据。open-meteo.com</p>
     <div class="divider"></div><h3>网络频道</h3>
     ${stations.filter(ch=>ch.streams.length).map(ch=>`<p class="fine">${esc(ch.name)}　·　${esc(ch.provider)}</p>`).join('')}
     <div class="divider"></div><h3>影片与音乐</h3>` +
@@ -852,6 +946,7 @@ function traceReply(entry) {
   return assistantReply(entry);
 }
 const receiptLabels = {
+  answer:'已回答 · 只读', weather_unavailable:'天气暂不可用',
   success:'工具执行成功', ask:'等待回答', hold:'已保持原状', invalid_format:'模型输出格式错误',
   invalid_arguments:'工具参数错误', offline:'模型未连接', stale:'电视状态已变化',
   review_blocked:'审核拦截', unavailable:'当前状态无法执行', unsupported:'设备不支持',
@@ -873,8 +968,8 @@ function traceDetail(entry) {
   const {comparison, replan, ...e} = entry;
   const replay = e.kind==='audit';
   const label = replay ? (e.review_enabled?'加入审核':'跳过审核') :
-    e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : modes[e.mode];
-  const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接'};
+    e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : e.info ? '只读问答' : modes[e.mode];
+  const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接',information:'问答'};
   const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
   const name = e.tool?.name;
   const command = name && name+'('+Object.entries(e.tool.args)
@@ -884,6 +979,7 @@ function traceDetail(entry) {
   const source = replay ? '原动作 · 0 次新推理' : e.preview ? '重新推理 · 副本' : '现场';
   return `<div class="traceProfile" data-variant="${esc(e.mode)}">
     <div class="traceLabel"><b>${esc(label)}</b><small>${source}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
+    ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
     ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
     ${e.plan && !replay ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
     ${command && !replay ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
@@ -939,6 +1035,7 @@ async function compareTurn(el) {
 
 function closeDrawer() {
   if (!drawer) return;
+  clearHandTarget();
   drawer = '';
   syncFocus();
   updateDial = null;
@@ -948,13 +1045,14 @@ function closeDrawer() {
   if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
   wakeControls();
 }
-async function showDrawer(key) {
+async function showDrawer(key, weatherTrace=null) {
   cancelDigits();
   dismissChoices();
   stopTeaser();
-  const titles = {timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
+  const titles = {weather:weatherTrace?.info.forecast?'天气预报':'天气城市',timer:'定时关机',detail:'影片详情',settings:'电视设置',remote:'遥控器',channels:'选台',developer:'开发者模式',records:'助手与操作记录',credits:'关于 SparkLabTV',import:'添加影片'};
   const content = $('drawerContent');
   const same = drawer === key;
+  if (drawer==='remote') clearHandTarget();
   if (!drawer) lastFocus = document.activeElement;
   drawer = key;
   syncFocus();
@@ -968,7 +1066,21 @@ async function showDrawer(key) {
     $('drawer').scrollTop = 0;
     $('drawer').querySelector('[data-ui=close]').focus({preventScroll:true});
   }
-  if (key === 'channels') {
+  if (key==='weather') {
+    let choosing = false;
+    mountWeather(content,weatherTrace,state.weather_city,api,async (id,save)=>{
+      if (choosing || processing) return;
+      choosing = true;
+      try {
+        if (save) accept((await api('weather',{default:id})).state);
+        if (drawer!=='weather') return;
+        if (!weatherTrace) return showDrawer('settings');
+        closeDrawer();
+        return ask(weatherTrace.query,id);
+      } catch (e) { problem(e); }
+      finally { choosing = false; }
+    });
+  } else if (key === 'channels') {
     updateDial = mountChannelPicker(content,state,stations,films);
     tickBars();
   } else if (key === 'records') {
@@ -981,12 +1093,13 @@ async function showDrawer(key) {
       }
     } catch (e) { problem(e); }
   } else {
-    content.innerHTML = {settings, remote:remoteUI, credits, import:addMedia,
+    content.innerHTML = {settings, developer, remote:remoteUI, credits, import:addMedia,
       timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
     updateTimer(state);
     if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
     updateSettings();
-    if (key === 'settings') refreshModes();
+    if (key === 'developer') refreshModes();
+    if (key === 'remote' && !onPlayer()) handTarget()?.classList.add('handTarget');
   }
 }
 function schedule(minutes) {
@@ -999,6 +1112,8 @@ function navigate(page) {
 }
 function back() {
   if (typed) cancelDigits();
+  else if (drawer==='records') showDrawer('developer');
+  else if (drawer==='developer') showDrawer('settings');
   else if (drawer) closeDrawer();
   else if (!$('dock').hidden) assistant(false);
   else if (onPlayer()) navigate(lastBrowse);
@@ -1032,7 +1147,7 @@ function tune(channel) {
 }
 function choose(key) {
   const item = activeFilm();
-  if (['settings','records','credits','channels','remote','import','timer'].includes(key)) return showDrawer(key);
+  if (['settings','developer','records','credits','channels','remote','import','timer','weather'].includes(key)) return showDrawer(key);
   switch (key) {
     case 'assistant': return assistant(true);
     case 'dismiss': return assistant(false);
@@ -1125,6 +1240,13 @@ document.addEventListener('click', e=>{
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
   const d = el.dataset;
+  if (d.followWeather) return assistant(true,d.followWeather);
+  if (d.hand) return handKey(d.hand);
+  if (d.scope) {
+    assistantScope = d.scope;
+    refreshModes();
+    return;
+  }
   if (d.resumeSerial) {
     if (Number(d.resumeSerial)===state.playing.serial && state.playing.paused) return remote('resume',{},true);
     return message('播放状态已改变，请重新选择');
@@ -1259,11 +1381,12 @@ function shelfTarget(key, here) {
   const next = $$('.tile', sibling);
   return next.reduce((best,el)=>distance(el)<distance(best)?el:best,next[0]);
 }
-function move(key) {
-  const root = drawer ? $('drawer') : screen;
+function move(key, fromHand=false) {
+  const panel = drawer && !fromHand;
+  const root = fromHand ? $('display') : panel ? $('drawer') : screen;
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
-  if (!drawer) {
+  if (!panel) {
     if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
       return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
     }
@@ -1276,7 +1399,7 @@ function move(key) {
     }
   }
   if (!items.includes(here)) {
-    const initial = drawer ? items[0] : document.querySelector('#browse .primary, #browse .tile') ||
+    const initial = panel ? items[0] : document.querySelector('#browse .primary, #browse .tile') ||
       document.querySelector('nav .current');
     return initial?.focus();
   }
@@ -1417,7 +1540,7 @@ function speechUpdate(status, text = '') {
   listening = status==='listening' || status==='partial';
   refreshModes();
   $('talk').classList.toggle('recording',listening);
-  input.placeholder = listening ? '请说话…' : '想看什么？告诉电视助手';
+  if (listening) input.placeholder = '请说话…';
   if (status==='error') {
     message(text || '本机语音不可用，请直接输入指令','',true);
     input.focus();
@@ -1465,8 +1588,8 @@ async function refreshModel() {
   finally { checkingModel = false; }
   const status = $('modelStatus');
   status.classList.toggle('ready',online);
-  status.querySelector('b').textContent = online ? modelName.replace(/-Q8_0$/,'') :
-    loadingModel ? '正在加载模型…' : '模型未连接';
+  status.querySelector('b').textContent = online ? '电视助手' : loadingModel ? '正在准备助手' : '助手未连接';
+  status.dataset.short = online ? '助手' : loadingModel ? '准备中' : '离线';
   connected = online;
   refreshModes();
 }
@@ -1539,6 +1662,7 @@ window.addEventListener('pagehide',()=>{
   desktopWindow?.close();
   desktopWindow=undefined;
   stopPreview();
+  releaseBroadcast();
   player.close();
 });
 window.addEventListener('pageshow',e=>{ if (e.persisted) { reconnecting=true; refresh(); } });

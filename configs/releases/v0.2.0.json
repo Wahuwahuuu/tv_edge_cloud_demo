@@ -9,9 +9,9 @@
     "media-extra": "9d9fe7df66069325d8109adb54d372c376b51b4a1a130f212f6212a35126fd21"
   },
   "candidate_sha256": {
-    "windows-x64": "29ba72b0db02d467690a1ec66574a97d469b9fab75a539bc7a632198b99d35bf",
-    "linux-x64": "5f5aa185fd6fc79a4889f389133c76fcd4044f7fe8fa072f887088b5aea4323b",
-    "macos-arm64": "86e955105f27a114e02aac8d1af119195c33cbae54fc76c6d047afa5f4819a29",
+    "windows-x64": "0f011f38e96e2c38bf4e0d66339d4beff9f47751b4f44fe442672fcc5c8af5c0",
+    "linux-x64": "2cd0cf37f8ee4ee898abce4d71f193d54ebaf8b5719921bd92cbbf65713c5229",
+    "macos-arm64": "9f2d2667de2336002caeaf7aad47a143bbab4bd41b28debfaa515149eccdd606",
     "media-extra": "6cef275c7944c669abb524b60a7df953991b9400f66066f85ee53aef6e552894"
   }
 }

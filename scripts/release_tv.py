@@ -31,7 +31,7 @@ STARTER = frozenset("""
 """.split())
 EXTRA = PROGRAMMES.keys() - STARTER
 EXTRA_DIR = "SparkLabTV-Media-Extra"
-REPO = "https://github.com/Wahuwahuuu/tv_edge_cloud_demo"
+REPO = "https://github.com/Wahuwahuuu/tv-agent-lab"
 
 
 def sha256(path):

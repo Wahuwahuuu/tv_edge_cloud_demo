@@ -4,7 +4,7 @@
 
 SparkLabTV 是一台运行在电脑上的模拟电视，用来开发和测试本地电视助手。试着让助手放一部电影，再用屏幕遥控器暂停。两次操作会出现在同一份记录里，方便对照模型的选择和电视的实际反应。
 
-[下载最新正式版](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest) · [从源码运行](#从源码运行) · [运行评测](#运行评测)
+[下载最新正式版](https://github.com/Wahuwahuuu/tv-agent-lab/releases/latest) · [从源码运行](#从源码运行) · [运行评测](#运行评测)
 
 ![SparkLabTV 影院首页，展示《最后的能量》、精选电影和电视直播](docs/images/sparklabtv-home.jpg)
 
@@ -12,7 +12,7 @@ SparkLabTV 是一台运行在电脑上的模拟电视，用来开发和测试本
 
 ## 快速开始
 
-当前正式版是 [**v0.1.0**](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)。这里展示的是即将发布的 [v0.2.0](docs/releases/v0.2.0.md)。想提前体验新版，可以[从源码运行](#从源码运行)。
+当前正式版是 [**v0.1.0**](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0)。这里展示的是即将发布的 [v0.2.0](docs/releases/v0.2.0.md)。想提前体验新版，可以[从源码运行](#从源码运行)。
 
 每个平台包都包含 **Qwen3-0.6B**、llama.cpp、29 部节目和 14 个本地轮播频道。离线时也能看影片、用助手。收看网络直播和更新天气预报时需要联网。
 

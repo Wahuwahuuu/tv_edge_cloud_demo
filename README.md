@@ -4,7 +4,7 @@
 
 SparkLabTV is a desktop TV simulator for building and testing local AI assistants. Ask the assistant to play a film, then pause it with the on-screen remote. Both actions appear in the same log, so you can compare what the model requested with what the TV actually did.
 
-[Download the latest release](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest) · [Run from source](#run-from-source) · [Run evaluations](#run-evaluations)
+[Download the latest release](https://github.com/Wahuwahuuu/tv-agent-lab/releases/latest) · [Run from source](#run-from-source) · [Run evaluations](#run-evaluations)
 
 ![The SparkLabTV home screen with a preview of Charge, a row of films and a live TV guide](docs/images/sparklabtv-home.jpg)
 
@@ -12,7 +12,7 @@ SparkLabTV is a desktop TV simulator for building and testing local AI assistant
 
 ## Quick start
 
-The latest release is [v0.1.0](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0). This page previews [v0.2.0](docs/releases/v0.2.0.md). You can try the new interface by [running from source](#run-from-source).
+The latest release is [v0.1.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0). This page previews [v0.2.0](docs/releases/v0.2.0.md). You can try the new interface by [running from source](#run-from-source).
 
 Each desktop package includes **Qwen3-0.6B**, llama.cpp, 29 videos and 14 channels programmed from the local library. The assistant and local playback work offline. Live streams and weather updates need an internet connection.
 

@@ -30,6 +30,35 @@ export function dropDecoder(node) {
   node.remove();
 }
 
+// A short trip back to the guide or home must not negotiate the same stream
+// again. Keep one muted decoder, never a pool of tuned stations.
+let held, expiry;
+export function releaseBroadcast() {
+  clearTimeout(expiry);
+  dropDecoder(held);
+  held = null;
+}
+export function holdBroadcast(player) {
+  const v = player?.video;
+  if (!v || v.error || v.ended) return;
+  releaseBroadcast();
+  player.sound(true,0);
+  held = player.detach();
+  document.getElementById('standbyStream').append(held);
+  expiry = setTimeout(releaseBroadcast,20000);
+}
+export function resumeBroadcast(channel) {
+  const v = held;
+  if (!v) return;
+  if (v.error || v.ended || v.dataset.station!==channel?.channel_id) {
+    releaseBroadcast();
+    return;
+  }
+  clearTimeout(expiry);
+  held = null;
+  return v;
+}
+
 export class BroadcastPlayer {
   constructor(host, report) {
     this.host = host;
@@ -42,6 +71,11 @@ export class BroadcastPlayer {
     if (this.onVisibility) document.removeEventListener('visibilitychange',this.onVisibility);
     this.start = this.onVisibility = null;
     const old = this.video;
+    if (old) {
+      if (this.frame != null) old.cancelVideoFrameCallback?.(this.frame);
+      old.onwaiting = old.onpause = old.onerror = old.onended = old.ontimeupdate = null;
+    }
+    this.frame = this.owner = null;
     this.video = null;
     this.key = '';
     return old;
@@ -80,7 +114,9 @@ export class BroadcastPlayer {
     this.host.append(v);
     let previous = null, shown = false, status = '', last = 0, size = '';
     let initialFrame, presented, sampled = false;
-    const alive = () => this.video===v;
+    // The same HTMLVideoElement can return to this owner on a later tune.
+    const owner = this.owner = Symbol();
+    const alive = () => this.owner===owner;
     const send = signal => {
       if (!alive() || signal===status) return;
       status = signal;
@@ -138,9 +174,9 @@ export class BroadcastPlayer {
       const sample = (_,info)=>{
         if (!alive()) return;
         progress(info.mediaTime,info.presentedFrames);
-        v.requestVideoFrameCallback(sample);
+        if (alive()) this.frame = v.requestVideoFrameCallback(sample);
       };
-      v.requestVideoFrameCallback(sample);
+      this.frame = v.requestVideoFrameCallback(sample);
     } else {
       v.ontimeupdate = ()=>progress(v.currentTime);
     }

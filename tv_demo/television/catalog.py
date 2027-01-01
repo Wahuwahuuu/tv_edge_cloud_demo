@@ -256,6 +256,10 @@ class Catalog:
         # The TV displays zero-padded dial numbers. Normalise a complete dial
         # argument only, keeping the extension of a distinct channel like 5+.
         dial = compact(value)
+        for suffix in ("号频道", "频道", "号台", "台"):
+            if dial.endswith(suffix):
+                dial = dial.removesuffix(suffix)
+                break
         if dial.removesuffix("+").isdecimal():
             value = dial.lstrip("0") or "0"
         if self.stations:

@@ -10,10 +10,12 @@ from uuid import uuid4
 
 from . import model_tools
 from .agent import GUARDED, PURE, InvalidPlan, LocalAgent, ModelUnavailable, authorize, resolve
+from .assistant import Assistant
 from .observation import InputProfile, observe, render
 from .receipt import receipt
 from .tools import BadArguments, Command, PICTURE, TOOLS, Unavailable, Unsupported, catalogue
 from .trajectory import Snapshot, replay
+from .weather import Offline
 
 
 @dataclass(frozen=True)
@@ -42,9 +44,10 @@ ADAPTERS = {mode: ModelAdapter(mode) for mode in (PURE, GUARDED)}
 
 
 class TVEnvironment:
-    def __init__(self, tv, agent=None, profile=InputProfile(), *, adapters=None):
+    def __init__(self, tv, agent=None, profile=InputProfile(), *, adapters=None, assistant=None):
         self.tv = tv
         self.agent = agent if agent is not None else LocalAgent(None)
+        self.assistant = assistant or Assistant()
         # Experiments can replace a planner for one TV without patching a
         # process-wide registry or creating a separate execution path.
         self.adapters = {**ADAPTERS, **(adapters or {})}
@@ -86,6 +89,21 @@ class TVEnvironment:
         with self.lock:
             return observe(self.tv, self.state(), view)
 
+    def weather(self, body):
+        """City search and preference changes require explicit UI actions."""
+        if set(body) == {"city"}:
+            if not self.state()["wifi_enabled"]:
+                raise Offline("电视网络已关闭，联网后才能查找城市")
+            return {"cities": self.assistant.weather.cities(body["city"])}
+        if set(body) != {"default"}:
+            raise BadArguments("请选择天气城市")
+        with self.lock:
+            key = body["default"]
+            self.tv.weather_place = None if key is None else self.assistant.weather.select(key)
+            self.tv.save()
+            self._record("weather_place", self.tv.weather_place)
+            return {"state": self.state(guide=True)}
+
     def focus(self, body):
         """The browser supplies a catalogue id, never a title inferred from text."""
         with self.lock:
@@ -105,6 +123,11 @@ class TVEnvironment:
             self.tick()
             return self._state(guide)
 
+    def _timer_status(self):
+        with self.lock:
+            self.tick()
+            return self.tv.timer_status()
+
     def _state(self, guide):
         s = self.tv.state()
         if guide:
@@ -112,6 +135,8 @@ class TVEnvironment:
             s["library_size"] = len(self.tv.catalog.items)
             s["focus"] = self.tv.focus_id(s)
             s["profile"] = asdict(self.profile)
+            place = self.tv.weather_place
+            s["weather_city"] = {k: place[k] for k in ("name", "region")} if place else None
         return s
 
     def tick(self):
@@ -187,7 +212,7 @@ class TVEnvironment:
             self._previews[key] = preview
         self.events.appendleft(trace)
         return {"state": s, "trace": trace, "reply": reply, "receipt": trace["receipt"],
-                "ok": result in ("done", "ask", "hold")}
+                "ok": result in ("done", "ask", "hold", "answer")}
 
     def remote(self, body):
         with self.lock:
@@ -294,6 +319,11 @@ class TVEnvironment:
 
     def _converse(self, body, *, preview_only=False, context=None):
         mode = body.get("mode", PURE)
+        # Legacy evaluations and old API clients keep their original TV-only menu.
+        scope = body.get("scope", "tv")
+        if scope not in ("tv", "auto") or ("weather_id" in body and
+                (scope != "auto" or type(body["weather_id"]) is not int)):
+            raise BadArguments("未知助手范围或天气城市")
         if mode not in (PURE, GUARDED):
             raise Unavailable("未知助手模式，请选择 pure 或 guarded")
         query = body.get("text", "")
@@ -308,6 +338,13 @@ class TVEnvironment:
                 self.focus({"id": body["focus"]})
             before = self.state()
             profile = self.profile
+            preferred = self.tv.weather_place
+            previous = None
+            if body.get("weather_followup") is True and self.events and profile.history != "none":
+                last = self.events[0]
+                if (last.get("mode") == mode and last.get("result") == "answer"
+                        and last.get("info", {}).get("forecast")):
+                    previous = last["info"]
             observation = render(profile.observation, observe(self.tv, before, profile.observation))
             playing = before["playing"]
             focus = self.tv.focus_id(before)
@@ -321,11 +358,24 @@ class TVEnvironment:
                  "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
                                                    "muted", "wifi_enabled", "playing", "sleep_at", *PICTURE)}}
         try:
+            if scope == "auto":
+                answer = self.assistant.respond(self.agent, trace, self.state, self.tv.clock, self._timer_status,
+                                                preferred, body.get("weather_id"), previous)
+                if answer is not None:
+                    with self.lock:
+                        now = self.state()
+                        if before["power"] != now["power"] or (
+                                "weather_id" not in body and trace["info"]["kind"] == "weather"
+                                and preferred != self.tv.weather_place):
+                            trace.update(stage="state", failure="stale")
+                            return self._log(trace, now, "stale", "电视状态已变化，请再试一次")
+                        return self._log(trace, now, *answer)
             trace.update(adapter.propose(self.agent, query, observation, history, before["muted"], context))
         except InvalidPlan as exc:
             trace.update(stage="format", raw=exc.raw)
             with self.lock:
-                return self._log(trace, self.state(), "invalid", str(exc), preview)
+                return self._log(trace, self.state(), "invalid", str(exc),
+                                 preview if scope == "tv" or (trace.get("route") and not trace.get("info")) else None)
         except ModelUnavailable as exc:
             trace["stage"] = "connection"
             with self.lock:

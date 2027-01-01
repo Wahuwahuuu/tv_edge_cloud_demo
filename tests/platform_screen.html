@@ -58,7 +58,7 @@ try {
   await verify('离线隐藏直播标记',()=>select('#liveRail .liveMark')?.offsetWidth===0);
   select('header [data-ui="settings"]').click();
   await verify('日常设置',()=>select('#drawer [data-setting="volume"]') &&
-    select('#drawer [data-ui="experiments"]') && !select('#drawer [data-mode],#drawer [data-profile]'));
+    select('#drawer [data-ui="developer"]') && !select('#drawer [data-mode],#drawer [data-profile],#dock [data-mode]'));
   setValue('#drawer [data-setting="volume"]','37','change');
   await verify('音量',async()=> (await json('state')).volume===37);
   select('#drawer [data-ui="picture"]').click();
@@ -74,19 +74,24 @@ try {
   // A burst of remote presses must keep the last row and header in view.
   const height=screen.style.height;
   screen.style.height='410px';
-  const row=select('#drawer [data-ui="experiments"]');
+  const row=select('#drawer [data-ui="developer"]');
   select('#drawer [data-ui="close"]').focus();
   for (let n=0;n<16 && !row.matches(':focus');n++) press('ArrowDown');
   await verify('短窗口连续下移',()=>row.matches(':focus') && select('#drawerContent').scrollTop>0 &&
     row.getBoundingClientRect().bottom<=screen.clientHeight && select('.drawerTop').getBoundingClientRect().top===0);
   screen.style.height=height;
   press('ArrowRight');
-  await verify('实验选项',()=>select('#drawer [data-mode="pure"][aria-pressed="true"]') &&
+  await verify('开发者模式',()=>select('#drawer [data-mode="pure"][aria-pressed="true"]') &&
     select('#drawer [data-profile="observation"][value="legacy"][aria-pressed="true"]') &&
     select('#drawer [data-profile="history"][value="clarify"][aria-pressed="true"]'));
   select('#drawer [data-mode="guarded"]').click();
   await verify('模式切换',()=>select('#drawer [data-mode="guarded"][aria-pressed="true"]'));
   select('#drawer [data-mode="pure"]').click();
+  await verify('默认控屏与问答',()=>select('#devStatus')?.textContent &&
+    select('#drawer [data-scope=auto][aria-pressed=true]'));
+  select('#drawer [data-scope=tv]').click();
+  await verify('仅控屏入口',()=>select('#drawer [data-scope=tv][aria-pressed=true]'));
+  select('#drawer [data-scope=auto]').click();
   select('#drawer [data-profile="observation"][value="full"]').click();
   select('#drawer [data-profile="history"][value="user"]').click();
   await verify('助手输入设置',async()=>{
@@ -95,10 +100,36 @@ try {
       select('#drawer [data-profile="history"][value="user"]').getAttribute('aria-pressed')==='true';
   });
   press('Escape');
-  await verify('返回实验选项入口',()=>select('#drawer [data-ui="experiments"]:focus') && !select('#drawer [data-profile]'));
+  await verify('返回开发者模式入口',()=>select('#drawer [data-ui="developer"]:focus') && !select('#drawer [data-profile]'));
   select('#drawer [data-ui="close"]').click();
+  select('header [data-ui="settings"]').click();
+  select('#drawer [data-ui=weather]').click();
+  await verify('不预设城市',()=>select('#cityForm input')?.value==='' && !select('#cityResults button'));
+  setValue('#cityForm input','测试市','input');
+  select('#cityForm').requestSubmit();
+  await verify('断网不查城市',()=>select('#cityStatus')?.textContent.includes('网络已关闭'));
+  press('Escape');
+  await verify('天气返回设置',()=>select('#drawer [data-ui=weather]:focus'));
+  select('#drawer [data-ui=remote]').click();
+  select('[data-hand=settings]').click();
+  await verify('遥控器返回原设置',()=>select('#drawer [data-ui=remote]:focus') && select('#drawerBack').hidden);
+  select('#drawer [data-ui=close]').click();
+  select('header [data-ui="remote"]').click();
+  await verify('遥控器本体',()=>select('#drawer [data-hand=ok]') &&
+    !select('#drawer [data-ui=timer],#drawer [data-ui=surf],#drawer .keys,#drawer .setting'));
+  select('#drawer [data-hand=volUp]').click();
+  await verify('遥控器音量加',async()=> (await json('state')).volume===39);
+  select('#drawer [data-hand=volDown]').click();
+  await verify('遥控器音量减',async()=> (await json('state')).volume===37);
+  select('#drawer [data-ui=close]').click();
   select('nav [data-page="guide"]').click();
   await verify('直播页',()=>select('#browse [data-ui="channels"]'));
+  const original=select('.stations .tuned');
+  const otherStation=select('.stations button:not(.tuned)');
+  otherStation.focus();
+  otherStation.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
+  await delay(620);
+  await verify('浏览不换台',()=>original && select('.stations .tuned')===original && original!==otherStation);
   select('#browse [data-ui="channels"]').click();
   setValue('#dialQuery','CCTV-5+','input');
   await verify('选台',()=>select('.dialResults')?.childElementCount===1 &&
@@ -196,7 +227,7 @@ try {
       last.receipt.completed===false && !select('#videoNotice').hidden;
   });
   select('#cinema [data-ui="settings"]').click();
-  select('#drawer [data-ui="experiments"]').click();
+  select('#drawer [data-ui="developer"]').click();
   select('#drawer [data-ui="records"]').click();
   await verify('操作记录显示失败原因',()=>select('#drawer .trace')?.textContent.includes('影片播放失败'));
   await verify('助手输入可核对',()=>{
@@ -205,7 +236,7 @@ try {
       content.includes('音量调到19') && !content.includes('本机模型未启动');
   });
   press('Escape');
-  await verify('记录返回实验选项',()=>select('#drawer [data-ui="records"]:focus') &&
+  await verify('记录返回开发者模式',()=>select('#drawer [data-ui="records"]:focus') &&
     select('#drawer [data-profile="observation"][value="full"][aria-pressed="true"]'));
 } catch (e) { error=e.message; }
 report.textContent = (error?'失败 · '+error:'通过')+'　'+checks.join(' · ');

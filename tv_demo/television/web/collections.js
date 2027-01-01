@@ -17,21 +17,22 @@ function feature(item, state, movie) {
       ${movie?'<h1>电影</h1>':''}
       <h2 class="${item.title.length>8?'long':''}">${movie?filmTitle(item):esc(item.title)}</h2>
       <div class="meta">${metadata(item)}</div>
-      <p>${esc(item.synopsis)}</p>
+      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
     </div>`;
 }
 
 function option(item, state, movie) {
-  const progress = state.resume[item.id];
-  const elapsed = progress && item.seconds ? bar(100*progress/item.seconds) : '';
+  const previous = item.previous || item;
+  const progress = state.resume[previous.id];
+  const elapsed = progress && previous.seconds ? bar(100*progress/previous.seconds) : '';
   return `<button class="collectionItem" data-pick="${esc(item.id)}" data-film="${esc(item.id)}"
-      aria-label="播放${esc(item.title)}" aria-pressed="${selected[state.page]===item.id}">
+      aria-label="${item.show?'选集':'播放'}${esc(item.title)}" aria-pressed="${selected[state.page]===item.id}">
     <span class="collectionThumb">${art(item)}${elapsed}
-      ${item.seconds?`<time>${timecode(item.seconds)}</time>`:''}
+      ${item.show?`<time>共 ${item.count} 集</time>`:item.seconds?`<time>${timecode(item.seconds)}</time>`:''}
     </span>
     <span class="itemLine"><b>${esc(item.title)}</b>
-      ${movie?'':`<span>${progress?'已看 '+timecode(progress):esc(item.synopsis)}</span>`}
+      ${movie?'':`<span>${progress?'已看 '+timecode(progress):esc(item.synopsis || item.summary)}</span>`}
     </span></button>`;
 }
 

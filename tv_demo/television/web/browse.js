@@ -1,8 +1,9 @@
 // Catalogue pages, channel list, and focus restoration across player transitions.
-import {state, stations, library, films, genreAliases, onPlayer, requestFocus, remote, scanLibrary, subscribe} from './api.js';
+import {state, stations, library, films, series, genreAliases, onPlayer, requestFocus, remote, scanLibrary, subscribe} from './api.js';
 import {$, $$, now, focusTile, message, problem} from './ui.js';
 import {drawer, lastFocus, setReturnFocus, closeDrawer, showDrawer} from './drawer.js';
 import {icon} from './icons.js';
+import {seriesDetails} from './series.js';
 import {details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
   shelves, stationTile, stopTeaser} from './programmes.js';
 import {collection, selectedProgramme, selectSubject} from './collections.js';
@@ -17,14 +18,21 @@ let lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
 let updateDial;
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
-const currentFeature = () => films.get(featureId) || featured[0];
+const browseItem = id => library.find(item=>item.id===id) || films.get(id);
+const currentFeature = () => browseItem(featureId) || featured[0];
 export const isCurrentFeature = index => featured[index]===currentFeature();
 
 subscribe('library',()=>{
   featured = highlights(library,films);
   if (!films.has(featureId)) featureId = '';
 });
-subscribe('rediscovered',()=>renderBrowse());
+subscribe('rediscovered',()=>{
+  const here = document.activeElement;
+  const keep = rememberTile(here);
+  if (here?.id==='searchField') return renderSearch();
+  renderBrowse();
+  if (keep?.keyboard) findTile(keep)?.focus({preventScroll:true});
+});
 
 export const activeFilm = () => {
   if (state?.power!=='ON' || state.playing.mode==='broadcast') return;
@@ -54,7 +62,8 @@ export function openDetails() {
   showDrawer('detail');
 }
 export function mountDetails(content,{same}) {
-  content.innerHTML = details(films.get(detailId),state);
+  const item = films.get(detailId);
+  content.innerHTML = item.show ? seriesDetails(item,films,series[item.show],state) : details(item,state);
   if (!same) content.querySelector('.primary').focus({preventScroll:true});
 }
 
@@ -129,11 +138,18 @@ function renderBrowse(focusSearch = false) {
     } else if (page === 'saved') {
       title = '我的'; detail = '';
       const fave = myTab === 'favorites';
-      const ids = fave ? state.favorites : Object.keys(state.resume).reverse();
+      const seen = new Set();
+      const ids = (fave ? state.favorites : Object.keys(state.resume).reverse()).filter(id=>{
+        const item = films.get(id);
+        if (!item?.show) return !!item;
+        if (seen.has(item.show) || (!fave && state.last_episodes?.[item.show]!==id)) return false;
+        seen.add(item.show);
+        return true;
+      });
       const saved = myTab==='stations', recent = myTab==='recent';
       const cards = saved || recent ? sources(stations,saved?state.saved_stations:state.recent_stations)
         .map(stationCard) :
-        ids.map(k=>card(films.get(k)));
+        ids.map(k=>card(browseItem(series[films.get(k).show]?.[0] || k)));
       content = tabs([['favorites','收藏影片'],['stations','收藏频道'],['history','继续观看'],['recent','最近收看']], 'tab',myTab) +
         (cards.length ? `<div class="grid">${cards.join('')}</div>` :
           empty(fave||saved?'还没有收藏':'还没有观看记录',fave||saved?'播放时点按爱心即可收藏。':'收看的节目会出现在这里。'));
@@ -273,7 +289,7 @@ function trackSelection(el, pointer=false) {
       },220);
       return;
     }
-    if (!pointer) showFeature(films.get(d.film || d.detail));
+    if (!pointer) showFeature(browseItem(d.film || d.detail));
   }
   if (d.channel) {
     stopTeaser();
@@ -319,7 +335,18 @@ export function browseButton(el) {
     $('matches').querySelector('button')?.focus();
     return;
   }
-  if (d.detail) { selectedFilm=detailId=d.detail; return showDrawer('detail'); }
+  if (d.season) {
+    const item = films.get(detailId);
+    $('drawerContent').innerHTML = seriesDetails(item,films,series[item.show],state,+d.season);
+    const tab = $('drawerContent').querySelector('[aria-pressed=true][data-season]');
+    tab.focus({preventScroll:true});
+    tab.scrollIntoView({block:'nearest',inline:'nearest'});
+    return;
+  }
+  if (d.detail || (d.film && films.get(d.film)?.show)) {
+    selectedFilm=detailId=d.detail || d.film;
+    return showDrawer('detail');
+  }
   if (d.favorite) {
     const origin = drawer, keyboard = el.matches(':focus-visible');
     return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
@@ -329,10 +356,11 @@ export function browseButton(el) {
       }
     });
   }
-  if (d.film || d.channel || d.restart) {
+  if (d.film || d.channel || d.restart || d.episode) {
     if (!onPlayer()) previousTile = rememberTile(drawer==='detail'?lastFocus:el);
     closeDrawer();
   }
+  if (d.episode) return remote('watch',{id:d.episode});
   if (d.restart) return remote('watch',{id:d.restart,start_over:true});
   if (d.page) {
     const enter = inSidebar(el) && el.matches(':focus-visible');
@@ -367,7 +395,7 @@ export async function discover() {
       genre = '';
       if (state.page==='library') renderBrowse();
       else navigate('library');
-      message('已添加 ' + added + ' 部影片');
+      message('已添加 ' + added + ' 个视频');
     } else message('没有找到新影片');
   } catch (e) { problem(e); }
 }

@@ -46,6 +46,14 @@ TEXT = {"type": "string", "minLength": 1}
 STRING = {"type": "string"}
 BOOL = {"type": "boolean"}
 LEVEL = ({"level": integer(0, 100)}, {"delta": integer(-100, 100, nonzero=True)})
+EPISODE = integer(1, 99999)
+SEASON = integer(1, 9999)
+WATCH = ({"id": TEXT}, {"id": TEXT, "start_over": BOOL}, {"genre": TEXT},
+         {"series": TEXT}, {"series": TEXT, "season": SEASON},
+         {"series": TEXT, "episode": EPISODE},
+         {"series": TEXT, "season": SEASON, "episode": EPISODE},
+         {"episode": EPISODE}, {"season": SEASON, "episode": EPISODE},
+         {"step": integer(-1, 1, nonzero=True)})
 STATUS = ("音量", "亮度", "静音", "WiFi", "电源", "频道", "节目", "播放", "电视", "定时关机", "其它")
 
 
@@ -73,7 +81,7 @@ TOOLS = {
     "step_channel": Tool("上一个或下一个频道", ({"step": integer(-1, 1, nonzero=True)},)),
     "return_channel": Tool("返回原频道"),
     "play_live": Tool("随机直播"),
-    "watch": Tool("按影片或分类播放", ({"id": TEXT}, {"id": TEXT, "start_over": BOOL}, {"genre": TEXT})),
+    "watch": Tool("点播、选集或续播", WATCH),
     "favorite": Tool("收藏或取消收藏", ({"enabled": BOOL}, {"id": STRING, "enabled": BOOL})),
     "navigate": Tool("切换页面", ({"page": choice(PAGES)}, {"page": choice(PAGES), "keyword": STRING})),
     "pause": Tool("暂停"),

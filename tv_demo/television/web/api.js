@@ -1,5 +1,8 @@
 // One device snapshot for every view. Only the local TV service creates state.
+import {groupLibrary} from './series.js';
 export let state, firstScreen;
+export let series = {};
+let metadataVersion = 0, libraryInfo;
 export let stations = [], library = [], films = new Map(), pictureOptions, genreAliases = {}, platform = {};
 let desktopWindow, readPlayhead;
 let polling = false, reconnecting = false;
@@ -38,6 +41,7 @@ export const readModel = () => api('model');
 export const readEvents = () => api('events');
 
 export const openFolder = () => api('folder',{});
+export const openPersonalFolder = () => api('folder',{source:'personal'});
 export const findCities = city => api('weather',{city});
 export const savePosition = info => api('position',info,true);
 
@@ -104,6 +108,10 @@ function accept(next, refresh = false) {
     JSON.stringify(prev?.saved_stations) !== JSON.stringify(next.saved_stations);
   const guideChanged = scheduleChanged(next);
   state = next;
+  if (next.last_episodes && JSON.stringify(prev?.last_episodes)!==JSON.stringify(next.last_episodes)) {
+    library = groupLibrary(films,series,next.last_episodes);
+    publish('library',libraryInfo);
+  }
   publish('state',{prev, next, pageChanged, sourceChanged, favoritesChanged, guideChanged, refresh});
 }
 
@@ -126,15 +134,19 @@ export async function reloadState() {
 }
 
 function setLibrary(info) {
+  libraryInfo = info;
   pictureOptions = info.picture;
   platform = info.platform || {};
   if (platform.managed_window && !desktopWindow && window.EventSource) {
     desktopWindow = new EventSource('/api/window');
   }
   stations = (info.stations || []).map(ch=>({...ch,platform}));
-  library = info.programmes;
+  series = info.series || {};
+  metadataVersion = info.library_version || 0;
+  platform.personal = !!info.personal;
   genreAliases = info.genre_aliases || {};
-  films = new Map(library.map(i=>[i.id,i]));
+  films = new Map(info.programmes.map(i=>[i.id,i]));
+  library = groupLibrary(films,series,state?.last_episodes);
   publish('library',info);
 }
 export async function scanLibrary() {
@@ -152,7 +164,7 @@ export async function refresh() {
       publish('connected');
     }
     const next = await api('state');
-    const changed = next.library_size !== library.length;
+    const changed = next.library_size !== films.size || (next.library_version || 0)!==metadataVersion;
     if (changed) setLibrary(await api('library'));
     if (reconnecting || !state || changed || next.rev > state.rev || next.playing.id !== state.playing.id ||
         next.profile.observation!==state.profile.observation || next.profile.history!==state.profile.history ||

@@ -84,7 +84,6 @@ function choose(key) {
     case 'close': return closeDrawer();
     case 'back': return back();
     case 'home': return navigate('home');
-    case 'channelList': return showDrawer('channels');
     default: return transport(key);
   }
 }

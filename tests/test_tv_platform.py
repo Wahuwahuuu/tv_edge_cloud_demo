@@ -182,6 +182,21 @@ class PortableTests(unittest.TestCase):
         with serving(self.home) as other:
             self.assertEqual(json.loads(request(other, "/api/state")[2])["volume"], 17)
 
+    def test_library_import_and_current_folder_are_distinct(self):
+        destination = self.home / "media_sensitive"
+        with serving(self.home, personal_import=destination) as http, patch.object(desktop, "open_media") as opened:
+            info = json.loads(request(http, "/api/library")[2])
+            self.assertTrue(info["platform"]["personal_import"])
+            self.assertFalse(destination.exists())
+            self.assertEqual(request(http, "/api/folder", {"source": "personal"})[0], 200)
+            opened.assert_called_once_with(destination)
+            self.assertTrue(destination.is_dir())
+            self.assertEqual(request(http, "/api/folder", {"source": "personal", "path": ".."})[0], 400)
+            self.assertEqual(request(http, "/api/folder", {})[0], 200)
+            opened.assert_called_with(http.session.tv.catalog.directory)
+        with serving(self.home) as http:
+            self.assertEqual(request(http, "/api/folder", {"source": "personal"})[0], 400)
+
     def test_http_modules_metadata_and_folder(self):
         with serving(self.home) as http:
             self.assertTrue(server.already_running(http.server_port))

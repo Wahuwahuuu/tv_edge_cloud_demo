@@ -1,10 +1,11 @@
 // The on-screen handset and keyboard dispatch the same TV actions.
-import {state, onPlayer, broadcast, channelByNumber, remote} from './api.js';
+import {state, films, series, onPlayer, broadcast, channelByNumber, remote} from './api.js';
 import {$, $$, screen, paint, message, focusables, focusTile} from './ui.js';
 import {drawer, closeDrawer, showDrawer} from './drawer.js';
 import {activeFilm, isCurrentFeature, navigate, openDetails, moveSelection, returnToBrowse, tune} from './browse.js';
 import {wakeControls} from './player.js';
 import {icon} from './icons.js';
+import {episodeControls} from './series.js';
 
 const input = $('command');
 let typed = '', digitTimer;
@@ -25,6 +26,16 @@ export function updateHand() {
   const toggle = document.querySelector('.handset [data-hand=toggle]');
   if (toggle) paint(toggle, onPlayer() && !state.playing.paused ? 'pause' : 'play');
   if (drawer==='remote') {
+    const controls = episodeControls(state,films,series);
+    for (const name of ['prev','next','channels']) {
+      const button = document.querySelector('.handset [data-hand='+name+']');
+      if (!button) continue;
+      const label = name==='channels'?'选':name==='next'?'下一':'上一';
+      button.title = label+(controls?'集':'台');
+      button.setAttribute('aria-label',button.title);
+      button.disabled = name!=='channels' && !!controls && !controls[name];
+      if (name==='next') button.parentElement.querySelector('span').textContent = controls?'剧集':'频道';
+    }
     const film = activeFilm();
     const favorite = document.querySelector('.handset [data-hand=favorite]');
     if (favorite) {
@@ -70,6 +81,9 @@ export function clearHandTarget() {
 }
 export function handKey(key) {
   if (key==='toggle' && !onPlayer() && handTarget()?.dataset.channel) return handKey('ok');
+  if (['channels','next','prev'].includes(key) && episodeControls(state,films,series)) {
+    return choose(key==='channels'?'channelList':key);
+  }
   if (key==='next' || key==='prev') return remote('step_channel',{step:key==='next'?1:-1},true);
   if (key==='home') return remote('navigate',{page:'home'});
   if (key==='back') {
@@ -117,7 +131,7 @@ function move(key, fromHand=false) {
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
   if (panel && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
-  if (drawer==='detail') {
+  if (drawer==='detail' && !root.querySelector('.seriesDetail')) {
     const play = root.querySelector('.primary');
     if (key==='ArrowUp') return focusTile(here.matches('[data-restart]') ? play : root.querySelector('[data-ui=close]'));
     if (key==='ArrowDown') return focusTile(here.closest('.drawerTop') ? play : root.querySelector('[data-restart]') || here);

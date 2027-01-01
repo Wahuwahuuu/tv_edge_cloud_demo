@@ -24,6 +24,7 @@ from .broadcasts import STATIONS, with_local_stations
 from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
 from .live_stream import LiveStreams, stop_process
+from .media import walk_media
 from .observation import HISTORY, VIEWS, InputProfile
 from .session import TVEnvironment
 
@@ -31,7 +32,7 @@ HOME = desktop.data_home()
 WEB = Path(__file__).with_name("web")
 # Only these assets are served and included in portable builds.
 WEB_ASSETS = (
-    "index.html", "logo.svg", "tv.css", "television.css", "collections.css",
+    "index.html", "logo.svg", "tv.css", "television.css", "collections.css", "series.css", "series.js",
     "tv.js", "api.js", "ui.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
     "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "collections.js",
     "guide.js", "icons.js", "programmes.js", "timer.js", "weather.js",
@@ -79,7 +80,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
 
     def _file(self, file, cache=False):
-        if not file or not file.is_file():
+        if not file or file.is_symlink() or not file.is_file():
             return self.send_error(404)
         size = file.stat().st_size
         request_range = self.headers.get("Range")
@@ -124,6 +125,7 @@ class Handler(BaseHTTPRequestHandler):
     def _library(self, discover=False):
         payload = self.session.library(discover)
         payload["platform"] = {"os": desktop.system_name(), "managed_window": self.server.desktop,
+                               "personal_import": self.server.personal_import is not None,
                                "ffmpeg": bool(self.server.streams.binary), "live_format": self.server.live_format}
         return self._json(payload)
 
@@ -232,12 +234,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/discover":
                 return self._library(discover=True)
             if self.path == "/api/folder":
-                if body:
+                folder = self.session.tv.catalog.directory
+                if body == {"source": "personal"} and self.server.personal_import is not None:
+                    folder = self.server.personal_import
+                elif body:
                     return self._json({"error": "只能打开电视片库目录"}, 400)
                 try:
-                    desktop.open_media(self.session.tv.catalog.directory)
+                    if folder.is_symlink():
+                        return self._json({"error": "片库目录不能是符号链接"}, 400)
+                    folder.mkdir(exist_ok=True, parents=True)
+                    desktop.open_media(folder)
                 except OSError:
-                    return self._json({"error": "请手动打开 " + str(self.session.tv.catalog.directory)}, 503)
+                    return self._json({"error": "请手动打开 " + str(folder)}, 503)
                 return self._json({"ok": True})
             if self.path == "/api/remote":
                 return self._json(self.session.remote(body))
@@ -259,8 +267,10 @@ class TVServer(ThreadingHTTPServer):
     # Never let a second server steal an occupied port on Windows.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port, session, *, ffmpeg=None, managed_window=False, live_format="auto"):
+    def __init__(self, port, session, *, ffmpeg=None, managed_window=False, live_format="auto",
+                 personal_import=None):
         self.session = session
+        self.personal_import = personal_import
         self.live_format = live_format
         self.streams = LiveStreams(None if live_format == "hls" else ffmpeg, session.tv.catalog.stations)
         self.desktop = managed_window
@@ -269,6 +279,21 @@ class TVServer(ThreadingHTTPServer):
         self._window_lock = threading.Lock()
         self._exit_at = None
         super().__init__((HOST, port), partial(Handler, session=session))
+        if session.tv.catalog.background and session.tv.catalog.inspector:
+            threading.Thread(target=self._inspect_media, daemon=True).start()
+
+    def _inspect_media(self):
+        """Reading large videos must not delay opening the TV or remote commands."""
+        catalog = self.session.tv.catalog
+        while not self.closing.is_set():
+            with self.session.lock:
+                key = catalog.pending.popleft() if catalog.pending else None
+            if key is None:
+                self.closing.wait(.5)
+                continue
+            result = catalog.probe(key)
+            with self.session.lock:
+                catalog.apply_probe(*result)
 
     @contextmanager
     def window(self):
@@ -341,6 +366,30 @@ def running_model(args, log_name="llama.log"):
         stop_process(process)
 
 
+def media_source(home, explicit):
+    """Return active directory, private mode and optional first-import location.
+
+    Only interactive TV auto-selects a personal folder. Evaluation never calls this.
+    """
+    if explicit is not None:
+        directory = explicit.expanduser().resolve()
+        return directory, directory.name == "media_sensitive", None
+    # A local standalone .app has a private code bundle and a separate writable
+    # profile. Its local pointer is outside the package and is never distributed.
+    pointer = home / "runtime" / "personal_library.txt"
+    project = desktop.PROJECT_ROOT
+    personal = (project if home == (project / "outputs/television").resolve() else home) / "media_sensitive"
+    try:
+        path = Path(pointer.read_text(encoding="utf-8").strip()).expanduser()
+        if path.is_absolute() and path.name == "media_sensitive":
+            personal = path
+    except (OSError, UnicodeError, RuntimeError):
+        pass
+    if next(walk_media(personal), None) is not None:
+        return personal.resolve(), True, None
+    return (home / "media").resolve(), False, personal
+
+
 def options(argv=None):
     parser = argparse.ArgumentParser(description="SparkLabTV 本机电视与本地智能体")
     parser.add_argument("--port", type=int, default=8767, help="本机服务端口，0 表示自动选择")
@@ -372,10 +421,12 @@ def options(argv=None):
     if args.gpu_layers < 0:
         parser.error("--gpu-layers 不能小于 0")
     args.home = args.home.expanduser().resolve()
-    args.media = (args.media or args.home / "media").expanduser().resolve()
+    args.media, args.personal, args.personal_import = media_source(args.home, args.media)
     args.weights = (args.weights or args.home / "models" / (MODEL + ".gguf")).expanduser().resolve()
     if args.preferences is None and args.media == (args.home / "media").resolve():
         args.preferences = args.home / "runtime" / "preferences.json"
+    elif args.preferences is None and args.personal:
+        args.preferences = args.home / "runtime" / "personal_preferences.json"
     return args
 
 
@@ -405,15 +456,17 @@ def main(argv=None):
             if args.stations:
                 raise SystemExit(str(exc)) from exc
             print("自选频道表未加载，使用内置频道。", exc, flush=True)
+    ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
     try:
-        tv = Television(Catalog(args.media, stations=stations), args.preferences)
+        catalog = Catalog(args.media, stations=stations, personal=args.personal, ffmpeg=ffmpeg,
+                          cache=args.home / "runtime" / "media-cache", background=True)
+        tv = Television(catalog, args.preferences)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc
     session = TVEnvironment(tv, profile=InputProfile(args.observation, args.history))
-    ffmpeg = desktop.executable("ffmpeg", args.home, args.ffmpeg)
     try:
         server = new_server(args.port, session, ffmpeg=ffmpeg, managed_window=args.desktop,
-                            live_format=args.live_format)
+                            live_format=args.live_format, personal_import=args.personal_import)
     except OSError as exc:
         if (args.open or args.desktop) and already_running(args.port):
             url = f"http://{HOST}:{args.port}/"

@@ -1,0 +1,29 @@
+.heroText .meta+.actions,.collectionInfo .meta+.actions{margin-top:1.1rem}
+.seriesDetail .detailArt{min-height:clamp(13rem,36vh,24rem);padding-bottom:1.2rem}
+.seriesMeta,.seriesDetail .actions span,.seasonBar>span{font-size:.95rem;color:#ddd}
+.seriesMeta{margin-bottom:.38rem;letter-spacing:.05em}
+.seriesDetail .actions{align-items:center;flex-wrap:wrap}
+.seasonBar{display:flex;align-items:center;gap:1.3rem;margin:.45rem var(--inset) 1.1rem}
+.seasonBar h3{font-size:1.35rem}
+.seasonTabs{display:flex;align-items:center;gap:.5rem;overflow:auto;flex:1;min-width:0;padding:.32rem;scrollbar-width:thin}
+.seasonTabs button{flex:none;background:#303030;border-radius:2rem;font-size:1rem;padding:.54em 1em}
+.seasonTabs button[aria-pressed=true]{background:#eee;color:#111;font-weight:650}
+.episodeGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.7rem,1fr));gap:.75rem;margin:0 var(--inset) 1.8rem}
+.episodeGrid button{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:.38rem;padding:1.05rem;border-radius:.42rem;background:#2b2b2b;font-size:1.12rem;font-weight:650;overflow:hidden}
+.episodeGrid small{font-weight:400;color:#c2c2c2;font-variant-numeric:tabular-nums;font-size:.8rem}
+.episodeGrid button[aria-current=true]{background:#402024;box-shadow:inset 0 0 0 1px #e2434c}
+.episodeGrid [aria-current=true] small{color:#ffabb0}
+.episodeGrid .bar{position:absolute;inset:auto 0 0;height:3px}
+.episodeGrid button:is(:focus-visible,:hover),.seasonTabs button:is(:focus-visible,:hover){color:#131313;background:white}
+.episodeGrid button:is(:focus-visible,:hover) small{color:#555}
+#cinema.episodic .transportCenter{gap:clamp(.45rem,1.4vw,1.6rem)}
+#cinema.episodic .channelStep{display:flex;min-width:3.75em;padding:.55em .5em;font-size:.93rem;font-weight:600;border-radius:.35rem}
+#cinema.episodic .channelStep:disabled{opacity:.37}
+#cinema.episodic [data-ui=channelList]{font-size:1rem;min-width:3em}
+#cinema.episodic #nowName{max-width:42vw;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+@media(max-width:760px){
+  .seasonBar{gap:.6rem}
+  .seriesDetail .actions{gap:.65rem}
+  #cinema.episodic .transport :is([data-ui=rewind],[data-ui=forward],.soundRange){display:none}
+  #cinema.episodic .transportCenter{gap:.2rem}
+}

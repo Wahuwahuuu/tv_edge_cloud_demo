@@ -52,7 +52,7 @@ python3 -m tv_demo tv --doctor
 python3 -m tv_demo tv --open
 ```
 
-The first command checks your setup. The second opens the TV at [127.0.0.1:8767](http://127.0.0.1:8767/). A fresh clone starts with an empty library. Add an MP4 to `outputs/television/media/` and rescan from **片库 → 添加影片**.
+The first command checks your setup. The second opens the TV at [127.0.0.1:8767](http://127.0.0.1:8767/). Put personal videos under the ignored `media_sensitive/` folder, for example `media_sensitive/Drama/Show/Season 1/S01E02.mp4`. Restart once to use the new library. Empty folders fall back to the demo collection in `outputs/television/media/`. See [episodes, resume and batch compression](docs/电视使用与开发.md#自用片库).
 
 For the assistant, put `Qwen3-0.6B-Q8_0.gguf` from [Qwen](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/main) in `outputs/television/models/` and add [llama-server](https://github.com/ggml-org/llama.cpp) to your `PATH`. Restart the TV to load the model.
 

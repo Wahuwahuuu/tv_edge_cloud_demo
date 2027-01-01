@@ -44,6 +44,15 @@ class FixtureHandler(server.Handler):
             (folder / "测试信号 2.webm").write_bytes(payload)
             (folder / "测试信号 2.json").write_text('{"seconds":2.16,"genre":"电影"}', encoding="utf-8")
             (folder / "测试信号损坏.webm").write_bytes(b"invalid webm")
+            for episode in ("第一季/第001集", "第一季/E02", "Season 2/S02E01"):
+                target = folder / "电视剧" / "连续信号" / episode
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.with_suffix(".webm").write_bytes(payload)
+                target.with_suffix(".json").write_text('{"seconds":2.16}', encoding="utf-8")
+            long_show = folder / "电视剧" / "长篇信号"
+            long_show.mkdir(parents=True, exist_ok=True)
+            for episode in range(100, 0, -1):
+                (long_show / f"{episode}.webm").write_bytes(payload)
             return self._json({"ok": True})
         self.server.result = json.loads(payload)
         self._json({"ok": True})
@@ -93,7 +102,7 @@ def check(root, serve=False):
                 raise TimeoutError("Browser did not return a result")
             result = http.result
             print(desktop.target(), "·", " / ".join(result["checks"]), flush=True)
-            if result["error"] or len(result["checks"]) != 54:
+            if result["error"] or len(result["checks"]) != 71:
                 raise AssertionError(result["error"] or "Incomplete UI check")
             if json.loads(tv.preferences.read_text(encoding="utf-8"))["volume"] != 37:
                 raise AssertionError("Preference did not persist")

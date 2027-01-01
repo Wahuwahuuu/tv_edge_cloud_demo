@@ -1,9 +1,10 @@
 // Keep media elements and decoder lifetime independent of page re-renders.
-import {state, films, remote, onPlayer, station, broadcast, refresh, subscribe,
+import {state, films, series, remote, onPlayer, station, broadcast, refresh, subscribe,
   savePosition, reportSignal, reloadState} from './api.js';
 import {$, $$, screen, now, paint, bridge, message, problem} from './ui.js';
-import {drawer, closeDrawer} from './drawer.js';
-import {activeFilm, tune} from './browse.js';
+import {drawer, closeDrawer, showDrawer} from './drawer.js';
+import {activeFilm, tune, openDetails} from './browse.js';
+import {episodeControls} from './series.js';
 import {bar, clock, esc, genreLabel, stopTeaser, timecode} from './programmes.js';
 import {icon} from './icons.js';
 import {BroadcastPlayer, drawBroadcast, holdBroadcast, releaseBroadcast, resumeBroadcast, visitProvider} from './broadcast.js';
@@ -37,8 +38,31 @@ export function preparePlayer({prev,next,pageChanged,sourceChanged,refresh}) {
   $('display').style.filter = next.brightness === 65 ? '' : 'brightness(' + (.35 + next.brightness/100) + ')';
   return preview;
 }
+function favoriteKey(id) {
+  return series[films.get(id)?.show]?.[0] || id;
+}
+function updateEpisodeKeys() {
+  const controls = episodeControls(state,films,series);
+  const cinema = $('cinema');
+  const active = cinema.classList.contains('episodic');
+  if (!controls && !active) return;
+  cinema.classList.toggle('episodic',!!controls);
+  for (const button of $$('.channelStep',cinema)) {
+    const prev = button.dataset.ui==='prev';
+    button.textContent = controls ? (prev?'上一集':'下一集') : (prev?'CH−':'CH+');
+    button.setAttribute('aria-label',controls?button.textContent:prev?'上一台':'下一台');
+    button.disabled = !!controls && !controls[button.dataset.ui];
+  }
+  const picker = cinema.querySelector('[data-ui=channelList]');
+  if (controls) picker.textContent = '选集';
+  else paint(picker, 'list');
+  picker.title = controls ? '选集' : '选台';
+  picker.setAttribute('aria-label',picker.title);
+}
+
 export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},preview) {
   syncSound();
+  updateEpisodeKeys();
   if (onPlayer()) {
     const net = broadcast();
     if (net && (sourceChanged || refresh || player.key!==state.playing.serial && state.playing.signal==='tuning')) {
@@ -50,7 +74,8 @@ export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},previ
       loadVideo();
     }
     paint($('playToggle'),state.playing.paused || suspended()?'play':'pause');
-    const saved = net ? state.saved_stations.includes(state.playing.station) : state.favorites.includes(state.playing.id);
+    const saved = net ? state.saved_stations.includes(state.playing.station) :
+      state.favorites.includes(favoriteKey(state.playing.id));
     $('playerHeart').classList.toggle('saved',saved);
     $('playerHeart').setAttribute('aria-pressed',String(saved));
     $('playerHeart').title = saved ? '取消收藏' : '收藏';
@@ -275,7 +300,7 @@ video.onended = async () => {
         try { await reloadState(); } catch (e) { problem(e); }
       }
     }, 250);
-  } else if (state.playing.mode === 'vod') remote('ended', {serial:state.playing.serial});
+  } else if (state.playing.mode === 'vod') remote('ended', {serial:state.playing.serial,id:state.playing.id});
 };
 
 function positionSlider(position, duration) {
@@ -359,10 +384,13 @@ export function transport(key) {
       return remote('play_live',{},true);
     case 'favorite':
       if (broadcast()) return remote('favorite',{enabled:!state.saved_stations.includes(state.playing.station)},true);
-      if (item) return remote('favorite',{id:item.id,enabled:!state.favorites.includes(item.id)},true);
+      if (item) return remote('favorite',{id:item.id,enabled:!state.favorites.includes(favoriteKey(item.id))},true);
       break;
     case 'fullscreen': return fullscreen();
+    case 'channelList':
+      return episodeControls(state,films,series) ? openDetails() : showDrawer('channels');
     case 'next': case 'prev':
+      if (episodeControls(state,films,series)) return remote('watch',{step:key==='next'?1:-1});
       closeDrawer();
       return remote('step_channel',{step:key==='next'?1:-1}, true);
     case 'goLive': return tune(state.channel);

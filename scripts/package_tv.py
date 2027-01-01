@@ -26,7 +26,7 @@ MODULES = {
     "tv_demo": "__init__ __main__",
     "tv_demo/simulator": "__init__ tools tv_state",
     "tv_demo/television": "__init__ agent assistant broadcasts catalog desktop device live_stream "
-                          "model_tools observation receipt server session tools trajectory weather",
+                          "media model_tools observation receipt server session tools trajectory weather",
 }
 APP_FILES = ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV")
 

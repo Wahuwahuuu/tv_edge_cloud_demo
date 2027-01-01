@@ -124,15 +124,52 @@ def watch_target(catalog, label):
         raise Unavailable("片库中有多部同名影片，请在搜索里选择")
     if matches:
         return Command("watch", {"id": matches[0]})
+    if any(catalog.items[ids[0]].series.casefold() == label.casefold() for ids in catalog.series.values()):
+        return Command("watch", {"series": label})
     genre = catalog.genre(label)
     if genre:
         return Command("watch", {"genre": genre})
     return None
 
 
+def _ordinal(label):
+    """The model's typed argument must be a complete ordinal, never a sentence."""
+    value = label.removeprefix("第")
+    if value.isascii() and value.isdecimal() and len(value) <= 5 and int(value) > 0:
+        return int(value)
+    if value in DURATION_NUMERALS:
+        return DURATION_NUMERALS[value]
+    raise Unavailable("季数和集数应为正整数")
+
+
+def series_command(action, params):
+    if action in ("上一集", "下一集") and params == {}:
+        return Command("watch", {"step": 1 if action == "下一集" else -1})
+    keys = {"选集": {"剧名", "选集"}, "续播": {"剧名"}}
+    if (not isinstance(params, dict) or keys.get(action) != set(params)
+            or any(not isinstance(v, str) or not v.strip() for v in params.values())):
+        raise Unavailable("选集参数无效")
+    title = params["剧名"].strip()
+    if title.startswith("《") and title.endswith("》"):
+        title = title[1:-1].strip()
+    if action == "续播":
+        return Command("watch", {"series": title})
+    args = {} if title == "当前剧" else {"series": title}
+    label = params["选集"].strip()
+    if not label.endswith("集"):
+        raise Unavailable("请指定集数")
+    season, sep, episode = label[:-1].partition("季")
+    if sep:
+        args["season"] = _ordinal(season.strip())
+    args["episode"] = _ordinal((episode if sep else season).strip())
+    return Command("watch", args)
+
+
 def resolve(plan, catalog, focus=""):
     """Bind only the model-selected tool. Reject invalid arguments without guessing."""
     feature, action, arg = (plan[key] for key in ("功能", "操作", "参数"))
+    if feature == "剧集":
+        return series_command(action, arg)
     kind = ARGUMENTS.get((feature, action))
     if kind is None or not isinstance(arg, str):
         raise Unavailable("工具或参数类型无效")

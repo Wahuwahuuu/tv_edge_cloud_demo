@@ -64,6 +64,61 @@ def _infer(agent, prompt, query, **options):
         raise InvalidPlan(raw) from exc
 
 
+def plan_series(agent, query, titles, trace):
+    """Only when shows exist. Each decision is made by the local model.
+
+    No user text reaches the device binder. Keep compact structured choices
+    separately observable, including when control goes to the ordinary menu.
+    """
+    start = time.monotonic()
+    steps = trace["series_decisions"] = []
+
+    def select(prompt, text, **fields):
+        response = _infer(agent, prompt, text, **fields)
+        steps.append(response)
+        return response
+
+    group = select("电视助手，判断用户指令的类别（剧集/上下集/频道/其他）。"
+                   "剧集指播放指定剧名、续看某部剧或选集。切换上一集、下一集归上下集。"
+                   "频道指电视台。其他包括单部影片、类别、暂停、继续、查询、否定、未来时间和其它控制。",
+                   query, 类别="剧集/上下集/频道/其他")["类别"]
+    action = ""
+    params = {}
+    if group in ("剧集", "上下集"):
+        # Ask for presence before asking for a number. A required number alone
+        # made a plain movie request turn into the first episode of a series.
+        numbered = select("用户是否给出了明确的集数？选择（有/无）。请求观看指定第几集选有。"
+                          "只说片名、季数、影片类型或未指定第几集选无。", query, 集数="有/无")["集数"]
+        # Keep the catalogue within the local context budget. An omitted
+        # title has its own model-selected value, independent of file order.
+        names = "、".join(titles)
+        if len(names) > 1000:
+            names = names[:1001].rpartition("、")[0]
+        target = "没说剧名，填当前剧。没在片库，写用户说的原名。剧名可选：当前剧、" + names + "。"
+        if numbered == "有":
+            action = "选集"
+            params = select("提取剧名和选集。" + target +
+                            "选集原样抄写第几季第几集，没说季数时只填第几集。",
+                            query, 剧名="", 选集="")
+        elif group == "上下集":
+            action = select("判断用户要切换到上一集还是下一集。只输出操作。",
+                            query, 操作="上一集/下一集")["操作"]
+        else:
+            mode = select("你是电视助手，选择指令类型（指定集数/按剧名续播/切换剧集/其他）。"
+                          "只处理立即播放第几集、接着看某部剧、切换上一集或下一集。"
+                          "普通点播、暂停、继续、频道、查询、否定和其他指令均为其他。",
+                          "用户：" + query, 类型="指定集数/按剧名续播/切换剧集/其他")["类型"]
+            if mode == "按剧名续播":
+                action = "续播"
+                params = select("从用户原话提取用户想接着看的剧名。" + target,
+                                query, 剧名="")
+    trace["series_ms"] = round((time.monotonic() - start) * 1000)
+    if action:
+        return {"plan": {"功能": "剧集", "操作": action, "参数": params},
+                "order": "剧集选集", "ms": trace["series_ms"]}
+    return None
+
+
 def _clock(now):
     local = datetime.fromtimestamp(now).astimezone()
     weekday = "一二三四五六日"[local.weekday()]

@@ -160,8 +160,12 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         case "closeProvider": closeProvider()
         case "fullscreen": window.toggleFullScreen(nil)
         case "folder":
-            NSWorkspace.shared.open(Bundle.main.bundleURL.deletingLastPathComponent()
-                .appendingPathComponent("media", isDirectory: true))
+            // The running TV owns the effective directory, including --media.
+            var request = URLRequest(url: home.appendingPathComponent("api/folder"))
+            request.httpMethod = "POST"
+            request.httpBody = Data("{}".utf8)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            URLSession.shared.dataTask(with: request).resume()
         case "voice": speech.start()
         case "stopVoice": speech.stop()
         default: break

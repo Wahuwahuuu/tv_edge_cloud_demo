@@ -1,14 +1,17 @@
 """Local film schedules and the independent, optional network tuner."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections import defaultdict, deque
+from dataclasses import asdict, dataclass, replace
 import json
 import math
+import subprocess
 from pathlib import Path
 from typing import Optional, Union
 
 from tv_demo.simulator.tv_state import OFFLINE_EPG
 from .broadcasts import Station, compact
+from .media import Inspector, cover, layout, natural, token, walk_media
 
 
 EPG_LABELS = {compact(label): item["channel_name"] for item in OFFLINE_EPG
@@ -18,7 +21,8 @@ EPG_LABELS = {compact(label): item["channel_name"] for item in OFFLINE_EPG
 # Alternate catalogue labels, shared by search, the remote and the model binder.
 # Only complete media labels are looked up, never sentences or substrings.
 GENRE_ALIASES = {"动画片": "动画", "动漫": "动画", "纪录片": "纪实", "纪实片": "纪实",
-                 "儿童片": "少儿", "体育": "运动", "旅游": "旅行"}
+                 "电视剧集": "电视剧", "连续剧": "电视剧", "剧集": "电视剧", "电视连续剧": "电视剧",
+                 "卡通": "动画", "卡通片": "动画", "儿童片": "少儿", "体育": "运动", "旅游": "旅行"}
 
 
 # id: localised title, category, search terms, synopsis, credit
@@ -150,6 +154,10 @@ class Programme:
     seconds: float
     video: str
     cover: str
+    show: str = ""
+    series: str = ""
+    season: int = 0
+    episode: int = 0
 
 
 @dataclass(frozen=True)
@@ -173,8 +181,15 @@ class Channel:
 
 
 class Catalog:
-    def __init__(self, directory: Path, *, stations=()):
+    def __init__(self, directory: Path, *, stations=(), ffmpeg=None, cache=None,
+                 background=False, personal=False):
         self.directory = directory
+        self.personal = personal or directory.name == "media_sensitive"
+        self.series = {}
+        self.pending = deque()
+        self.version = 0
+        self.inspector = Inspector(ffmpeg, cache) if ffmpeg and cache else None
+        self.background = background
         self.stations = tuple(stations)
         self.direct = tuple(ch for ch in self.stations if ch.surfable)
         self.files = {}
@@ -189,10 +204,39 @@ class Catalog:
         """Add newly dropped movies. Keep current media URLs and broadcast clocks stable."""
         before = len(self.items)
         previous_channels = len(self.channels)
-        paths = [p for p in self.directory.iterdir() if p.suffix.lower() in (".mp4", ".webm", ".m4v", ".mov")]
-        priority = {k: i for i, k in enumerate(PROGRAMMES)}
-        for path in sorted(paths, key=lambda p: (priority.get(p.stem, 999), p.name)):
-            self.add_file(path)
+        priority = {k: i for i, k in enumerate(PROGRAMMES)} if not self.personal else {}
+        paths = sorted(walk_media(self.directory), key=lambda p: (
+            priority.get(p.stem, 999) if p.parent == self.directory else 1000,
+            natural(p.relative_to(self.directory).as_posix())))
+        entries = [(p, layout(p.relative_to(self.directory), personal=self.personal)) for p in paths]
+        # Untitled extras get free numbers after explicit episode labels.
+        occupied = defaultdict(set)
+        for _, slot in entries:
+            if slot.episode:
+                occupied[slot.show, slot.season].add(slot.episode)
+        for path, slot in entries:
+            if slot.show and not slot.episode:
+                numbers = occupied[slot.show, slot.season]
+                n = max(numbers, default=0) + 1
+                numbers.add(n)
+                slot = replace(slot, episode=n)
+            self.add_file(path, slot)
+        groups = defaultdict(list)
+        for item in self.items.values():
+            if item.show:
+                groups[item.show].append(item)
+        self.series = {k: tuple(i.id for i in sorted(items, key=lambda i: (i.season, i.episode)))
+                       for k, items in groups.items()}
+        if not self.background:
+            while self.pending:
+                self.apply_probe(*self.probe(self.pending.popleft()))
+        if not self.personal:
+            self._channels()
+        if not self.channel_aliases or len(self.channels) != previous_channels:
+            self.channel_aliases = self._aliases()
+        return len(self.items) - before
+
+    def _channels(self):
         epg = {c["channel_id"]: c["channel_name"] for c in OFFLINE_EPG}
         epg.update(LOCAL_CHANNELS)
         for cid, keys in LINEUP.items():
@@ -206,9 +250,6 @@ class Catalog:
                 if self.stations and cid in PLAYLISTS:
                     number, label = PLAYLISTS[cid]
                 self.channels[cid] = Channel(cid, label, number, valid)
-        if not self.channel_aliases or len(self.channels) != previous_channels:
-            self.channel_aliases = self._aliases()
-        return len(self.items) - before
 
     def _aliases(self):
         """Expose dial labels for the picker without interpreting an utterance."""
@@ -224,10 +265,10 @@ class Catalog:
                     known.add(label.replace("-", ""))
         return aliases
 
-    def add_file(self, path):
+    def add_file(self, path, slot):
         if not path.is_file() or path.is_symlink() or path.name.startswith("."):
             return
-        key = path.stem
+        key = slot.key
         if key in self.items:
             return
         info = path.with_suffix(".json")
@@ -240,23 +281,28 @@ class Catalog:
             meta, seconds = {}, 0
         if not math.isfinite(seconds) or seconds < 0:
             seconds = 0
-        defaults = PROGRAMMES.get(key, (key, "本地", "", "本地媒体", "本地文件"))
+        defaults = (path.stem, "本地", "", "本地媒体", "本地文件")
+        if not self.personal and path.parent == self.directory:
+            defaults = PROGRAMMES.get(key, defaults)
         fields = ("title", "genre", "tags", "synopsis", "credit")
         data = dict(zip(fields, defaults))
         data.setdefault("credit", "Mixkit · 影像选辑 · 原创配乐")
         data.update({k: str(meta[k]) for k in fields if meta.get(k)})
-        data["genre"] = GENRE_ALIASES.get(data["genre"], data["genre"])
-        code = f"{len(self.items)}-{path.stat().st_mtime_ns}"
-        video = "/media/" + code + path.suffix.lower()
-        self.files[video] = path
-        cover = ""
-        for ext in (".jpg", ".webp", ".png"):
-            poster = path.with_suffix(ext)
-            if poster.is_file() and not poster.is_symlink():
-                cover = f"/media/{code}-{poster.stat().st_mtime_ns}{ext}"
-                self.files[cover] = poster
-                break
-        self.items[key] = Programme(key, seconds=seconds, video=video, cover=cover, **data)
+        genre = slot.category or data["genre"]
+        data["genre"] = GENRE_ALIASES.get(genre, genre)
+        if slot.show:
+            title = f"{slot.series} · 第{slot.season}季 第{slot.episode}集"
+            data["title"] = title + (" · " + data["title"] if meta.get("title") else "")
+            data["tags"] += " " + path.stem
+        video = self._url(path)
+        parent = self.directory / slot.category / slot.series
+        poster = (cover(parent / "cover") if slot.show else None) or cover(path.with_suffix(""))
+        self.items[key] = Programme(key, seconds=seconds, video=video,
+                                    cover=self._url(poster) if poster else "",
+                                    show=slot.show, series=slot.series, season=slot.season,
+                                    episode=slot.episode, **data)
+        if self.inspector and (not seconds or not poster) and path.stat().st_size:
+            self.pending.append(key)
         genre = data["genre"]
         # Build the device's vocabulary at import, including user-added genres.
         # Explicit genre names take priority over generated collection labels.
@@ -265,6 +311,48 @@ class Catalog:
         for label in labels:
             for suffix in ("", "类", "节目", "视频", "片库"):
                 self.genre_labels.setdefault(label + suffix, genre)
+
+    def _url(self, path):
+        stat = path.stat()
+        name = token(f"{path.resolve()}:{stat.st_size}:{stat.st_mtime_ns}")
+        url = "/media/" + name + path.suffix.lower()
+        self.files[url] = path
+        return url
+
+    def probe(self, key):
+        """Read media outside the TV lock. Publish only complete results."""
+        item = self.items[key]
+        try:
+            duration, poster = self.inspector.inspect(self.files[item.video], not item.cover)
+            return key, duration, poster
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return key, 0, None
+
+    def apply_probe(self, key, duration, poster):
+        item = self.items[key]
+        if not duration and not poster:
+            return
+        url = self._url(poster) if poster else item.cover
+        self.items[key] = replace(item, seconds=item.seconds or duration, cover=url)
+        if item.show and poster:
+            for other in self.series[item.show]:
+                if not self.items[other].cover:
+                    self.items[other] = replace(self.items[other], cover=url)
+        self.version += 1
+
+    def card_id(self, key):
+        """The first episode represents the whole show in favourites."""
+        item = self.items[key]
+        return self.series[item.show][0] if item.show else key
+
+    def neighbour(self, key, step):
+        item = self.items.get(key)
+        if item and item.show:
+            keys = self.series[item.show]
+            pos = keys.index(key) + step
+            if 0 <= pos < len(keys):
+                return keys[pos]
+        return None
 
     def channel(self, value: str) -> Optional[Union[Channel, Station]]:
         if not isinstance(value, str) or not value.strip():

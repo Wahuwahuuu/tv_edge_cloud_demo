@@ -27,14 +27,16 @@ export function airBar(ch, item) {
   return `<span class="bar"><i data-air="${ch.start}" data-len="${item.seconds}"></i></span>`;
 }
 export function filmCard(item, resume, poster=false) {
-  const progress = resume[item.id];
-  const caption = progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
-  const length = item.seconds > 0 ? `<span class="timeTag">${timecode(item.seconds)}</span>` : '';
+  const previous = item.previous || item;
+  const progress = resume[previous.id];
+  const caption = item.previous ? '上次看到 第'+previous.season+'季 第'+previous.episode+'集' :
+    progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
+  const length = item.count ? `<span class="timeTag">共 ${item.count} 集</span>` : item.seconds > 0 ? `<span class="timeTag">${timecode(item.seconds)}</span>` : '';
   return `<div class="cardFrame">
-    <button class="tile" data-film="${esc(item.id)}" aria-label="播放${esc(item.title)}" title="${esc(item.synopsis)}">
+    <button class="tile" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}" title="${esc(item.synopsis || item.summary)}">
     ${art(item)}<span class="tileInner">${length}
       <span class="tileTitle">${poster?filmTitle(item):esc(item.title)}</span><span class="tileSub">${esc(caption)}</span>
-      ${progress && item.seconds ? bar(100*progress/item.seconds) : ''}
+      ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
     </span></button>
     <button class="cardInfo" data-detail="${esc(item.id)}" title="影片详情 · I"
       aria-label="${esc(item.title)}详情">${icon('info')}</button>
@@ -140,7 +142,7 @@ export function previewFeature(item) {
 export function metadata(item) {
   const year = item.tags.match(/\b(19|20)\d\d\b/)?.[0];
   const tags = spotlight[item.id]?.slice(1) || [genreLabel(item.genre)];
-  return [year,...tags,duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
+  return [year,...tags,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
 
 // Display lettering belongs to the artwork. Keep the catalogue title as text
@@ -163,7 +165,7 @@ export function filmTitle(item) {
 
 export function featureActions(item,state,detail=false) {
   const id = esc(item.id), saved = state.favorites.includes(item.id);
-  const play = state.resume[item.id]?'继续播放':'播放';
+  const play = item.show?'选集':state.resume[item.id]?'继续播放':'播放';
   return `<div class="actions">
     <button class="basic primary" data-film="${id}" aria-label="${play}${esc(item.title)}">${icon('play')}${play}</button>
     ${detail?'':`<button class="basic info" data-detail="${id}" aria-label="${esc(item.title)}详情">${icon('info')}更多信息</button>`}
@@ -179,7 +181,7 @@ export function hero(featured, item, state) {
     <div class="heroText">
       <h1 class="${item.title.length>7?'long':''}">${filmTitle(item)}</h1>
       <div class="meta">${metadata(item)}</div>
-      <p>${esc(item.synopsis)}</p>
+      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
     </div>
     ${featured.length>1?`<div class="steps" aria-label="切换推荐">${choices}</div>`:''}
@@ -199,7 +201,10 @@ function shelf(name, id, content, extra='', glyph='') {
   </section>`;
 }
 export function shelves(state, library, films, stations) {
-  const ids = Object.keys(state.resume).reverse().filter(id=>films.has(id));
+  const ids = Object.keys(state.resume).reverse().filter(id=>{
+    const film = films.get(id);
+    return film && (!film.show || state.last_episodes?.[film.show]===id);
+  });
   const all = (field,label)=>`<button class="more" ${field}>${label}${icon('right')}</button>`;
   const direct = stations.filter(s=>s.surfable);
   const portalLinks = stations.some(s=>s.portal) ?
@@ -214,7 +219,7 @@ export function shelves(state, library, films, stations) {
     ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
     ['精选电影',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
-    ['动画片',['动画']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
+    ['动画片',['动画']], ['电视剧',['电视剧']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
     let entries = library.filter(item=>genres.includes(item.genre));

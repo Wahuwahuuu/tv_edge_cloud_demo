@@ -210,7 +210,8 @@ function traceDetail(e) {
   return `<div class="traceProfile">
     <div class="traceLabel"><b>${esc(label)}</b><small>${e.ms!=null?e.ms+' ms':''}</small></div>
     ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject,e.route.topic].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
-    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    ${e.series_decisions?.length ? `<p class="proposal">剧集判断　${e.series_decisions.map(step=>Object.values(step).map(esc).join(' · ')).join(' → ')} · ${e.series_ms} ms</p>` : ''}
+    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,...(typeof e.plan.参数==="object" ? Object.values(e.plan.参数) : [e.plan.参数])].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
     ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
     ${e.receipt ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}

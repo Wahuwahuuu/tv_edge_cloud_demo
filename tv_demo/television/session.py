@@ -9,7 +9,7 @@ import threading
 
 from . import model_tools
 from .agent import PURE, InvalidPlan, LocalAgent, ModelUnavailable
-from .assistant import Assistant
+from .assistant import Assistant, plan_series
 from .observation import InputProfile, observe, render
 from .receipt import receipt
 from .tools import BadArguments, Command, PICTURE, TOOLS, Unavailable, Unsupported, catalogue
@@ -24,6 +24,9 @@ class ModelAdapter:
 
     def propose(self, agent, query, observation, history, muted, context):
         return agent.propose(query, observation, history)
+
+    def episode_plan(self, agent, query, titles, trace):
+        return plan_series(agent, query, titles, trace)
 
     def bind(self, plan, catalog, focus):
         command = model_tools.resolve(plan, catalog, focus)
@@ -121,6 +124,7 @@ class TVEnvironment:
         if guide:
             s["guide"] = self.tv.catalog.guide(s["time"])
             s["library_size"] = len(self.tv.catalog.items)
+            s["library_version"] = self.tv.catalog.version
             s["focus"] = self.tv.focus_id(s)
             s["profile"] = asdict(self.profile)
             place = self.tv.weather_place
@@ -140,7 +144,16 @@ class TVEnvironment:
     def library(self, discover=False):
         with self.lock:
             count = self.tv.catalog.discover() if discover else 0
+            if count and self.tv.favorites:
+                # An earlier episode may become the representative of a saved show.
+                cards = self.tv.favorite_cards(self.tv.favorites)
+                if cards != self.tv.favorites:
+                    self.tv.favorites = cards
+                    self.tv.revision += 1
+                    self.tv.save()
             return {"programmes": self.tv.catalog.public(), "app": "tv-local",
+                    "series": self.tv.catalog.series, "library_version": self.tv.catalog.version,
+                    "personal": self.tv.catalog.personal,
                     "picture": PICTURE, "genre_aliases": self.tv.catalog.genre_labels.copy(),
                     "stations": [dict(s.public(), aliases=self.tv.catalog.channel_aliases[s.id])
                                  for s in self.tv.catalog.stations],
@@ -207,12 +220,15 @@ class TVEnvironment:
             before = self.state()
             if command.name == "ended":
                 current = before["playing"]
-                if args.get("serial") != current["serial"] or current["mode"] != "vod":
+                if (type(args.get("serial")) is not int or args.get("serial") != current["serial"]
+                        or current["mode"] != "vod" or args.get("id", current["id"]) != current["id"]):
                     return {"state": self.state(True), "ok": True, "reply": ""}
                 self.tv.resume.pop(current["id"], None)
                 self.tv.offset = 0
                 self.tv.anchor = self.tv.clock()
-                command = Command("navigate", {"page": before["browse_page"], "keyword": before["keyword"]})
+                following = self.tv.catalog.neighbour(current["id"], 1)
+                command = (Command("watch", {"id": following, "start_over": True}) if following
+                           else Command("navigate", {"page": before["browse_page"], "keyword": before["keyword"]}))
             trace = {"source": "remote", "stage": "device", "tool": asdict(command)}
             if body["name"] == "ended":
                 trace["ended"] = True
@@ -278,13 +294,19 @@ class TVEnvironment:
             focus = self.tv.focus_id(before)
             context = profile.context(self.events[0] if self.events else None)
             history = profile.messages(context)
+            catalog = self.tv.catalog
+            titles = tuple(catalog.items[ids[0]].series for ids in catalog.series.values())
         trace = {"source": "model", "model": self.agent.model, "mode": PURE, "scope": scope,
                  "query": query, "observation": observation, "focus": focus,
                  "input_history": history, "profile": asdict(profile),
                  "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
                                                    "muted", "wifi_enabled", "playing", "sleep_at", *PICTURE)}}
         try:
-            if scope == "auto":
+            planner = getattr(self.adapter, "episode_plan", None)
+            proposal = None
+            if titles and planner and isinstance(self.agent, LocalAgent) and "weather_id" not in body:
+                proposal = planner(self.agent, query, titles, trace)
+            if proposal is None and scope == "auto":
                 answer = self.assistant.respond(self.agent, trace, self.state, self.tv.clock, self._timer_status,
                                                 preferred, body.get("weather_id"), previous)
                 if answer is not None:
@@ -296,7 +318,9 @@ class TVEnvironment:
                             trace.update(stage="state", failure="stale")
                             return self._log(trace, now, "stale", "电视状态已变化，请再试一次")
                         return self._log(trace, now, *answer)
-            trace.update(self.adapter.propose(self.agent, query, observation, history, before["muted"], context))
+            if proposal is None:
+                proposal = self.adapter.propose(self.agent, query, observation, history, before["muted"], context)
+            trace.update(proposal)
         except InvalidPlan as exc:
             trace.update(stage="format", raw=exc.raw)
             with self.lock:

@@ -55,6 +55,7 @@ class Television:
         self.alternates = ()
         self.tune_serial = 0
         self.resume = {}
+        self.last_episodes = {}
         self.mode = ""
         self.movie = ""
         self.paused = True
@@ -69,11 +70,13 @@ class Television:
             for key, choices in PICTURE.items():
                 if saved.get(key) in choices:
                     self.picture[key] = saved[key]
-            self.favorites = [k for k in saved.get("favorites", []) if k in catalog.items]
+            self.favorites = self.favorite_cards(saved.get("favorites", []))
             valid = {ch.id for ch in catalog.stations}
             self.saved_stations = [k for k in saved.get("saved_stations", []) if k in valid]
             self.recent_stations = [k for k in saved.get("recent_stations", []) if k in valid]
             self.resume = {k: v for k, v in saved.get("resume", {}).items() if k in catalog.items}
+            self.last_episodes = {show: key for show, key in saved.get("last_episodes", {}).items()
+                                  if key in catalog.series.get(show, ())}
             for attr in ("volume", "brightness", "wifi_enabled"):
                 if attr in saved:
                     setattr(self.tv, attr, saved[attr])
@@ -87,6 +90,8 @@ class Television:
                 data["weather_place"] = self.weather_place
             data.update(favorites=self.favorites, resume=self.resume,
                         saved_stations=self.saved_stations, recent_stations=self.recent_stations)
+            if self.last_episodes:
+                data["last_episodes"] = self.last_episodes
             tmp = self.preferences.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
             tmp.replace(self.preferences)
@@ -105,9 +110,11 @@ class Television:
         other.saved_stations = self.saved_stations.copy()
         other.recent_stations = self.recent_stations.copy()
         other.resume = self.resume.copy()
+        other.last_episodes = self.last_episodes.copy()
         # Programme and channel objects are immutable. Discovery can add new keys.
         other.catalog = copy(self.catalog)
         other.catalog.items = self.catalog.items.copy()
+        other.catalog.series = self.catalog.series.copy()
         other.catalog.genre_labels = self.catalog.genre_labels.copy()
         other.catalog.channels = self.catalog.channels.copy()
         return other
@@ -169,6 +176,7 @@ class Television:
         return {**self.tv.snapshot(), **self.picture, "rev": self.revision, "page": self.page, "keyword": self.keyword,
                 "sleep_at": self.sleep_at, "browse_page": self.browse_page,
                 "muted": self.muted, "favorites": list(self.favorites), "resume": dict(self.resume),
+                **({"last_episodes": self.last_episodes.copy()} if self.catalog.series else {}),
                 "saved_stations": list(self.saved_stations), "recent_stations": list(self.recent_stations),
                 "playing": {**playing, "mode": self.mode, "paused": self.paused,
                             "serial": self.media_serial}, "time": now}
@@ -177,6 +185,10 @@ class Television:
         self.mode, self.movie = mode, key
         if mode == "vod":
             self.last_movie = key
+            item = self.catalog.items[key]
+            if item.show:
+                self.last_episodes.pop(item.show, None)
+                self.last_episodes[item.show] = key
         self.page = "player"
         self.tv.apply_changes("player", {"current_app": "点播" if mode == "vod" else "电视直播"})
         self._transport(offset, False)
@@ -409,21 +421,72 @@ class Television:
             fields["定时关机"] = self.timer_status()
         return " · ".join([program, *fields.values()])
 
+    def favorite_cards(self, ids):
+        return list(dict.fromkeys(self.catalog.card_id(k) for k in ids if k in self.catalog.items))
+
+    def _episode(self, args):
+        catalog = self.catalog
+        current = catalog.items.get(self.movie) if self.mode == "vod" else None
+        if "step" in args:
+            if not current or not current.show:
+                raise Unavailable("请先播放一部剧集")
+            key = catalog.neighbour(current.id, args["step"])
+            if not key:
+                raise Unavailable("已经是最后一集" if args["step"] == 1 else "已经是第一集")
+            return key
+        if "series" in args:
+            title = args["series"].strip().casefold()
+            matches = [k for k, ids in catalog.series.items()
+                       if title in (k, catalog.items[ids[0]].series.casefold())]
+            if title == "当前剧" and not matches and self.last_episodes:
+                matches = [next(reversed(self.last_episodes))]
+            if not matches:
+                raise Unavailable("没有找到这部剧集")
+            if len(matches) != 1:
+                raise Unavailable("有多部同名剧集，请在片库选择")
+            show = matches[0]
+        elif current and current.show:
+            show = current.show
+        else:
+            raise Unavailable("请先选择要看的剧集")
+        keys = catalog.series[show]
+        previous = self.last_episodes.get(show)
+        if "season" in args:
+            keys = [k for k in keys if catalog.items[k].season == args["season"]]
+            if not keys:
+                raise Unavailable("片库里没有这一季")
+        if "episode" not in args:
+            return previous if previous in keys else keys[0]
+        season = args.get("season", current.season if current and current.show == show
+                          else catalog.items[keys[0]].season)
+        matches = [k for k in keys if catalog.items[k].season == season
+                   and catalog.items[k].episode == args["episode"]]
+        if not matches:
+            raise Unavailable(f"片库里没有第{season}季第{args['episode']}集")
+        if len(matches) != 1:
+            raise Unavailable("有多个同集文件，请在选集页选择")
+        return matches[0]
+
     def _watch(self, args):
         if "genre" in args:
             genre = self.catalog.genre(args["genre"])
-            choices = [p.id for p in self.catalog.items.values() if p.genre == genre]
+            choices = [p.id for p in self.catalog.items.values() if p.genre == genre
+                       and (not p.show or p.id == self.last_episodes.get(p.show, self.catalog.series[p.show][0]))]
             if not choices:
                 raise Unavailable("这个分类暂时没有可播放的影片")
             if len(choices) > 1 and self.last_movie in choices:
                 choices.remove(self.last_movie)
             key = self.tuner.choice(choices)
+        elif "series" in args or "episode" in args or "step" in args:
+            key = self._episode(args)
         else:
             key = args.get("id")
             if not isinstance(key, str) or key not in self.catalog.items:
                 raise Unavailable("没有找到这部影片")
         self._remember()
-        self._start("vod", key, 0 if args.get("start_over") else self.resume.get(key, 0.0))
+        if args.get("start_over"):
+            self.resume.pop(key, None)
+        self._start("vod", key, self.resume.get(key, 0.0))
         return f"播放《{self.catalog.items[key].title}》"
 
     def apply(self, command: Command):
@@ -489,11 +552,13 @@ class Television:
             key = args.get("id") or self.playback(self.clock()).get("id")
             if key not in self.catalog.items:
                 raise Unavailable("请先选择要收藏的影片")
+            key = self.catalog.card_id(key)
             if key in self.favorites:
                 self.favorites.remove(key)
             if args["enabled"]:
                 self.favorites.insert(0, key)
-            reply = ("已收藏" if args["enabled"] else "已取消收藏") + f"《{self.catalog.items[key].title}》"
+            item = self.catalog.items[key]
+            reply = ("已收藏" if args["enabled"] else "已取消收藏") + f"《{item.series or item.title}》"
         elif name == "navigate":
             self._browse(args["page"], str(args.get("keyword", ""))[:100])
             reply = PAGES[self.page]

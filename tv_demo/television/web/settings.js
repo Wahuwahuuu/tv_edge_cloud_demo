@@ -1,5 +1,5 @@
 // TV settings and developer-only controls are separate panels.
-import {openFolder, state, pictureOptions, platform, stations, library, configure, remote, subscribe} from './api.js';
+import {openFolder, openPersonalFolder, state, pictureOptions, platform, stations, library, configure, remote, subscribe} from './api.js';
 import {$, $$, btn, message} from './ui.js';
 import {closeDrawer} from './drawer.js';
 import {modelName, refreshScope} from './assistant.js';
@@ -82,7 +82,11 @@ function settings() {
     <div class="labLink">${menuLink('developer','开发者模式','code')}</div>`;
 }
 function addMedia() {
-  return '<p class="fine">把本地视频复制到片库文件夹，文件名会成为片名。推荐使用 H.264 编码的 MP4。</p>' +
+  const onboarding = platform.personal_import ?
+    '<h3>导入自用影片</h3><p class="fine">首次导入请放入自用目录，重新启动电视后自动切换。留空时使用演示片库。</p>' +
+    btn('personalFolder','打开自用目录','plus') : '';
+  return onboarding+'<h3>'+ (platform.personal?'自用片库':platform.personal_import?'当前片库 · 演示':'本地片库')+'</h3>' +
+    '<p class="fine">可以放入单部影片，或按「分类 / 剧名 / 季 / 视频」整理整部剧。只有一季时可省略季目录。推荐使用 H.264 编码的 MP4。</p>' +
     btn('folder', platform.os==='windows' ? '在文件资源管理器中打开片库' :
       platform.os==='macos' ? '在访达中打开片库' : '打开本机片库文件夹','tv') +
     '<p class="fine">复制完成后，点下方按钮。新片可以立即搜索和点播，原有的节目和进度保持不变。</p>' +
@@ -149,6 +153,7 @@ export const settingsActions = {
     return remote('cancel_sleep_timer',{},true);
   },
   folder:()=>openFolder().catch(e=>message(e.message,'片库',true,7500)),
+  personalFolder:()=>openPersonalFolder().catch(e=>message(e.message,'自用片库',true,7500)),
   discover,
   wifi:()=>remote('toggle_wifi',{enabled:!state.wifi_enabled},true),
   off:()=>power('off'),

@@ -5,7 +5,7 @@ import {$, $$, screen, now, paint, bridge, message, problem} from './ui.js';
 import {drawer, closeDrawer, showDrawer} from './drawer.js';
 import {activeFilm, tune, openDetails} from './browse.js';
 import {episodeControls} from './series.js';
-import {bar, clock, esc, genreLabel, stopTeaser, timecode} from './programmes.js';
+import {bar, clock, esc, genreLabel, timecode} from './programmes.js';
 import {icon} from './icons.js';
 import {BroadcastPlayer, drawBroadcast, holdBroadcast, releaseBroadcast, resumeBroadcast, visitProvider} from './broadcast.js';
 import {stopPreview, takePreview} from './guide.js';
@@ -50,6 +50,9 @@ function favoriteKey(id) {
 function updateEpisodeKeys() {
   const controls = episodeControls(state,films,series);
   const cinema = $('cinema');
+  const picker = cinema.querySelector('.transport [data-ui=channelList]');
+  picker.hidden = !controls && state.playing.mode!=='live' && !broadcast();
+  picker.textContent = controls ? '选集' : '频道';
   const active = cinema.classList.contains('episodic');
   if (!controls && !active) return;
   cinema.classList.toggle('episodic',!!controls);
@@ -59,11 +62,6 @@ function updateEpisodeKeys() {
     button.setAttribute('aria-label',controls?button.textContent:prev?'上一台':'下一台');
     button.disabled = !!controls && !controls[button.dataset.ui];
   }
-  const picker = cinema.querySelector('[data-ui=channelList]');
-  if (controls) picker.textContent = '选集';
-  else paint(picker, 'list');
-  picker.title = controls ? '选集' : '选台';
-  picker.setAttribute('aria-label',picker.title);
 }
 
 export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},preview) {
@@ -84,7 +82,7 @@ export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},previ
       state.favorites.includes(favoriteKey(state.playing.id));
     $('playerHeart').classList.toggle('saved',saved);
     $('playerHeart').setAttribute('aria-pressed',String(saved));
-    $('playerHeart').title = saved ? '取消收藏' : '收藏';
+    $('playerHeart').setAttribute('aria-label',saved ? '取消收藏' : '收藏');
     paint($('playerHeart'),'heart');
   } else {
     clearLocal();
@@ -104,7 +102,6 @@ subscribe('remote',({name,reply,changed})=>{
   if (changed) wakeControls();
 });
 
-$('surf').innerHTML = icon('shuffle') + '随便看';
 let receptionStatus='';
 const player = new BroadcastPlayer($('signalHost'), (serial,signal,width,height,frames)=>{
   if (!broadcast() || serial!==state.playing.serial) return;
@@ -168,7 +165,7 @@ function tuneNetwork(preview) {
   if (!ch) return videoNote('频道信息已变化，请重新选台');
   screen.classList.add('broadcasting');
   video.hidden = $('station').hidden = $('goLive').hidden = true;
-  $('signalHost').hidden = $('surf').hidden = false;
+  $('signalHost').hidden = false;
   $('playToggle').disabled = !ch.streams.length || !state.wifi_enabled;
   mutedByBrowser = false;
   player.sound(state.muted,state.volume);
@@ -211,7 +208,6 @@ function loadVideo() {
     '　/　下档 '+clock(p.start+item.seconds)+' '+nextShow.title : '') : genreLabel(item.genre);
   $('station').hidden = !isLive;
   $('station').textContent = isLive ? state.channel + (p.behind?'　时移':'　本地轮播') : '';
-  $('surf').hidden = !isLive;
   $('nowName').textContent = item.title;
   $('goLive').hidden = !isLive || !p.behind;
   videoNote('');
@@ -288,7 +284,7 @@ video.onplaying = () => {
   }
 };
 document.addEventListener('visibilitychange', async () => {
-  if (document.hidden) return stopTeaser();
+  if (document.hidden) return;
   await refresh();
   if (broadcast() && player.video?.paused && !state.playing.paused) player.start?.();
   if (suspended()) {
@@ -385,9 +381,6 @@ export function transport(key) {
     case 'portal':
       if (broadcast() && state.wifi_enabled) return visitProvider(station(),bridge);
       break;
-    case 'surf':
-      closeDrawer();
-      return remote('play_live',{},true);
     case 'favorite':
       if (broadcast()) return remote('favorite',{enabled:!state.saved_stations.includes(state.playing.station)},true);
       if (item) return remote('favorite',{id:item.id,enabled:!state.favorites.includes(favoriteKey(item.id))},true);

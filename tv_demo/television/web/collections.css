@@ -9,7 +9,6 @@
 .collectionArt:after{content:""}
 .collectionInfo h2{line-height:1.2;letter-spacing:.045em;text-shadow:0 2px 20px #0005;text-wrap:balance}
 .collectionInfo .meta{margin-top:.72rem;color:#f5f5f5}
-.collectionInfo p{font-size:1.04rem;line-height:1.66;max-width:25em;color:#e8e8e8;margin:.8rem 0 1.15rem;text-wrap:balance;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .collectionInfo .primary{background:white;color:#101010}
 .collectionInfo .primary:is(:focus-visible,:hover){background:var(--accent)}
 .collectionItem{position:relative;display:flex;min-width:0;justify-content:flex-start;text-align:left}
@@ -33,8 +32,6 @@
 .movieTheatre .rowTitle h3{font-weight:580;font-size:1.26rem}
 .movieTheatre .rowTitle>span{color:var(--sub);font-size:.91rem;margin-left:-.35rem}
 .movieTheatre .rowTitle .railArrows{margin-left:auto}
-.movieTheatre .rowTitle .surf{margin-left:auto}
-.movieTheatre .rowTitle .surf+.railArrows{margin-left:0}
 #movieRail{position:relative;padding-block:.65rem}
 #movieRail .collectionItem{width:calc((100vw - var(--start) - var(--edge) - 5 * var(--gap))/6);flex-direction:column;align-items:stretch;gap:.6rem;border-radius:.62rem;scroll-snap-align:start}
 #movieRail .collectionThumb{aspect-ratio:1.66}
@@ -61,7 +58,6 @@
 .docBody .collectionInfo{padding:2.1rem 2.26rem;max-width:100%}
 .docBody h2{font-size:2.55rem;font-weight:730}
 .docBody h2.long{font-size:1.8rem}
-.docBody .collectionInfo p{max-width:27em;font-size:1rem}
 .docList{overflow-y:auto;position:relative;margin:-.35rem;padding:.35rem;scrollbar-width:thin;scrollbar-color:#ffffff40 transparent;display:flex;flex-direction:column;gap:.55rem;scroll-padding:.4rem}
 .docList .collectionItem{width:100%;gap:1.02rem;padding:.65rem .9rem .65rem .65rem;border-radius:.78rem}
 .docList .collectionItem[aria-pressed=true]{background:#ffffff15}
@@ -87,7 +83,6 @@
   .movieTheatre .collectionStage{min-height:calc(var(--bar) + 16rem);padding-bottom:.62rem}
   .movieTheatre h1{font-size:1.16rem;margin-bottom:.45rem}
   .collectionInfo .meta{margin-top:.5rem}
-  .collectionInfo p{margin:.55rem 0 .88rem;font-size:.96rem}
   .collectionInfo .basic,.collectionInfo .circle{min-height:2.55rem;height:2.55rem}
   .documentaries{gap:.95rem;padding-block:.76rem 1.44rem}
   .docBody .collectionInfo{padding:1.3rem}
@@ -106,7 +101,6 @@
   .docBody{display:block}
   .docBody .collectionStage{min-height:19rem}
   .docBody .collectionInfo{padding:1.2rem}
-  .docBody .collectionInfo p{margin:.5rem 0 1rem}
   .docBody h2{font-size:1.9rem}
   .docList{margin-top:.65rem}
   .section .lead>span{font-size:.89rem}

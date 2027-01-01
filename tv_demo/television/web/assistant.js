@@ -7,7 +7,7 @@ import {activeFilm} from './browse.js';
 import {meter, wakeControls} from './player.js';
 import {cancelDigits} from './remote.js';
 import {icon} from './icons.js';
-import {esc, clock, genreLabel} from './programmes.js';
+import {esc, clock} from './programmes.js';
 import {mountWeather} from './weather.js';
 
 const input = $('command');
@@ -22,7 +22,6 @@ function manualChoices(trace) {
   if (state.power!=='ON' || trace.result!=='blocked' || !trace.plan) return;
   const {功能:feature,操作:action} = trace.plan;
   const buttons = [];
-  let genres = false;
   if (feature==='频道' || feature==='直播') {
     buttons.push(btn('channels','手动选台','list'));
   } else if (action==='定时关机' || action==='取消定时关机') {
@@ -31,17 +30,11 @@ function manualChoices(trace) {
     if (onPlayer() && state.playing.paused && !broadcast()) {
       buttons.push(`<button data-resume-serial="${state.playing.serial}">${icon('play')}继续播放</button>`);
       buttons.push(`<button data-page="library">${icon('reel')}打开片库</button>`);
-    } else if (action==='播放' && trace.stage==='arguments') {
-      genres = true;
-      for (const g of new Set(library.map(item=>item.genre))) {
-        buttons.push(`<button data-play-genre="${esc(g)}" aria-label="随机播放${esc(genreLabel(g))}">${icon('play')}<span>${esc(genreLabel(g))}</span></button>`);
-      }
     }
   }
   if (!buttons.length) return;
   keepMessage();
-  $('playChoices').querySelector('p').textContent = genres ? '可以重新输入片名，或选个分类随机播放' : '可以重新输入，或手动操作';
-  $('choiceGrid').classList.toggle('manualKeys',!genres);
+  $('playChoices').querySelector('p').textContent = '也可以手动操作';
   $('choiceGrid').innerHTML = buttons.join('');
   $('playChoices').hidden = false;
   $('choiceGrid').scrollTop = 0;
@@ -52,13 +45,23 @@ export function dismissChoices() {
 input.addEventListener('input',dismissChoices);
 
 function assistantReply(trace) {
-  if (trace.stage!=='arguments' || !trace.plan) return trace.reply;
-  const {功能:feature,操作:action,参数:value} = trace.plan;
-  const arg = value && value.length<=24 ? '「'+value+'」' : '';
-  if (action==='定时关机') return '未设置定时 · 助手给出的时长'+arg+'无效';
-  if (feature==='频道') return '未执行 · 无法匹配助手给出的频道'+arg;
-  if (feature==='播放' && action==='播放' && arg) return '未播放 · 无法按片名或分类匹配'+arg;
-  return trace.reply;
+  const {功能:feature,操作:action,参数:value} = trace.plan || {};
+  const arg = typeof value==='string' && value.length && value.length<=32 ? '「'+value+'」' : '';
+  if (trace.result==='invalid') return '没听明白，请换个说法。';
+  if (trace.result==='stale') return '电视画面刚刚变了，请再说一遍。';
+  if (trace.result==='offline') return '电视助手暂时没连上，稍后再试试。';
+  if (trace.result!=='blocked') return trace.reply;
+  const reason = trace.reply.replace(/^未执行 · /,'');
+  if (trace.stage==='arguments') {
+    if (action==='定时关机') return '想在多少分钟后关机？可以设置 1 到 720 分钟。';
+    if (feature==='频道') return arg ? '没有找到'+arg+'这个频道。' : '想看哪个频道？';
+    if (feature==='播放' && action==='播放' && arg) {
+      if (reason.startsWith('找到多部')) return reason;
+      return '片库里没找到'+arg+'。';
+    }
+    return '没听明白，请换个说法。';
+  }
+  return reason;
 }
 export function refreshScope() {
   const busy = processing || listening;
@@ -67,7 +70,10 @@ export function refreshScope() {
     el.disabled = busy;
   });
   const dev = $('devStatus');
-  if (dev) dev.textContent = (modelName || '本机模型') + (connected ? ' · 已连接' : loadingModel ? ' · 正在加载' : ' · 离线');
+  if (dev) {
+    dev.textContent = (modelName || '本机模型') + (connected ? ' · 已连接' : loadingModel ? ' · 正在加载' : ' · 离线');
+    dev.classList.toggle('ready',connected);
+  }
   if (!processing && !listening) input.placeholder = followWeather ? `继续问${followWeather}的天气，或换个话题` :
     assistantScope==='auto' ? '想看什么，或是想问点什么？' : '给电视下指令';
 }
@@ -120,9 +126,10 @@ async function ask(text, weatherId) {
       assistant(false);
       return showDrawer('weather',{weatherTrace:tr});
     }
-    const unverified = tr.info?.kind==='chat' && tr.route?.intent!=='问候' && tr.route?.topic!=='身份' && data.ok;
-    message(reply, unverified ? '未联网核实 · '+text : text, !data.ok,
-      tr.info ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
+    const fact = tr.info?.kind==='chat' && tr.route?.intent==='知识' && tr.route?.topic==='其他';
+    const detail = fact ? '仅供参考，未联网核实' : tr.info?.kind==='chat' ? '' : text;
+    message(reply, detail, !data.ok,
+      tr.info || tr.matches ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
     manualChoices(tr);
   } catch (e) { problem(e); }
@@ -173,7 +180,7 @@ function traceReply(entry) {
   }
   const field = {set_volume:'volume',set_brightness:'brightness'}[tool?.name];
   if (field && changes[field]) return (field==='volume'?'音量':'亮度') + ' ' + changes[field].join(' → ');
-  return assistantReply(entry);
+  return entry.reply;
 }
 const receiptLabels = {
   answer:'已回答 · 只读', weather_unavailable:'天气暂不可用',
@@ -210,7 +217,7 @@ function traceDetail(e) {
   return `<div class="traceProfile">
     <div class="traceLabel"><b>${esc(label)}</b><small>${e.ms!=null?e.ms+' ms':''}</small></div>
     ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject,e.route.topic].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
-    ${e.series_decisions?.length ? `<p class="proposal">剧集判断　${e.series_decisions.map(step=>Object.values(step).map(esc).join(' · ')).join(' → ')} · ${e.series_ms} ms</p>` : ''}
+    ${e.series_decisions?.length ? `<p class="proposal">片库判断　${e.series_decisions.map(step=>Object.values(step).map(esc).join(' · ')).join(' → ')} · ${e.series_ms} ms</p>` : ''}
     ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,...(typeof e.plan.参数==="object" ? Object.values(e.plan.参数) : [e.plan.参数])].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
     ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
@@ -298,10 +305,6 @@ async function refreshModel() {
     loadingModel = info.loading;
   } catch { loadingModel = false; }
   finally { checkingModel = false; }
-  const status = $('modelStatus');
-  status.classList.toggle('ready',online);
-  status.querySelector('b').textContent = online ? '电视助手' : loadingModel ? '正在准备助手' : '助手未连接';
-  status.dataset.short = online ? '助手' : loadingModel ? '准备中' : '离线';
   connected = online;
   refreshScope();
 }

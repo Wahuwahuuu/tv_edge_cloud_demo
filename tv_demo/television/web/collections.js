@@ -11,18 +11,17 @@ const docOrder = subjects.flatMap(([,ids])=>ids);
 const selected = {movies:'',documentaries:''};
 let topic = '';
 
-function feature(item, state, movie) {
+function feature(item, state, title) {
   return `<div class="collectionArt">${art(item,'hero')}</div>
     <div class="collectionInfo">
-      ${movie?'<h1>电影</h1>':''}
-      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${movie || item.personal || item.title_art ? filmTitle(item) : esc(item.title)}</h2>
+      ${title?`<h1>${title}</h1>`:''}
+      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${title || item.personal || item.title_art ? filmTitle(item) : esc(item.title)}</h2>
       <div class="meta">${metadata(item)}</div>
-      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
     </div>`;
 }
 
-function option(item, state, movie) {
+function option(item, state, theatre) {
   const previous = item.previous || item;
   const progress = state.resume[previous.id];
   const elapsed = progress && previous.seconds ? bar(100*progress/previous.seconds) : '';
@@ -32,7 +31,7 @@ function option(item, state, movie) {
       ${item.show?`<time>共 ${item.count} 集</time>`:item.seconds?`<time>${timecode(item.seconds)}</time>`:''}
     </span>
     <span class="itemLine"><b>${esc(screenTitle(item))}</b>
-      ${movie?'':`<span>${progress?'已看 '+timecode(progress):esc(item.synopsis || item.summary)}</span>`}
+      ${theatre || !progress?'':`<span>已看 ${timecode(progress)}</span>`}
     </span></button>`;
 }
 
@@ -42,6 +41,7 @@ export function selectedProgramme(page) {
 
 export function collection(root, state, library) {
   const movie = state.page==='movies';
+  const theatre = movie || library.some(item=>item.personal);
   const title = movie?'电影':'纪录片';
   const entries = library.filter(p=>p.genre===(movie?'电影':'纪实'));
   if (!entries.length) {
@@ -52,8 +52,8 @@ export function collection(root, state, library) {
   }
   let list = entries;
   const sections = subjects.filter(([,ids])=>entries.some(p=>ids.includes(p.id)));
-  if (!movie) {
-    // Keep the built-in thematic order behind viewer imports.
+  if (!theatre) {
+    // Keep the curated view for the stock-only library.
     const rank = item=>item.personal ? -1 : docOrder.includes(item.id) ? docOrder.indexOf(item.id) : docOrder.length;
     entries.sort((a,b)=>rank(a)-rank(b));
     const group = sections.find(([name])=>name===topic);
@@ -62,17 +62,16 @@ export function collection(root, state, library) {
   }
   const start = list.find(p=>p.id===selected[state.page]) || list[0];
   selected[state.page] = start.id;
-  const stage = `<div class="collectionStage">${feature(start,state,movie)}</div>`;
-  const items = list.map(item=>option(item,state,movie)).join('');
-  if (movie) {
-    root.innerHTML = `<section class="movieTheatre" aria-label="电影">
+  const stage = `<div class="collectionStage">${feature(start,state,theatre?title:'')}</div>`;
+  const items = list.map(item=>option(item,state,theatre)).join('');
+  if (theatre) {
+    root.innerHTML = `<section class="movieTheatre" aria-label="${title}">
       ${stage}
       <div class="shelf">
-        <div class="rowTitle"><h3>全部电影</h3><span>${entries.length} 部</span>
-          <button class="surf" data-play-genre="电影">${icon('shuffle')}随便看</button>
+        <div class="rowTitle"><h3>全部${title}</h3><span>${entries.length} 部</span>
           <div class="railArrows">
-            <button data-scroll="-1" aria-label="上一组电影">${icon('left')}</button>
-            <button data-scroll="1" aria-label="下一组电影">${icon('right')}</button>
+            <button data-scroll="-1" aria-label="上一组${title}">${icon('left')}</button>
+            <button data-scroll="1" aria-label="下一组${title}">${icon('right')}</button>
           </div>
         </div>
         <div class="rail" id="movieRail">${items}</div>
@@ -96,15 +95,15 @@ export function collection(root, state, library) {
     const item = list.find(p=>p.id===button.dataset.pick);
     selected[state.page] = item.id;
     for (const b of buttons) b.setAttribute('aria-pressed',String(b===button));
-    stageNode.innerHTML = feature(item,state,movie);
+    stageNode.innerHTML = feature(item,state,theatre?title:'');
   }
   panel.addEventListener('focusin',pick);
-  panel.addEventListener('pointerover',e=>{ if (e.pointerType==='mouse') pick(e); });
+  panel.addEventListener('click',pick);
   // Reveal a selection restored after returning from playback without moving
   // the outer page or stealing focus from the TV navigation.
   const b = buttons.find(el=>el.dataset.pick===start.id);
   const tray = b.parentElement;
-  if (movie) tray.scrollLeft = Math.max(0,b.offsetLeft-(tray.clientWidth-b.offsetWidth)/2);
+  if (theatre) tray.scrollLeft = Math.max(0,b.offsetLeft-(tray.clientWidth-b.offsetWidth)/2);
   else tray.scrollTop = Math.max(0,b.offsetTop-(tray.clientHeight-b.offsetHeight)/2);
 }
 
@@ -123,7 +122,6 @@ export function collectionTarget(key, here) {
   const tab = block.querySelector('[data-subject][aria-pressed=true]');
   const play = block.querySelector('.primary');
   const top = document.querySelector('nav .current');
-  const random = block.querySelector('[data-play-genre]');
   if (!block.contains(here)) return key==='ArrowDown' ? tab || play : null;
   if (here.hasAttribute('data-subject')) {
     if (key==='ArrowUp') return top;
@@ -138,14 +136,10 @@ export function collectionTarget(key, here) {
     if (key==='ArrowUp' || key==='ArrowLeft') return here.previousElementSibling || tab || here;
     return here.nextElementSibling || here;
   }
-  if (here===random) {
-    if (key==='ArrowDown') return active;
-    if (key==='ArrowUp') return play;
-  }
   if (here.closest('.actions')) {
     if (key==='ArrowDown') return active;
     if (key==='ArrowUp') return tab || top;
-    if (key==='ArrowRight') return here.nextElementSibling || (tab?active:random);
+    if (key==='ArrowRight') return here.nextElementSibling || (tab?active:here);
     return here.previousElementSibling || here;
   }
 }

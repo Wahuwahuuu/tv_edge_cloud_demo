@@ -31,8 +31,8 @@ export function updateHand() {
       const button = document.querySelector('.handset [data-hand='+name+']');
       if (!button) continue;
       const label = name==='channels'?'选':name==='next'?'下一':'上一';
-      button.title = label+(controls?'集':'台');
-      button.setAttribute('aria-label',button.title);
+      button.setAttribute('aria-label',label+(controls?'集':'台'));
+      if (name==='channels') button.querySelector('small').textContent = controls?'选集':'频道表';
       button.disabled = name!=='channels' && !!controls && !controls[name];
       if (name==='next') button.parentElement.querySelector('span').textContent = controls?'剧集':'频道';
     }
@@ -51,7 +51,9 @@ export function updateHand() {
 }
 
 function remoteUI() {
-  const key = (name, image, label) => `<button data-hand="${name}" aria-label="${label}" title="${label}">${image ? icon(image) : 'OK'}</button>`;
+  const legends = {assistant:'语音',settings:'设置',back:'返回',home:'主页',channels:'频道表',
+    mute:'静音',favorite:'收藏',rewind:'快退',forward:'快进'};
+  const key = (name, image, label) => `<button data-hand="${name}" aria-label="${label}">${image ? icon(image) : 'OK'}${legends[name]?`<small aria-hidden="true">${legends[name]}</small>`:''}</button>`;
   return `<div class="handset">
     <div class="handRow">${key('off','power','关机')}${key('assistant','ai','电视助手')}${key('settings','settings','电视设置')}</div>
     <div class="directionPad" role="group" aria-label="方向与确认">

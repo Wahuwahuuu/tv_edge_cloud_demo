@@ -4,8 +4,8 @@ import {$, $$, now, focusTile, message, problem} from './ui.js';
 import {drawer, lastFocus, setReturnFocus, closeDrawer, showDrawer} from './drawer.js';
 import {icon} from './icons.js';
 import {seriesDetails} from './series.js';
-import {details, esc, filmCard, genreLabel, hero, highlights, liveCard, previewFeature,
-  shelves, stationTile, stopTeaser} from './programmes.js';
+import {details, esc, filmCard, genreLabel, hero, highlights, liveCard,
+  shelves, stationTile} from './programmes.js';
 import {collection, resetCollections, selectedProgramme, selectSubject} from './collections.js';
 import {alignHeader, enterContent, findTile, inSidebar, markNavigation, moveContent, rememberTile,
   updateRails} from './navigation.js';
@@ -85,7 +85,7 @@ const channelCard = channel=>liveCard(channel,films);
 
 function home() {
   if (!featured.length) return `<section class="liveIntro"><h1>电视直播</h1>
-    <button class="basic primary" data-ui="surf">${icon('play')}随便看</button>
+    <button class="basic primary" data-page="guide">${icon('tv')}查看频道</button>
     <button class="basic" data-ui="import">${icon('plus')}添加本地影片</button></section>` +
     shelves(state,library,films,stations);
   return hero(featured,currentFeature(),state) + shelves(state,library,films,stations);
@@ -98,7 +98,7 @@ function tabs(items, field, selected) {
   return `<div class="filters">${items.map(([k,label])=>`<button class="${selected===k?'current':''}" data-${field}="${esc(k)}">${esc(label)}</button>`).join('')}</div>`;
 }
 function stationCard(ch) {
-  return stationTile(ch,state.saved_stations.includes(ch.channel_id),films);
+  return stationTile(ch,state.saved_stations.includes(ch.channel_id));
 }
 function renderSearch() {
   syncFocus();
@@ -122,7 +122,6 @@ function renderBrowse(focusSearch = false) {
   syncFocus();
   let title, detail, content;
   stopPreview(!onPlayer() && state.power==='ON' && state.wifi_enabled);
-  stopTeaser();
   markNavigation();
   if (page === 'player') return;
   if (page === 'movies' || page === 'documentaries') {
@@ -149,7 +148,6 @@ function renderBrowse(focusSearch = false) {
       const genres = [['','全部'],...[...new Set(library.map(i=>i.genre))].map(g=>[g,genreLabel(g)])];
       const list = library.filter(item=>!genre || genre===item.genre);
       detail = list.length + ' 部影片 <button class="addFilm" data-ui="import">' + icon('plus') + '添加影片</button>';
-      if (genre && list.length) detail += `<button class="addFilm" data-play-genre="${esc(genre)}">${icon('shuffle')}随便看</button>`;
       content = tabs(genres,'genre',genre) + `<div class="grid">${list.map(card).join('')}</div>`;
     } else if (page === 'saved') {
       title = '我的'; detail = '';
@@ -245,7 +243,7 @@ export function updateBrowse({prev,next,pageChanged,favoritesChanged,guideChange
           template.innerHTML = channelCard(ch);
           const fresh = template.content.firstElementChild;
           button.innerHTML = fresh.innerHTML;
-          button.title = fresh.title;
+          button.setAttribute('aria-label',fresh.getAttribute('aria-label'));
         }
       }
     }
@@ -277,7 +275,6 @@ function showFeature(item) {
   if (!block || !item) return;
   featureId = item.id;
   if (block.querySelector('.heroScene').dataset.art!==item.id) block.outerHTML = hero(featured,item,state);
-  if ($('browse').scrollTop<=20) previewFeature(item);
 }
 function pickFeature(i, focus) {
   const index = (i + featured.length)%featured.length;
@@ -290,39 +287,19 @@ export function moveSelection(key,here) {
   return moveContent(key,here,featureId,pickFeature);
 }
 
-let hoverDelay;
-function trackSelection(el, pointer=false) {
-  clearTimeout(hoverDelay);
+function trackSelection(el) {
   const d = el.dataset;
   if (el.closest('.hero + .shelf .cardFrame') && !$('display').inert) {
-    // Keep the assistant and the artwork on the same title while the pointer
-    // crosses a row. Remote keys and clicks take effect immediately.
-    if (pointer && $('browse').scrollTop<=20) {
-      // Use the hover delay to fetch this title's local still and lettering.
-      // The whole library can contain hundreds of high-resolution images.
-      const item = browseItem(d.film || d.detail);
-      for (const url of [item?.backdrop,item?.title_art]) {
-        if (url) new Image().src = url;
-      }
-      hoverDelay = setTimeout(()=>{
-        if (el.isConnected && el.matches(':hover') && !drawer && state.page==='home' && $('browse').scrollTop<=20) {
-          trackSelection(el);
-        }
-      },220);
-      return;
-    }
-    if (!pointer) showFeature(browseItem(d.film || d.detail));
+    showFeature(browseItem(d.film || d.detail));
   }
-  if (d.channel) {
-    stopTeaser();
-    selectedFilm = null;
-  } else selectedFilm = d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
+  selectedFilm = d.channel ? null : d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
   syncFocus();
 }
 $('browse').addEventListener('focusin',e=>trackSelection(e.target));
 $('browse').addEventListener('pointerover',e=>{
-  const el = e.target.closest('[data-film],[data-detail],[data-favorite],[data-channel],[data-hero]');
-  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el,true);
+  // Only non-billboard grids follow a pointer. Never change the home or movie selection.
+  const el = e.target.closest('.grid [data-film],.grid [data-detail],.grid [data-channel]');
+  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el);
 });
 
 export function browseButton(el, clicks) {
@@ -332,10 +309,7 @@ export function browseButton(el, clicks) {
     const rail = el.closest('.shelf').querySelector('.rail');
     return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:'smooth'});
   }
-  if (d.playGenre) {
-    previousTile = rememberTile(el);
-    return remote('watch',{genre:d.playGenre},true);
-  }
+  if (el.closest('.hero + .shelf .cardFrame')) trackSelection(el);
   if (d.subject!==undefined) {
     const keyboard = el.matches(':focus-visible');
     selectSubject(d.subject);

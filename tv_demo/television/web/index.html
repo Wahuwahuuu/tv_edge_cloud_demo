@@ -47,8 +47,8 @@
       </div>
       <div class="indicators">
         <button data-ui="timer" class="timerBadge" hidden></button>
-        <button data-ui="assistant" class="askKey" aria-label="电视助手，输入指令" title="给电视下指令 /"><span data-icon="ai"></span><b>电视助手</b><kbd>/</kbd></button>
-        <button data-ui="fullscreen" data-icon="full" aria-label="全屏" title="全屏 F"></button>
+        <button data-ui="assistant" class="askKey" aria-label="电视助手，输入指令"><span data-icon="ai"></span><b>电视助手</b></button>
+        <button data-ui="fullscreen" data-icon="full" aria-label="全屏"></button>
         <span id="net" data-icon="wifi"></span><time id="clock"></time>
       </div>
     </header>
@@ -64,14 +64,14 @@
           <button data-ui="back" class="circle" data-icon="back" aria-label="返回"></button>
           <div><div id="nowType"></div><h2 id="nowName"></h2></div>
           <button data-ui="timer" class="timerBadge" hidden></button>
-          <button data-ui="assistant" class="askKey" aria-label="电视助手，输入指令" title="给电视下指令 /"><span data-icon="ai"></span><b>电视助手</b><kbd>/</kbd></button>
+          <button data-ui="assistant" class="askKey" aria-label="电视助手，输入指令"><span data-icon="ai"></span><b>电视助手</b></button>
           <button data-ui="favorite" class="circle" id="playerHeart" aria-label="收藏"></button>
           <button data-ui="remote" class="circle" data-icon="remote" aria-label="遥控器"></button>
           <button data-ui="settings" class="circle" data-icon="settings" aria-label="设置"></button>
         </div>
         <div class="playerPad">
           <div class="signalLine"><span id="signalBadge"></span><span id="signalDetail"></span>
-            <span class="tvHelp"><kbd>↑ ↓</kbd> 换台　<kbd>确认</kbd> 频道列表</span></div>
+          </div>
           <div class="progressTime"><span id="elapsed"></span>
             <input id="seek" type="range" min="0" max="100" step="0.25" aria-label="进度">
             <span id="total"></span></div>
@@ -86,8 +86,7 @@
               <button data-ui="forward" data-icon="forward" aria-label="快进十秒"></button>
             </div>
             <button id="goLive" data-ui="goLive" hidden>回到当前轮播</button>
-            <button id="surf" data-ui="surf" title="随便看一个频道" hidden></button>
-            <button data-ui="channelList" data-icon="list" aria-label="选台" title="选台"></button>
+            <button data-ui="channelList" hidden>频道</button>
             <button data-ui="fullscreen" data-icon="full" aria-label="播放器全屏"></button>
           </div>
         </div>
@@ -95,14 +94,11 @@
     </section>
   </div>
   <footer id="dock" hidden>
-    <div class="assistant">
-      <div id="modelStatus" role="status"><span></span><b>正在准备助手</b></div>
-    </div>
     <form id="talk" autocomplete="off">
       <span data-icon="ai" class="waves"></span>
       <input id="command" type="text" enterkeyhint="send" maxlength="500" aria-label="询问助手或控制电视" placeholder="想看什么，或是想问点什么？">
-      <button type="button" data-ui="voice" data-icon="mic" aria-label="语音输入" title="语音输入"></button>
-      <button type="submit" id="send" data-icon="send" aria-label="发送指令" title="发送"></button>
+      <button type="button" data-ui="voice" data-icon="mic" aria-label="语音输入"></button>
+      <button type="submit" id="send" data-icon="send" aria-label="发送指令"></button>
     </form>
     <div class="shortcuts">
       <button data-ui="timer" class="timerKey"><span data-icon="timer"></span>定时</button>

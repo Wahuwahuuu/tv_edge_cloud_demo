@@ -4,13 +4,10 @@
 .askKey:is(:hover,:focus-visible){background:var(--hover)}
 .askKey b{font-weight:550;font-size:.96rem}
 .askKey .icon{width:1.28rem;height:1.28rem;color:var(--accent)}
-kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ffffffc2;background:#ffffff18;display:inline-block}
 #dock,#screen[data-view=player] #dock{background:linear-gradient(0deg,#080808 42%,#080808e6 66%,transparent);height:calc(var(--dock) + 3.1rem);padding-top:2.8rem;padding-bottom:.9rem;grid-template-columns:1fr minmax(330px,49%) 1fr;box-shadow:none}
 #talk{border-radius:.36rem;padding-inline:1.2rem .6rem;background:#222e}
 #talk input{font-size:1.12rem}
 #talk:focus-within{box-shadow:0 0 0 1.5px #ffffffb0;border-color:#ffffff80}
-#modelStatus,#modelStatus b{font-size:.93rem;color:#e8e8e8}
-#dock #modelStatus{padding:.6rem .34rem}
 #floating{bottom:5vh}
 #screen.asking #floating{bottom:calc(var(--dock) + 1.2rem)}
 #screen[data-view=player] #floating{bottom:10rem}
@@ -25,16 +22,12 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #feedback #response small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:min(75vw,100%);margin-inline:auto}
 #playChoices{margin-top:.85rem;padding-top:.75rem;border-top:1px solid #ffffff21}
 #playChoices p{font-size:.94rem;color:#d6d6d6;text-align:left;margin-bottom:.35rem}
-#choiceGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem;max-height:24vh;overflow:auto;padding:.4rem;margin-inline:-.4rem}
-#choiceGrid button{min-height:2.55rem;padding:0 .4rem;border-radius:.55rem;background:#ffffff12;font-size:1rem}
-#choiceGrid button span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#choiceGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.6rem;max-height:24vh;overflow:auto;padding:.4rem;margin-inline:-.4rem}
+#choiceGrid button{justify-content:center;margin:0;min-height:2.55rem;padding:0 .4rem;border-radius:.55rem;background:#ffffff12;font-size:1rem}
 #choiceGrid .icon{width:.9rem;height:.9rem;color:var(--accent)}
 #choiceGrid button:is(:focus-visible,:hover){color:var(--night);background:var(--accent);outline-offset:1px}
 #choiceGrid button:is(:focus-visible,:hover) .icon{color:inherit}
-#choiceGrid.manualKeys{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
-#choiceGrid.manualKeys button{justify-content:center;margin:0}
 @media(max-width:540px){
-  #choiceGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
   #choiceGrid .icon{display:none}
 }
 @media(max-height:540px){
@@ -44,13 +37,11 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 .liveIntro h1{margin-bottom:1.5rem}
 .liveIntro button{margin-right:.8rem}
 .rowTitle .more{font-size:1rem;color:#d6d6d6}
-.rowTitle .surf{font-size:.95rem;font-weight:500;color:#f5f5f5;background:#ffffff16;border:0}
-.rowTitle .surf:hover{background:white;color:#101010}
 .rowTitle .stationGroup{font-size:.98rem;color:#d6d6d6;padding:.46em .72em;border-radius:1.3em;white-space:nowrap}
 .rowTitle .stationGroup:hover{color:white;background:#ffffff1c}
-.tile.stationCard{align-items:flex-start;justify-content:flex-end;gap:.29rem;padding:.75rem .94rem;background:#262626;text-shadow:0 1px 5px #0009}
-.stationCard:after{background:linear-gradient(0deg,#000d,#0009 40%,transparent 88%),linear-gradient(205deg,#0009,transparent 45%)}
-.stationCard .dial{font:510 .8rem/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.055em;color:#fffe;text-shadow:0 1px 3px #000}
+.tile.stationCard{align-items:flex-start;justify-content:flex-end;gap:.34rem;padding:.85rem 1rem;background:#1d1d1f;border:1px solid #ffffff10}
+.stationCard:after{display:none}
+.stationCard .dial{font:570 .9rem/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.055em;color:#c5c5c7}
 .stationCard .stationWord{font-size:1.23rem;font-weight:650;line-height:1.2;letter-spacing:.015em;max-width:100%;white-space:nowrap}
 .stationCard .stationWord small{font-size:.76em;font-weight:540;letter-spacing:0}
 .stationCard.longName .stationWord{font-size:1.04rem;white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
@@ -69,8 +60,6 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 .guideTabs{display:flex;gap:.38rem}
 .guideTabs button{font-size:1.03rem;padding:.65em 1.24em;color:#c8c8c8;border-radius:.24rem;white-space:nowrap;font-weight:500}
 .guideTabs button.current,.guideTabs button.current:hover:not(:disabled){background:#ffffff;color:#101010;font-weight:620}
-.guideHead .primary{color:#f5f5f5;font-size:1.02rem;background:#ffffff17}
-.guideHead .primary:hover,.guideHead .primary:focus-visible{background:var(--accent);color:var(--night)}
 .guideBody{grid-template-columns:minmax(0,43fr) minmax(0,55fr);gap:2.4vw}
 .channelSheet{padding-left:.2rem}
 .stationHead,.stations button{grid-template-columns:2.1em 1.24fr 1.28fr .78fr 1em;font-size:1.05rem;gap:.64rem;padding-inline:1rem}
@@ -118,14 +107,16 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 
 .devModel{display:flex;gap:.65rem;align-items:center;color:var(--accent);margin-bottom:1.25rem}
 .devModel b{font-weight:530}
+#devStatus:before{content:"";display:inline-block;width:.48em;height:.48em;border-radius:50%;margin:0 .52em .12em 0;background:#929292}
+#devStatus.ready:before{background:#71cd97}
 #shade[data-panel=developer] #drawer{width:min(31rem,100%)}
 #shade[data-panel=developer] .menuLink{margin-bottom:1.25rem}
 
 /* A handheld overlay stays within the short edge of the TV. */
 #shade[data-panel=remote]{align-items:center;padding-right:3vw;background:linear-gradient(90deg,transparent 35%,#02040b80)}
-#shade[data-panel=remote] #drawer{padding:0;border:0;width:auto;background:none;backdrop-filter:none;overflow:visible}
+#shade[data-panel=remote] #drawer{position:relative;padding:0;border:0;width:auto;background:none;backdrop-filter:none;overflow:visible}
 #shade[data-panel=remote] #drawerContent{flex:auto;padding:0;overflow:visible}
-#shade[data-panel=remote] .drawerTop{position:absolute;top:2.5vh;right:1.1vw;padding:0;margin:0}
+#shade[data-panel=remote] .drawerTop{position:absolute;right:100%;top:1.25em;padding:0;margin:0 .8em 0 0}
 #shade[data-panel=remote] .drawerTop h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 #shade[data-panel=remote] .drawerTop .circle{margin:0;background:#13181dee;border:1px solid #ffffff24}
 .handset{
@@ -146,6 +137,9 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
   box-shadow:inset 0 1px 1px #ffffff21,0 2px 4px #0009,0 0 0 1px #12161a;
 }
 .handset button .icon{width:1.5em;height:1.5em}
+.handset button:has(small){flex-direction:column;gap:.16em}
+.handset button:has(small) .icon{height:1.24em;width:1.24em}
+.handset small{font-size:.66em;font-weight:500;line-height:1.06;letter-spacing:.03em;white-space:nowrap;opacity:.88}
 .handset [data-hand=off]{color:#ff777b}
 .handset [data-hand=assistant]{background:var(--signal);color:#fff}
 .handset [aria-pressed=true]{color:var(--accent);background:#623237}
@@ -170,7 +164,7 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 .handBrand{font:650 .97em/1.2 system-ui;letter-spacing:-.035em;color:#b0b6bf}
 .handBrand b{color:var(--accent)}
 #display .handTarget{outline:3px solid var(--accent);outline-offset:-2px;box-shadow:inset 0 0 0 4px #070a11}
-@media(max-width:680px){#shade[data-panel=remote]{padding:0;justify-content:center}#shade[data-panel=remote] .drawerTop{flex-direction:column}.handset{margin:0}}
+@media(max-width:680px){#shade[data-panel=remote]{padding:0;justify-content:center}#shade[data-panel=remote] .drawerTop{top:50%;margin-right:.35rem;transform:translateY(-50%);flex-direction:column}.handset{margin:0}}
 .broadcasting #playerUI{justify-content:flex-end;background:linear-gradient(0deg,#080808f8,rgba(0,0,0,.72) 23%,transparent 48%)}
 .broadcasting .movieTop{padding:0 var(--edge) .65rem;gap:.86rem}
 .broadcasting .movieTop #nowName{font-size:1.74rem}
@@ -195,14 +189,12 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #signalBadge{font-size:1.1rem;font-weight:570;display:inline-flex;align-items:center;gap:.56em}
 #signalBadge.onAir:before{content:"";width:.62em;height:.62em;background:var(--live);border-radius:50%}
 #signalDetail{font:500 .91rem/1.1 system-ui;color:#d6d6d6;letter-spacing:.03em}
-.tvHelp{margin-left:auto;color:#d6d6d6;font-size:.92rem}
 .broadcasting .channelStep{display:flex;min-width:3.25em;min-height:2.5em;border-radius:1.25em;font:640 1.06rem/1 system-ui;font-variant-numeric:tabular-nums}
 #shade[data-panel=channels] #drawer{width:min(26.5rem,94vw);--inset:1.45rem}
 #shade[data-panel=channels] #drawerContent{display:flex;flex-direction:column;padding-bottom:0;overflow:hidden}
 .guideHead .dialButton{margin-left:auto;white-space:nowrap;min-height:2.45rem;font-size:1rem;gap:.52rem;color:#f5f5f5;background:#ffffff17}
 .guideHead .dialButton b{font-weight:500}
 .guideHead .dialButton:is(:hover,:focus-visible){background:var(--accent);color:var(--night)}
-.guideHead .dialButton+.primary{margin-left:0}
 .dialSearch,.dialSearch label{display:flex;align-items:center;gap:.65rem}
 .dialSearch{padding:.25rem .8rem;height:3.12rem;flex-shrink:0;border-radius:.78rem;background:#ffffff0e;border:1px solid #ffffff21;color:#bababa}
 .dialSearch:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
@@ -231,7 +223,6 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 
 
 @media(max-width:1160px){
-  .askKey kbd{display:none}
   .askKey,.indicators .askKey{padding:.5em .75em;gap:.42em}
   .stationHead,.stations button{font-size:1rem;gap:.36rem;padding-inline:.75rem}
 }
@@ -252,21 +243,18 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 @media(max-width:885px){
   .guideTabs{gap:0}
   .guideTabs button{padding-inline:.94em}
-  .guideHead .primary{white-space:nowrap}
   .indicators .timerBadge:not([hidden])~.askKey b{display:none}
   .askKey,.indicators .askKey{padding:.55em}
-  #modelStatus b{font-size:.84rem}
   .stationCard[data-service=cctv4] .stationWord{font-size:1rem}
   .shortcuts .timerKey{font-size:0!important}
 }
 @media(max-width:680px){
   .rowTitle .stationGroup{display:none}
-  .askKey kbd,.askKey b,#net,.movieTop [data-ui=remote],.tvHelp{display:none}
+  .askKey b,#net,.movieTop [data-ui=remote]{display:none}
   .indicators .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
   .guideHead{gap:.6em;overflow:auto}
   .guideTabs{overflow:auto;scrollbar-width:none}
   .guideTabs button{font-size:.9rem;padding:.52em .72em}
-  .guideHead .primary{padding:.5rem .86rem;white-space:nowrap;font-size:.9rem}
   .guideBody{display:flex;flex-direction:column;gap:.55rem}
   .epgSide{width:100%;min-height:0;flex:none}
   .previewBox{max-height:27vh}
@@ -278,7 +266,6 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
   #tunerNotice p{text-align:center;padding:0 1.1rem}
   .transportCenter{gap:.56rem}
   .broadcasting .channelStep{min-width:2.85em}
-  .broadcasting #surf{display:none}
   #dock,#screen[data-view=player] #dock{display:flex}
   #screen .shortcuts button:not([data-ui=dismiss]){display:none}
 }

@@ -119,8 +119,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .heroScene[data-art=charge]>*{object-position:15% 30%;transform:scale(1.19);transform-origin:20% 27%}
 .heroScene[data-art=spring]>*{object-position:60% 38%}
 .heroScene:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--night),#0b0b0bf5 5%,#0b0b0bb8 26%,#0b0b0b23 52%,transparent 70%),linear-gradient(0deg,var(--night),#0b0b0b9f 13%,transparent 39%)}
-.heroScene .teaser{opacity:0;transition:opacity .45s}
-.previewing .heroScene .teaser{opacity:1}
 @keyframes appear{from{opacity:.62}to{opacity:1}}
 .heroText{width:42vw;text-shadow:0 1px 4px #0008}
 .hero h1,.movieTheatre .collectionInfo h2{font-size:min(5.68vw,9.88vh);font-weight:800;letter-spacing:.025em;line-height:1.16}
@@ -150,7 +148,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .lettering[data-genre]{font-family:"Songti SC",STSong,"Noto Serif CJK SC",serif;font-weight:900;letter-spacing:.065em;color:#fff2d9}
 .lettering[data-genre="纪实"]{letter-spacing:.12em;color:#ddf4ff}
 .lettering:is([data-genre="动画"],[data-genre="少儿"]){font-family:"Yuanti SC","Hiragino Maru Gothic ProN","PingFang SC",sans-serif;letter-spacing:.02em;color:#ffde78;text-shadow:0 .055em #944223,0 .08em .19em #000c}
-.heroText p{font-size:1.15rem;line-height:1.54;max-width:22em;margin:.66em 0 1.04em;color:#f0f0f0;letter-spacing:.016em;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .heroText .meta,.movieTheatre .collectionInfo .meta{margin-top:1.2rem;gap:.84em;font-size:1.02rem;font-weight:510;color:#e2e2e2}
 :is(.heroText,.collectionInfo,.detailArt) .actions{gap:.82rem;--height:3.06rem}
 :is(.heroText,.collectionInfo,.detailArt) .basic{border-radius:.27rem;height:var(--height);min-height:0;padding:0 1.44em;font-size:1.17rem;font-weight:620;gap:.62em;white-space:nowrap}
@@ -167,13 +164,11 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .steps button:is(:hover,:focus-visible):after{background:#fff}
 @media(min-width:681px) and (max-width:1020px){
   .heroText{width:48vw}
-  .heroText p{font-size:1.03rem}
   :is(.heroText,.collectionInfo,.detailArt) .actions{gap:.55rem;--height:2.68rem}
   :is(.heroText,.collectionInfo,.detailArt) .basic{font-size:1rem;padding-inline:1em}
 }
 @media(min-width:681px) and (max-height:630px){
   .hero{height:60vh;min-height:306px;padding-bottom:.38rem}
-  .heroText p{font-size:.97rem;line-height:1.48;margin:.42em 0 .83em}
   .heroText .meta{margin-top:.85rem;font-size:.96rem}
   :is(.heroText,.collectionInfo,.detailArt) .actions{--height:2.58rem}
   :is(.heroText,.collectionInfo,.detailArt) .basic{font-size:.98rem}
@@ -188,7 +183,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .hero h1.long,.movieTheatre .collectionInfo h2.long{font-size:2rem}
   .heroText .meta,.heroText .actions{justify-content:center}
   .heroText .meta{margin-top:1rem;font-size:.95rem;gap:.66em}
-  .heroText p{font-size:.96rem;margin:.52rem auto 1rem;text-wrap:balance}
   :is(.heroText,.collectionInfo,.detailArt) .actions{--height:2.72rem;gap:.58rem}
   :is(.heroText,.collectionInfo,.detailArt) .basic{font-size:1rem;padding-inline:1em}
   .steps{bottom:.53rem;right:50%;transform:translateX(50%)}
@@ -201,13 +195,14 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .basic .icon{width:1.14em;height:1.14em}
 .primary{background:var(--accent);color:var(--night);font-weight:700;padding-inline:1.65rem}
 .saved{color:var(--accent)}
+:is(.actions .circle,#playerHeart)[aria-pressed=true] .icon{fill:var(--signal);stroke:var(--signal)}
+.transport [data-ui=channelList]{font-size:1rem;border-radius:.35em;min-width:3.1em;white-space:nowrap}
 .shelf{position:relative;z-index:1;margin-bottom:1rem;scroll-margin-top:var(--bar)}
 .rowTitle{margin:0 var(--edge) .1rem var(--start);display:flex;align-items:center;gap:1rem;min-height:2.12rem}
 .rowTitle h2{display:flex;align-items:center;gap:.55rem;font-size:1.39rem;font-weight:650;letter-spacing:.014em}
 .rowTitle .icon{width:1.13em;height:1.13em}
 .rowTitle h2 .icon{color:var(--accent)}
 .more{margin-left:auto;font-size:.88rem;color:#c8c8c8;gap:.16em}
-.surf{font-size:.84rem;color:var(--accent);background:#ffffff14;border-radius:2rem;min-height:2.02rem;padding:0 .85rem}
 .railArrows{display:flex;gap:.45rem}
 .railArrows:only-child,.rowTitle h2+.railArrows{margin-left:auto}
 .railArrows button{width:1.9rem;height:1.9rem;background:#ffffff12;color:#e8e8e8;border-radius:50%}
@@ -243,8 +238,7 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 #screen[data-view=home] .rowTitle h2 .icon{display:none}
 #screen[data-view=home] .rowTitle button{transition:opacity .18s}
 @media(hover:hover){
-  #screen[data-view=home] .shelf:not(:hover,:focus-within) .rowTitle button:not(.surf){opacity:0}
-  #screen[data-view=home] .shelf:not(:hover,:focus-within) .surf{background:transparent;color:#ddd}
+  #screen[data-view=home] .shelf:not(:hover,:focus-within) .rowTitle button{opacity:0}
 }
 @media(min-width:1024px) and (min-height:560px){
   /* With two rows, leave the bottom channel names inside the TV safe area. */
@@ -319,12 +313,7 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 
 /* Voice and text share one dock on every page. */
 #dock{position:absolute;bottom:0;left:0;right:0;display:grid;grid-template-columns:1fr minmax(330px,42%) 1fr;align-items:center;padding:0 var(--edge);height:var(--dock);z-index:6;background:linear-gradient(0deg,#0b0b0b 60%,#0b0b0bef);box-shadow:0 -12px 25px #0b0b0bad}
-.assistant{display:flex;align-items:center;gap:1.05rem}
-#modelStatus{display:flex;align-items:center;justify-self:start;gap:.58rem;color:#bababa;font:400 .86rem/1.4 system-ui,sans-serif}
-#modelStatus>span{width:.45rem;height:.45rem;border-radius:50%;background:#888888}
-#modelStatus.ready>span{background:var(--accent)}
-#modelStatus b{font-weight:450;white-space:nowrap}
-#talk{height:clamp(48px,7.1vh,154px);border-radius:4rem;border:1px solid #ffffff2b;background:#232323e6;backdrop-filter:blur(28px);display:flex;align-items:center;padding:0 .52rem 0 1.2rem;gap:.75rem;box-shadow:0 8px 36px #08080840}
+#talk{grid-column:2;height:clamp(48px,7.1vh,154px);border-radius:4rem;border:1px solid #ffffff2b;background:#232323e6;backdrop-filter:blur(28px);display:flex;align-items:center;padding:0 .52rem 0 1.2rem;gap:.75rem;box-shadow:0 8px 36px #08080840}
 #talk input{flex:1;min-width:0}
 #talk input::placeholder{color:#bababa}
 #talk .waves{color:var(--accent)}
@@ -503,7 +492,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .guideHead{display:flex;align-items:center;gap:1.1rem;padding:1.1rem 0 1.5rem}
 .guideHead h2{font-size:1.76rem}
 .guideHead span{color:var(--sub);font-size:.9rem}
-.guideHead .primary{margin-left:auto;font-size:.94rem;min-height:2.45rem;padding:0 1.24rem}
 .guideBody{display:grid;grid-template-columns:minmax(0,39fr) minmax(0,56fr);gap:3vw;flex:1;min-height:0}
 .epgSide{min-width:0;overflow:auto;scrollbar-width:none;padding:6px}
 .previewBox{width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;border-radius:var(--radius);background:#0b0b0b;color:white;isolation:isolate}
@@ -540,8 +528,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .stationNow .bar{height:2px;margin:0;background:#ffffff29}
 .stations .icon{width:1em;height:1em;opacity:0}
 .stations button.tuned :is(.icon,.stationNumber){opacity:1;color:var(--accent)}
-#surf{font-size:.91rem;border:1px solid #ffffff38;padding:.42em .84em;border-radius:1.5em}
-#surf .icon{height:1.15em;width:1.15em}
 #station{position:absolute;top:var(--edge);left:var(--edge);display:flex;align-items:center;gap:.55em;padding:.45em .8em;border-radius:.43rem;background:#08080854;color:#fff9;text-shadow:0 1px 6px #0006;font-size:.82rem;opacity:0;transition:opacity .3s;pointer-events:none}
 .idle #station{opacity:1}
 
@@ -578,13 +564,11 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:1230px){
-  .assistant{gap:.5rem}
   .shortcuts{gap:1rem}
   .stations button,.stationHead{gap:.66rem;grid-template-columns:1.9em 1.05fr 1.04fr .96fr .8rem;padding-inline:.72rem}
   .section .filters button{padding:.48em .98em}
 }
 @media(min-width:681px) and (max-width:1080px){
-  .assistant{flex-direction:column;align-items:start;gap:.19rem}
   :root{--bar:56px;--edge:3.65vw}
   .guideBody{gap:2vw}
   .previewTitle{font-size:1.12rem}
@@ -593,15 +577,12 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 }
 @media(max-width:935px){
   #dock{grid-template-columns:1fr minmax(280px,49%) 1fr}
-  #modelStatus b{font-size:.78rem}
   .tileInner{inset:.65rem}
   .tileTitle{font-size:1rem}
   .rail .tile{width:22vw}
   .stations button,.stationHead{font-size:.95rem;grid-template-columns:2em 1fr 1fr 1em}
   .stationNext,.stationHead span:last-child{display:none}
   .stationHead span{font-size:.94rem}
-  #playerUI #surf{font-size:0}
-  #playerUI #surf .icon{width:1.3rem;height:1.3rem}
   .shortcuts button{font-size:.83rem}
 }
 @media(max-width:800px){
@@ -615,9 +596,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   #dock{display:flex;gap:.65rem}
   #talk{flex:1;min-width:0;gap:.42rem;padding-left:.78rem}
   #talk input{font-size:16px;width:0}
-  #modelStatus b{display:none}
-  #modelStatus{height:2.5rem;gap:.38rem}
-  #modelStatus:after{content:attr(data-short);font-size:.78rem}
   .shortcuts{gap:.48rem}
   .shortcuts button{font-size:0;min-width:1.62rem;min-height:2.9rem}
   .shortcuts .icon{width:1.6rem}
@@ -630,7 +608,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   .section{padding-top:1.2rem}
   .rowTitle{gap:.65rem}
   .railArrows{display:none}
-  .surf{font-size:.8rem}
   .section h2,.rowTitle h2{font-size:1.2rem}
   .lead span{font-size:.77rem}
   .transport,.movieTop,.transportCenter{gap:.55rem}
@@ -639,12 +616,11 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   #goLive{position:absolute;right:0;bottom:6.5rem}
   .movieTop{padding-top:1rem}
   .movieTop h2{font-size:1.15rem}
-  .movieTop [data-ui=remote],#playerUI #surf{display:none}
+  .movieTop [data-ui=remote]{display:none}
   #floating{font-size:.95rem}
   .guideHead{gap:.6rem;padding:.6rem 0 .9rem}
   .guideHead span{font-size:.8rem}
   .guideHead h2{font-size:1.18rem}
-  .guideHead .primary{font-size:.82rem;padding-inline:.76rem}
   .guideBody{display:flex;flex-direction:column;gap:1rem}
   .epgSide{padding:3px;flex-shrink:0}
   .previewBox{aspect-ratio:2.15;max-height:29vh}

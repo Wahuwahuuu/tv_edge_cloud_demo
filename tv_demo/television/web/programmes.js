@@ -13,7 +13,9 @@ export function timecode(t) {
 }
 function duration(seconds) {
   const s = Math.floor(seconds);
-  return s ? (s >= 60 ? Math.floor(s/60) + ' 分 ' : '') + (s%60 ? s%60 + ' 秒' : '') : '';
+  if (!s) return '';
+  if (s < 60) return s + ' 秒';
+  return Math.floor(s/60) + ' 分钟' + (s%60 ? ' ' + s%60 + ' 秒' : '');
 }
 
 export function art(item, mode='cover') {
@@ -42,45 +44,35 @@ export function filmCard(item, resume, poster=false, visible=false) {
   const length = item.count ? `共 ${item.count} 集` : item.seconds > 0 ? timecode(item.seconds) : '';
   const inline = image==='still' && item.backdrop && length;
   return `<div class="cardFrame">
-    <button class="tile${printed?' printed':''}" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}" title="${esc(printed?item.title:item.synopsis || item.summary)}">
+    <button class="tile${printed?' printed':''}" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}">
     ${art(item,image)}<span class="tileInner">${length && !inline ? `<span class="timeTag">${length}</span>` : ''}
       ${title ? `<span class="tileTitle">${title}</span>` : ''}<span class="tileSub">${esc(caption)}${inline?' · '+length:''}</span>
       ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
     </span></button>
-    <button class="cardInfo" data-detail="${esc(item.id)}" title="影片详情 · I"
+    <button class="cardInfo" data-detail="${esc(item.id)}"
       aria-label="${esc(item.title)}详情">${icon('info')}</button>
     </div>`;
 }
-// Channel idents are fixed artwork, never presented as a programme still.
-const identCovers = {cctv4:'shanghai',gstv:'dunes',vtibet:'snow',cgtn:'earth',cgdoc:'wild',
-  jiangning:'china',tdm:'night',tdmnews:'shore',tdmsport:'pitch',tdmshow:'stage',
-  ysp_1:'night',ysp_2:'shanghai',ysp_3:'stage',ysp_20:'china',ysp_5:'hoops','ysp_5+':'tennis',
-  ysp_6:'sintel',ysp_7:'luna',ysp_8:'spring',ysp_9:'reef',ysp_10:'earth',ysp_11:'dance',
-  ysp_12:'london',ysp_13:'tokyo',ysp_14:'bunny',ysp_15:'keys',ysp_16:'pitch',ysp_17:'tea',
-  ysp_21:'dance',ysp_22:'falls',ysp_24:'shanghai'};
-export function stationTile(station, saved=false, films) {
+export function stationTile(station, saved=false) {
   const {name,channel_id:id,number,portal} = station;
-  const cover = films?.get(identCovers[id])?.cover || (id==='tdmnews' && films?.get('reef')?.cover);
   const label = name.split(' ');
   const primary = label[0], secondary = label.slice(1).join(' ');
   // Mark the source type, without connecting to any station while browsing.
   const tag = portal ? '央视频 ↗' : station.limited ? '分时播出' : '';
   const direct = !tag && station.surfable && station.streams?.length;
   return `<button class="tile stationCard${primary.length>8?' longName':''}" data-service="${esc(id)}" data-channel="${esc(name)}"
-    title="${esc(station.provider)}" aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}${id==='cctv4'?'美洲版':''}">
-    ${cover?`<img class="identCover" src="${esc(cover)}" alt="" draggable="false">`:''}
+    aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}${id==='cctv4'?'美洲版':''}">
     <span class="dial">${esc(pad(number))}${id==='cctv4'?' · 美洲版':''}</span>
     <span class="stationWord">${esc(primary)}${secondary?` <small>${esc(secondary)}</small>`:''}</span>
     ${saved?`<span class="saved">${icon('heart')}</span>`:''}
     ${tag?`<span class="externalTag">${tag}</span>`:''}
-    ${direct?'<span class="liveMark" aria-hidden="true" title="直连直播">LIVE</span>':''}
+    ${direct?'<span class="liveMark" aria-hidden="true">LIVE</span>':''}
   </button>`;
 }
 
 export function liveCard(ch, films) {
   const item = films.get(ch.id);
-  return `<button class="tile broadcast" data-channel="${esc(ch.name)}" aria-label="收看${esc(ch.name)}"
-      title="正在播出《${esc(item.title)}》　下档《${esc(films.get(ch.next).title)}》">
+  return `<button class="tile broadcast" data-channel="${esc(ch.name)}" aria-label="收看${esc(ch.name)}，正在播出《${esc(item.title)}》　下档《${esc(films.get(ch.next).title)}》">
     ${art(item)}<span class="tileInner">
       <span class="channelTag">${esc(ch.name)}</span><span class="tileTitle">${esc(item.title)}</span>
       ${airBar(ch,item)}
@@ -107,52 +99,6 @@ export function highlights(library, films) {
   return personalFirst(library, [...picks,...library]).slice(0,5);
 }
 
-// A short silent sample belongs to the recommendation card. Never touch the
-// television's playhead, favourites or watch history when browsing it.
-// Start on the cover shot so the still can flow into motion. For short
-// shots, start a moment earlier to leave time to recognise the characters.
-const teaserStarts = {spring:232, wing:149, sintel:200, steel:422, cosmos:270,
-  bunny:109, dream:124, glass:72, charge:82};
-let teaser, teaserTimer;
-export function stopTeaser() {
-  clearTimeout(teaserTimer);
-  if (!teaser) return;
-  teaser.closest('.hero')?.classList.remove('previewing');
-  teaser.pause();
-  teaser.removeAttribute('src');
-  teaser.load();
-  teaser.remove();
-  teaser = null;
-}
-export function previewFeature(item) {
-  stopTeaser();
-  const scene = document.querySelector('.heroScene');
-  if (!scene || item.seconds < 6 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  teaserTimer = setTimeout(()=>{
-    if (!scene.isConnected || document.hidden) return;
-    const clip = document.createElement('video');
-    teaser = clip;
-    clip.className = 'teaser';
-    clip.setAttribute('aria-hidden','true');
-    clip.muted = clip.defaultMuted = clip.playsInline = true;
-    scene.append(clip);
-    clip.onloadedmetadata = () => {
-      if (clip!==teaser) return;
-      const start = teaserStarts[item.id];
-      clip.currentTime = start < clip.duration - 10 ? start : item.seconds * (item.seconds>120 ? .32 : .13);
-      clip.play().catch(()=>{ if (clip===teaser) stopTeaser(); });
-    };
-    clip.onplaying = () => {
-      if (clip===teaser) scene.closest('.hero')?.classList.add('previewing');
-    };
-    clip.onended = clip.onerror = () => { if (clip===teaser) stopTeaser(); };
-    clip.src = item.video;
-    teaserTimer = setTimeout(()=>{
-      scene.closest('.hero')?.classList.remove('previewing');
-      teaserTimer = setTimeout(stopTeaser,500);
-    },10000);
-  },450);
-}
 export function metadata(item) {
   const year = item.art_year || item.tags.match(/\b(19|20)\d\d\b/)?.[0];
   const tags = spotlight[item.id]?.slice(1) || [genreLabel(item.genre)];
@@ -199,19 +145,18 @@ export function featureActions(item,state,detail=false) {
   return `<div class="actions">
     <button class="basic primary" data-film="${id}" aria-label="${play}${esc(item.title)}">${icon('play')}${play}</button>
     ${detail?'':`<button class="basic info" data-detail="${id}" aria-label="${esc(item.title)}详情">${icon('info')}更多信息</button>`}
-    <button class="circle" aria-label="收藏${esc(item.title)}" title="${saved?'取消收藏':'添加到收藏'}" aria-pressed="${saved}" data-favorite="${id}">${icon(saved?'check':'plus')}</button>
+    <button class="circle" aria-label="${saved?'取消收藏':'收藏'}${esc(item.title)}" aria-pressed="${saved}" data-favorite="${id}">${icon('heart')}</button>
   </div>`;
 }
 
 export function hero(featured, item, state) {
   const choices = featured.map((p,i)=>`<button data-hero="${i}" aria-label="推荐 ${esc(p.title)}"
-      aria-pressed="${p===item}" title="${esc(p.title)}"></button>`).join('');
+      aria-pressed="${p===item}"></button>`).join('');
   return `<section class="hero" aria-label="精选影片">
     <div class="heroScene" data-art="${esc(item.id)}"${item.backdrop?' data-still':''}>${art(item,'hero')}</div>
     <div class="heroText">
       <h1 class="${!item.title_art && item.title.length>7?'long':''}">${filmTitle(item)}</h1>
       <div class="meta">${metadata(item)}</div>
-      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${featureActions(item,state)}
     </div>
     ${featured.length>1?`<div class="steps" aria-label="切换推荐">${choices}</div>`:''}
@@ -239,8 +184,8 @@ export function shelves(state, library, films, stations) {
   const direct = stations.filter(s=>s.surfable);
   const portalLinks = stations.some(s=>s.portal) ?
     '<button class="stationGroup" data-section="web">央视 ↗</button><button class="stationGroup" data-section="satellite">卫视 ↗</button>' : '';
-  const live = shelf('电视直播','liveRail',direct.map(ch=>stationTile(ch,state.saved_stations.includes(ch.channel_id),films)).join(''),
-    `<button class="surf" data-ui="surf">${icon('shuffle')}随便看</button>`+portalLinks+all('data-page="guide"','全部频道'),'live');
+  const live = shelf('电视直播','liveRail',direct.map(ch=>stationTile(ch,state.saved_stations.includes(ch.channel_id))).join(''),
+    portalLinks+all('data-page="guide"','全部频道'),'live');
   const rotation = shelf('本地轮播','rotationRail',state.guide.map(ch=>liveCard(ch,films)).join(''),
     all('data-ui="rotations"','节目单'),'tv');
   // Fold short histories into the first shelf. Only watched titles have progress.
@@ -249,8 +194,8 @@ export function shelves(state, library, films, stations) {
   const recent = shortHistory ? '' : shelf('继续观看','resumeRail',
     ids.map(id=>filmCard(films.get(id),state.resume)).join(''), all('data-history="true"','观看记录'),'time');
   const collections = [
-    [imported?'精选片单':'精选电影',['电影']],['自然与星球',['纪实']], ['世界漫游',['旅行']],
-    ['动画片',['动画']], ['电视剧',['电视剧']], ['少儿',['少儿']], ['一日三餐',['美食']], ['运动现场',['运动']], ['听见舞台',['音乐']]
+    [imported?'我的片库':'精选电影',['电影']],['纪录片',['纪实']], ['旅行',['旅行']],
+    ['动画',['动画']], ['电视剧',['电视剧']], ['少儿',['少儿']], ['美食',['美食']], ['运动',['运动']], ['音乐',['音乐']]
   ];
   const lists = collections.map(([title,genres],i)=>{
     let entries = library.filter(item=>genres.includes(item.genre));
@@ -267,9 +212,8 @@ export function shelves(state, library, films, stations) {
     }
     const destination = {'电影':'library','纪实':'documentaries'}[genres[0]];
     const link = destination ? `data-page="${destination}"` : `data-category="${genres[0]}"`;
-    const shuffle = genres[0]==='动画' ? `<button class="surf" data-play-genre="动画">${icon('shuffle')}随便看</button>` : '';
     return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,i===0,i===0 && k<6)).join(''),
-      shuffle+all(link,'更多'));
+      all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
   const opening = imported ? lists[0]+recent : recent+lists[0];
@@ -286,7 +230,7 @@ export function details(item, state) {
     </div>
     <div class="detailBody">
       <div class="meta">${metadata(item)}</div>
-      <p>${esc(item.synopsis)}</p>
+      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
       ${progress?`<button class="entry" data-restart="${esc(item.id)}">${icon('rewind')}从头播放<small>上次看到 ${timecode(progress)}</small></button>`:''}
       ${item.credit?`<p class="credit">片源　<span>${esc(item.credit)}</span></p>`:''}
     </div>

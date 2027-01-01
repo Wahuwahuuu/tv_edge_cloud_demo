@@ -382,13 +382,18 @@ try {
   lettering.querySelector('img').dispatchEvent(new Event('error'));
   await verify('字图失效显示原片名',()=>!lettering.querySelector('img') &&
     lettering.innerText.includes('春之谷') && lettering.querySelector('span').offsetWidth>1);
-  await verify('内置直播台卡封面',()=>select('#liveRail [data-service="cctv4"] img.identCover')?.naturalWidth>0);
+  await verify('直播台卡仅显示台号与频道信息',()=>{
+    const tile=select('#liveRail [data-service="cctv4"]');
+    return tile?.querySelector('.dial') && tile.querySelector('.stationWord') &&
+      !tile.hasAttribute('title') && !tile.querySelector('img');
+  });
   select('nav [data-page="movies"]').click();
   await verify('电影优先展示自用片',()=>personalIds.has(select('#movieRail [data-pick]')?.dataset.film) &&
     personalIds.has(select('.movieTheatre .primary')?.dataset.film) && select('#movieRail [data-pick="spring"]'));
   select('nav [data-page="documentaries"]').click();
-  await verify('纪录片优先展示自用片',()=>personalIds.has(select('.docList [data-pick]')?.dataset.film) &&
-    personalIds.has(select('.documentaries .primary')?.dataset.film) && select('.docList [data-pick="wild"]'));
+  await verify('合并片库使用影院式纪录片页',()=>personalIds.has(select('#movieRail [data-pick]')?.dataset.film) &&
+    personalIds.has(select('.movieTheatre .primary')?.dataset.film) && select('#movieRail [data-pick="wild"]') &&
+    !select('.docFilters'));
   select('nav [data-page="search"]').click();
   await verify('进入合并片库搜索',()=>select('#searchField'));
   setValue('#searchField','电影','input');

@@ -10,7 +10,7 @@ import {assistant, processing, voice, dismissChoices, mountWeatherPanel, mountRe
   assistantButton, tickAssistant} from './assistant.js';
 import {installRemote, mountRemote, cancelDigits, clearHandTarget, updateHand, handKey} from './remote.js';
 import {settingsPanels, settingsButton, settingsActions, updateSettings} from './settings.js';
-import {clock, stopTeaser} from './programmes.js';
+import {clock} from './programmes.js';
 import {guideSection, stopPreview} from './guide.js';
 import {updateTimer} from './timer.js';
 
@@ -24,7 +24,7 @@ installDrawers({
   records:{title:'助手与操作记录', mount:mountRecords},
   remote:{title:'遥控器', mount:mountRemote},
 },{
-  prepare() { cancelDigits(); dismissChoices(); stopTeaser(); },
+  prepare() { cancelDigits(); dismissChoices(); },
   changed(previous) {
     if (previous==='remote') clearHandTarget();
     changePanel();
@@ -52,7 +52,6 @@ subscribe('state',change=>{
   if (next.power !== 'ON') {
     closeDrawer();
     stopPreview();
-    stopTeaser();
   }
   updateTimer(state);
   paint($('net'), next.wifi_enabled ? 'wifi' : 'disconnected');

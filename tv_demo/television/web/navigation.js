@@ -3,7 +3,6 @@ import {state} from './api.js';
 import {$, $$, focusables, focusTile, screen} from './ui.js';
 import {guideTarget} from './guide.js';
 import {collectionTarget} from './collections.js';
-import {stopTeaser} from './programmes.js';
 
 // Expanded labels are an overlay. Remember the original tile so Right or
 // Back can close the rail without losing the current movie or shelf offset.
@@ -19,7 +18,6 @@ sidebar.addEventListener('pointerleave',()=>sidebar.classList.remove('expanded')
 sidebar.addEventListener('click',()=>sidebar.classList.remove('expanded'));
 sidebar.addEventListener('focusin',event=>{
   if (!sidebar.contains(event.relatedTarget)) {
-    stopTeaser();
     fromContent = event.relatedTarget?.closest('#browse') ? event.relatedTarget : null;
   }
 });
@@ -57,7 +55,6 @@ export function markNavigation() {
 }
 export function alignHeader() {
   screen.classList.toggle('scrolled', $('browse').scrollTop>20);
-  if ($('browse').scrollTop>20) stopTeaser();
 }
 $('browse').addEventListener('scroll',alignHeader,{passive:true});
 export function updateRails() {
@@ -79,7 +76,7 @@ window.addEventListener('resize',updateRails);
 // film may also be on the billboard and in a different row).
 export function rememberTile(el) {
   if (!el?.closest('#browse')) return null;
-  const prop = ['pick','playGenre','channel','film','favorite','detail','hero'].find(k=>el.dataset[k]);
+  const prop = ['pick','channel','film','favorite','detail','hero'].find(k=>el.dataset[k]);
   if (!prop) return null;
   return {id:el.dataset[prop],prop,rail:el.closest('.rail')?.id || '',keyboard:el.matches(':focus-visible')};
 }

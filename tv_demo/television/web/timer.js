@@ -24,7 +24,6 @@ export function updateTimer(state) {
     if (active) {
       if (!b.firstChild) b.innerHTML = icon('timer')+'<span></span>';
       b.lastChild.textContent = label;
-      b.title = '定时关机 · '+end;
       b.setAttribute('aria-label','定时关机，剩余 '+label);
     }
   });

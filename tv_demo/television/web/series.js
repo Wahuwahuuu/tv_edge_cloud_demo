@@ -11,8 +11,7 @@ export function groupLibrary(films, series, last) {
     const previous = films.get(last?.[item.show]);
     const seasons = new Set(ids.map(id=>films.get(id).season));
     const summary = (seasons.size>1 ? seasons.size+' 季 · ' : '') + '共 '+ids.length+' 集';
-    cards.push({...item, title:item.series, count:ids.length, summary, previous,
-      synopsis:item.synopsis==='本地媒体' ? '' : item.synopsis});
+    cards.push({...item, title:item.series, count:ids.length, summary, previous});
   }
   return cards;
 }
@@ -44,10 +43,11 @@ export function seriesDetails(item, films, ids, state, season) {
       <h2 class="${!item.title_art && item.series.length>10?'long':''}">${filmTitle({...item,title:item.series})}</h2>
       <div class="actions">
         <button class="basic primary" data-episode="${esc(current.id)}">${icon('play')}${start}</button>
-        <button class="circle" aria-label="收藏本剧" title="${saved?'取消收藏':'收藏本剧'}" aria-pressed="${saved}" data-favorite="${esc(ids[0])}">${icon(saved?'check':'plus')}</button>
+        <button class="circle" aria-label="${saved?'取消收藏':'收藏本剧'}" aria-pressed="${saved}" data-favorite="${esc(ids[0])}">${icon('heart')}</button>
         ${progress?`<span>已看 ${timecode(progress)}</span>`:''}
       </div>
     </div>
+    ${item.synopsis?`<p class="seriesSynopsis">${esc(item.synopsis)}</p>`:''}
     <div class="seasonBar"><h3>选集</h3>
       <div class="seasonTabs" role="group" aria-label="季">
         ${seasons.map(n=>`<button data-season="${n}" aria-pressed="${selected===n}">第${n}季</button>`).join('')}
@@ -57,7 +57,7 @@ export function seriesDetails(item, films, ids, state, season) {
       const secs = state.resume[ep.id];
       const active = ep.id===recent?.id;
       const mark = ep.id===state.playing.id ? '正在播放' : active ? '上次观看' : '';
-      return `<button data-episode="${esc(ep.id)}" title="${esc(ep.title)}" aria-label="播放${label(ep)}" aria-current="${active}">
+      return `<button data-episode="${esc(ep.id)}" aria-label="播放${label(ep)}" aria-current="${active}">
         <span>第${ep.episode}集</span>
         <small>${mark || (secs?'已看 '+timecode(secs):ep.seconds?timecode(ep.seconds):'播放')}</small>
         ${secs && ep.seconds ? bar(100*secs/ep.seconds) : ''}

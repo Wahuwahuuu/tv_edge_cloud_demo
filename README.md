@@ -1,28 +1,42 @@
-# SparkLabTV · PC 智能电视与本地 Agent
+# <img src="tv_demo/television/web/logo.svg" width="34" alt=""> SparkLabTV
 
-[进度看板](进度看板.md) · [项目计划书](项目计划书.md) · [目录与旧命令](docs/README.md) · [快速开始](#快速开始)
+在电脑上用中文指令控制一台模拟电视。按 <kbd>/</kbd> 输入「放个动画片」，本机 **Qwen3-0.6B** 会从片库里找片播放。点模型名可查看助手选了什么操作、播放器实际做了什么，也可以切换到「模型 + 规则」对比同一句话的执行结果。
 
-在 Windows、Linux 和 macOS 上收看电视台直播、点播本地影片，或让本机 Qwen3-0.6B 操作同一台模拟电视。按 `/`，输入「随便打开一个直播」并回车发送。接通后再按回车查看选台列表，按 ↑ ↓ 换台，按 Esc 返回。
+**[下载最新版](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest)** · [使用指南](docs/电视使用与开发.md) · [从源码运行](#从源码运行) · [指令实测](docs/家庭电视指令实测.md) · [项目目录](#项目目录)
 
 ## 快速开始
 
-**[下载 SparkLabTV v0.1.0](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)**。选择下表中与你电脑匹配的一个 ZIP，校验后完整解压到可写目录。每个包包含 Qwen3-0.6B、29 部节目和 14 个本地轮播频道。另有[通用扩展片库](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-media-extra.zip)，可将片库补齐到 54 部。校验和启动条件见[跨平台运行指南](docs/跨平台运行.md#按平台选包)。
+选一个与电脑匹配的 **[v0.1.0 平台包](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)**，对照 [SHA-256 校验清单](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SHA256SUMS.txt) 核对下载。完整解压到可写目录，进入 `SparkLabTV` 启动。每个包都含模型、推理引擎、29 部节目和 14 个本地轮播频道。
 
-| 系统与下载 | 解压后启动 | 在源码仓库启动 |
-|---|---|---|
-| [Windows 10/11 x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-windows-x64.zip) | 双击 `Windows.cmd` | [scripts/start-tv.cmd](scripts/start-tv.cmd) |
-| [Linux x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-linux-x64.zip) | `sh Linux.sh` | [sh scripts/start-tv.sh](scripts/start-tv.sh) |
-| [macOS 13+ Apple 芯片](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-macos-arm64.zip) | 双击 `macOS.command` | [scripts/启动电视.command](scripts/启动电视.command) 或 `outputs/television/SparkLabTV.app` |
+| 平台包 | 大小 | 运行条件 | 启动方式 |
+|---|---:|---|---|
+| [Windows x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-windows-x64.zip) | 1.909 GiB | Windows 10/11，内置 Python | 双击 `Windows.cmd` |
+| [macOS · Apple 芯片](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-macos-arm64.zip) | 1.890 GiB | macOS 13.3+，Python 3.9+ | 双击 `macOS.command` |
+| [Linux x64](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-linux-x64.zip) | 1.896 GiB | 推荐 Ubuntu 24.04，Python 3.9+ | 终端执行 `sh Linux.sh` |
 
-Windows 包含免安装 Python。Linux 和 macOS 需要 Python 3.9+。Linux 推荐 Ubuntu 24.04，随包直播工具需要 glibc 2.35+。Mac 原生窗口支持 macOS 13.0+，随包推理引擎需要 macOS 13.3+。Mac 应用临时签名，未经 Apple 公证。原有完整迁移包仍可按上表启动。开发者可参考[本地构建与验收](docs/跨平台运行.md#构建候选版本)。
+**首次启动**时，等模型加载完成，按 <kbd>/</kbd> 输入「把音量调到18」并回车，观察电视音量和助手回执。点播、轮播和本机推理可离线使用，网络直播需要联网。
 
-也可以在仓库中运行以下命令。Windows 可把 `python3` 换成 `py -3`。
+Mac 应用使用临时签名，未经 Apple 公证。Linux 随包直播工具需要 glibc 2.35+。遇到启动问题请查阅[各平台检查命令](docs/跨平台运行.md#按平台选包)和[常见故障](docs/跨平台运行.md#直播与常见故障)。
 
-```bash
-python3 -B -m tv_demo tv --open
-```
+**[下载扩展片库](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/download/v0.1.0/SparkLabTV-v0.1.0-media-extra.zip)**（可选，三端通用，1.542 GiB）。先退出电视，解压扩展包，将里面的 MP4、JPG 和 JSON 文件复制到 `SparkLabTV/outputs/television/media/`，保留原有文件。重启后新增 25 部节目，共 54 部。
 
-打开[本机电视](http://127.0.0.1:8767/)。无子命令的 `python3 -m tv_demo` 也启动电视服务。新克隆需要[准备媒体和本地模型](docs/电视使用与开发.md#首次运行)，启动时不会自动下载。运行环境为 Python 3.9+ 标准库、现代浏览器或 macOS 原生窗口及本机推理引擎。不能原生播放 HLS 的浏览器还可用本地 FFmpeg。`python3 -B -m tv_demo tv --doctor` 可离线检查环境。
+![SparkLabTV 实际首页，展示电影推荐、电视直播频道和本地影片](docs/images/sparklabtv-home.jpg)
+
+*截图取自 v0.1.0 基础片库。主画面为 Blender Studio 的《CHARGE》（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），其他画面及许可见[节目来源](docs/节目来源.md)。*
+
+## 试试电视助手
+
+| 输入或操作 | 可以观察什么 |
+|---|---|
+| 「放个动画片」 | 电视从本地动画分类选片播放，再次请求时尽量避开上一部。 |
+| 「30 分钟后关机」→「取消定时关机」 | 检查倒计时的出现和取消。关机只影响模拟电视，电脑继续运行。 |
+| 「随便打开一个直播」 | 从可随机选取的网络台中切换频道。实际接通情况受地区和网络影响，详见[直播说明](docs/电视直播.md)。 |
+| 点模型名，选择「同句对比」 | 在副本上用同一动作对比规则审核的影响。「换模式重跑」会重新调用模型，详见[两种对比方式](docs/电视使用与开发.md#同句对比)。 |
+
+默认「纯模型」模式可能选错节目或操作。模型未就绪时仍可用键盘和遥控器。电视的音量、Wi-Fi 和电源控制只改变模拟设备的状态。
+
+<details>
+<summary>展开完整操作表，包括选台、收藏、导入影片和键盘快捷键</summary>
 
 | 想做什么 | 操作 |
 |---|---|
@@ -40,16 +54,33 @@ python3 -B -m tv_demo tv --open
 | 对比同一句话 | 点模型名查看记录。「同句对比」沿用同一动作，只切换审核。「换模式重跑」才会让模型重新决定。两项操作都只在副本上运行。详见[对比说明](docs/电视使用与开发.md#同句对比)。 |
 | 用键盘遥控 | 方向键、回车选择，I 查看影片详情，网络直播时上下换台、左键选台、右键回上个台，点播时左右跳转。空格暂停或继续，M 静音，+/− 调音量，F 全屏，Esc 返回。 |
 
-[交互电视的使用和扩展](docs/电视使用与开发.md) · [影片与素材来源](docs/节目来源.md) · [原评测入口](#原有评测台)
+</details>
+
+## 从源码运行
+
+源码包和 Git 克隆不含模型、推理引擎或影片。按[首次运行指南](docs/电视使用与开发.md#首次运行)准备资源，使用 Python 3.9+ 在仓库根目录执行以下命令。Windows 可将 `python3` 换成 `py -3`。
+
+```bash
+python3 -B -m tv_demo tv --doctor
+python3 -B -m tv_demo tv --open
+```
+
+第一条命令检查本地环境，第二条命令启动服务并打开[本机电视](http://127.0.0.1:8767/)。也可直接使用 [Windows 启动器](scripts/start-tv.cmd)、[Mac 启动器](scripts/启动电视.command) 或 [Linux 启动脚本](scripts/start-tv.sh)。需要打包时参见[构建与验收](docs/跨平台运行.md#构建正式版本)。
+
+新克隆可直接运行单元测试和家庭场景模拟。以下两条命令只用标准库和内置节目元数据，无需下载模型、影片或配置 API 密钥。
+
+```bash
+python3 -B -m unittest discover -v
+python3 -B -m tv_demo household --device-only --sample-catalog
+```
 
 ## 电视机指令
+
+要复现下面的整套评测，请先[准备完整的 54 部片库](docs/跨平台运行.md#按平台选包)，将媒体放在源码仓库的 `outputs/television/media/`。测试模型时还要准备 [Qwen3-0.6B 与 llama-server](docs/电视使用与开发.md#本机智能体)。
 
 [家庭电视指令扩展评测](cases/tv_household/README.md)包含 1,150 个家庭单轮场景、190 项片库与频道核对、66 段连续对话。另可加载 MASSIVE 1.1 的 62 条中文原话。各分区独立计分，点击[本机实测记录](docs/家庭电视指令实测.md)查看完成、误操作、拦截和多轮结果。
 
 ```bash
-# 无需下载视频或模型，验证设备能否完成预期步骤
-python3 -B -m tv_demo household --device-only --sample-catalog
-
 # 使用本机模型和媒体，默认运行前三个分区，生成可离线筛选的 HTML 和 CSV
 python3 -B -m tv_demo household
 ```
@@ -57,16 +88,39 @@ python3 -B -m tv_demo household
 [原有快速回归集](cases/tv_commands_dev.json)覆盖 69 种说法、75 个起始场景。用同一批初态分别测试遥控器直调、纯模型和模型加规则。程序核对最终片目、页面、参数、状态或查询回执，并单列误写。测试不改正在使用的电视和观看记录。
 
 ```bash
+# 有片库、没有模型时，先验证设备操作
+python3 -B -m tv_demo commands --device-only
+
+# 模型就绪后，运行完整回归或只复测四个动画点播场景
 python3 -B -m tv_demo commands
 python3 -B -m tv_demo commands --only G01 G02 G03 G04
-python3 -B -m tv_demo commands --device-only
 ```
 
-完整评测使用本机准备好的片库、Qwen3-0.6B 和 llama-server。最后一条仅验证设备功能，无需模型。详见[复测方法、结果与已知问题](docs/电视机指令.md)。
+已有解压好的完整片库时，可给 `commands` 追加 `--media "片库目录"`，无需重复拷贝。只用 29 部基础节目运行全套 `commands --device-only` 会缺少 3 个场景，命令会返回非零状态。详见[复测方法、结果与已知问题](docs/电视机指令.md)。
+
+## 项目目录
+
+| 目录 | 放什么 |
+|---|---|
+| [tv_demo/](tv_demo/) | [交互电视](tv_demo/television/)、[旧版演示](tv_demo/apps/)、[运行与门控](tv_demo/runtime/)、[模拟电视与工具](tv_demo/simulator/)、[上下文](tv_demo/context/)、[评测与报告](tv_demo/evaluation/) |
+| [cases/](cases/) 与 [tests/](tests/) | 前者是计分用例及留出规范，后者是自动化测试和合成样本 |
+| [integrations/](integrations/) | openJiuwen Rust 示例，预留 CANN 和实板接口 |
+| [configs/](configs/) 与 [experiments/](experiments/) | 预留模型与输出配置、消融、训练、上下文和性能实验 |
+| [scripts/](scripts/) 与 [docs/](docs/README.md) | 维护脚本、目录指南、技术决策和可共享的报告 |
+| `outputs/` | 本地运行结果、原始计划和历史实测包，Git 忽略 |
+
+原来根目录的 13 个 Python 文件已按职责归档。新命令使用 `python3 -m tv_demo` 加子命令，参数保持不变。仍需使用旧脚本名时，按[兼容目录说明](docs/README.md#兼容旧命令)运行。
+
+[目录与命令索引](docs/README.md) · [进度看板](进度看板.md) · [项目计划书](项目计划书.md) · [原有评测台](#原有评测台)
 
 ## 原有评测台
 
-以下内容仅适用于保留的实验入口。独立电视使用自己的播放器工具协议。原有三路语义评测继续使用冻结的 A4 契约。
+需要复现实验时，可在独立评测台上对比执行策略、检查动作拦截和回放模型计划。默认模拟模式只依赖 Python 标准库。模拟数据用于验证流程，不能代表实际模型或芯片性能。
+
+<details>
+<summary>展开旧版评测台的启动命令、写入策略、三路对照、回放和计分说明</summary>
+
+交互电视和旧版评测台使用独立的工具协议。原有三路语义评测继续使用冻结的 A4 契约。
 
 > **[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]**
 >
@@ -81,19 +135,6 @@ python3 -B -m tv_demo web --backend mock --host 127.0.0.1 --port 8766
 ```
 
 打开[旧版评测台](http://127.0.0.1:8766/)。也可以运行 `python3 -m tv_demo demo` 或 `python3 -m tv_demo demo --interactive` 体验原有命令行演示。评测工具只作用于内存里的[模拟电视](tv_demo/simulator/tv_state.py)。
-
-## 项目目录
-
-| 目录 | 放什么 |
-|---|---|
-| [tv_demo/](tv_demo/) | [交互电视](tv_demo/television/)、[旧版演示](tv_demo/apps/)、[运行与门控](tv_demo/runtime/)、[模拟电视与工具](tv_demo/simulator/)、[上下文](tv_demo/context/)、[评测与报告](tv_demo/evaluation/) |
-| [cases/](cases/) 与 [tests/](tests/) | 前者是计分用例及留出规范，后者是自动化测试和合成样本 |
-| [integrations/](integrations/) | openJiuwen Rust 示例，预留 CANN 和实板接口 |
-| [configs/](configs/) 与 [experiments/](experiments/) | 预留模型与输出配置、消融、训练、上下文和性能实验 |
-| [scripts/](scripts/) 与 [docs/](docs/README.md) | 维护脚本、目录指南、技术决策和可共享的报告 |
-| `outputs/` | 本地运行结果、原始计划和历史实测包，Git 忽略 |
-
-原来根目录的 13 个 Python 文件已按职责归档。新命令使用 `python3 -m tv_demo` 加子命令，参数保持不变。仍需使用旧脚本名时，按[兼容目录说明](docs/README.md#兼容旧命令)运行。
 
 ## 在旧版评测台上比较两次操作
 
@@ -208,3 +249,5 @@ python3 -m tv_demo web --backend live --port 8766
 ```
 
 功能回归和 Web 的开放域路由支持可选的 `CLOUD_API_BASE`、`CLOUD_API_KEY` 和 `CLOUD_MODEL`。未配置外部云服务时，live 走本地回退并单独标记。三路评测始终不借云。运行记录含用户输入和响应，`outputs/`、私有留出数据、权重及环境文件均不进入版本库。只有通过独立留出和有效 live 实测，才能讨论真实模型表现。
+
+</details>

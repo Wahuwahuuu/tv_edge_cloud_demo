@@ -113,7 +113,7 @@ def _step(data):
 
 @contextmanager
 def measure(agent):
-    """Observe the private batch agent, including routing, retries and free answers."""
+    """Observe the private batch agent, including routing, control plans and free answers."""
     calls = []
     original = vars(agent).get("_request")
     if original is None and not hasattr(type(agent), "_request"):

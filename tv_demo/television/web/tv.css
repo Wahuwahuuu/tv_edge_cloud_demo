@@ -470,11 +470,6 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .traceLabel{display:flex;align-items:center;justify-content:space-between;gap:.35rem}
 .traceLabel b{font-size:.87rem;font-weight:600}
 .traceProfile .traceLabel b{color:var(--accent)}
-.trace .ruleHint{font-size:.86rem;color:#cccccc}
-.compare{color:white;font-size:.9rem;background:#ffffff12;min-height:2.5rem;width:100%;padding:.4rem}
-.compare:hover{background:#ffffff24}
-.compare[data-kind=replan]{margin-top:.3rem;color:var(--sub);background:transparent;border-color:transparent}
-.compare[data-kind=replan]:hover{color:white;background:#ffffff0d}
 .trace summary{cursor:pointer;font-size:.86rem;color:var(--accent)}
 .trace pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b0b0b;border-radius:.7rem;padding:.86em;font:12px/1.65 ui-monospace,monospace}
 

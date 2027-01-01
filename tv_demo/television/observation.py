@@ -82,9 +82,9 @@ class InputProfile:
         if self.observation not in VIEWS or self.history not in HISTORY:
             raise BadArguments("观测或历史设置无效")
 
-    def context(self, last, mode):
+    def context(self, last):
         """Read one adjacent turn for the adapter. Exclude all device replies."""
-        if self.history == "none" or not last or last.get("mode") != mode or last.get("source") != "model":
+        if self.history == "none" or not last or last.get("source") != "model":
             return []
         if last.get("info") or last["result"] in ("stale", "offline"):
             return []
@@ -95,9 +95,5 @@ class InputProfile:
         return [user]
 
     def messages(self, context):
-        """The default model sees only a real clarification exchange.
-
-        The rule adapter can still check a follow-up against the previous user
-        request without sending an old number to the model.
-        """
+        """Only a real clarification or an explicit user-history setting adds context."""
         return context if self.history == "user" or len(context) == 2 else []

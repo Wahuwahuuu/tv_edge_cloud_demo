@@ -7,9 +7,10 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from tv_demo.television.agent import LocalAgent, ModelUnavailable, authorize, resolve
+from tv_demo.television.agent import LocalAgent, ModelUnavailable
+from tv_demo.television.model_tools import resolve
 from tv_demo.television.catalog import Catalog
-from tv_demo.television.device import Command, Television, Unavailable
+from tv_demo.television.device import Television, Unavailable
 from tv_demo.television.server import new_server
 from tv_demo.television.session import Session
 
@@ -33,9 +34,8 @@ class LivingRoom(unittest.TestCase):
         return self.session.remote({"name": name, "args": args})["state"]
 
     def model(self, query, group, action, value=""):
-        # These fixtures exercise the original rule-assisted action protocol.
         self.agent.propose.return_value = {"plan": {"功能": group, "操作": action, "参数": value}}
-        return self.session.converse({"text": query, "mode": "guarded"})
+        return self.session.converse({"text": query})
 
     def playing(self):
         return self.session.state()["playing"]
@@ -122,7 +122,7 @@ class LivingRoom(unittest.TestCase):
     def test_channel_query_reads_live_guide_without_retuning(self):
         self.key("watch", id="spring")
         old = self.playing()
-        result = self.model("现在CCTV5播什么", "电视", "查询状态", "CCTV5")
+        result = self.model("现在CCTV5播什么", "频道", "查询", "CCTV5")
         self.assertIn("CCTV-5 体育", result["reply"])
         self.assertIn("篮下时刻", result["reply"])
         self.assertEqual(self.playing(), old)
@@ -131,12 +131,12 @@ class LivingRoom(unittest.TestCase):
     def test_manual_and_model_use_the_same_device(self):
         self.key("set_volume", level=42)
         self.agent.propose.assert_not_called()
-        result = self.model("把音量调低六格", "音量", "降低", "六")
+        result = self.model("把音量调低六格", "音量", "降低", "6")
         self.assertEqual(result["trace"]["changes"]["volume"], [42, 36])
         self.assertEqual(self.session.state()["volume"], 36)
         self.agent.propose.assert_called_once()
         prev = self.device.revision
-        query = self.model("音量是多少", "音量", "查询状态")
+        query = self.model("音量是多少", "音量", "查询")
         self.assertEqual(query["reply"], "音量 36")
         self.assertEqual(self.device.revision, prev)
         self.assertEqual(len(self.session.events), 3)
@@ -151,31 +151,24 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(self.key("set_volume", level=70)["volume"], 70)
 
     def test_model_mistakes_are_visible_but_not_silently_corrected(self):
-        for q, group, verb, arg in [
-            ("不要关机", "电源", "关机", ""), ("两个小时后关机", "电源", "关机", ""),
-            ("音量调到63了吗？", "音量", "设为", "63"), ("电视声音太大", "音量", "增加", "1"),
-            ("把音量调到31", "亮度", "设为", "31"), ("把卧室灯调到45", "亮度", "设为", "45"),
-            ("把音量降低八格", "音量", "设为", "8"), ("不要播春之谷", "播放", "播放", "春之谷"),
-        ]:
-            with self.subTest(q=q):
-                result = self.model(q, group, verb, arg)
-                self.assertEqual(result["trace"]["result"], "blocked")
-                self.assertEqual(result["trace"]["changes"], {})
-                self.assertEqual(result["state"]["rev"], 0)
+        before = self.session.state()
+        result = self.model("把音量调到31", "亮度", "设为", "45")
+        self.assertEqual(result["trace"]["changes"], {"brightness": [before["brightness"], 45]})
+        self.assertEqual(result["state"]["volume"], before["volume"])
+        self.assertEqual(result["trace"]["tool"], {"name": "set_brightness", "args": {"level": 45}})
+        self.agent.propose.assert_called_once()
 
     def test_media_controls_and_consistency(self):
         self.key("watch", id="spring")
         self.t += 13
         self.assertTrue(self.model("先暂停一下，等会儿再看", "播放", "暂停")["ok"])
         self.assertFalse(self.model("往回退十一秒", "播放", "继续", "快退")["ok"])
-        self.assertFalse(self.model("快进十二秒", "播放", "快进", "2")["ok"])
+        self.assertFalse(self.model("快进十二秒", "播放", "快进", "十二秒")["ok"])
         self.assertTrue(self.playing()["paused"])
-        self.assertTrue(self.model("往回退十一秒", "播放", "快退", "十一秒")["ok"])
+        self.assertTrue(self.model("往回退十一秒", "播放", "快退", "11")["ok"])
         self.assertEqual(self.playing()["position"], 2)
         self.assertTrue(self.model("静音", "静音", "打开")["state"]["muted"])
         self.assertFalse(self.model("取消静音", "静音", "关闭")["state"]["muted"])
-        with self.assertRaises(Unavailable):
-            authorize(Command("pause", {}), "一分钟后暂停", [], None)
 
     def test_new_manual_input_supersedes_in_flight_inference(self):
         started, finish = threading.Event(), threading.Event()
@@ -217,31 +210,15 @@ class LivingRoom(unittest.TestCase):
             with self.assertRaises(ModelUnavailable):
                 agent.propose("请开始", "当前屏幕：首页", [])
 
-    def test_no_action_reconsidered_by_model_only_then_gate_runs_once(self):
-        def answer(feature, action):
-            content = json.dumps({"功能": feature, "操作": action, "参数": ""})
-            return {"choices": [{"message": {"content": content}}], "usage": {"completion_tokens": 17}}
-
-        agent = LocalAgent(10101)
-        session = Session(self.device, agent)
-        with patch.object(agent, "_request", side_effect=[
-            answer("其它", "查询"), answer("WiFi", "关闭"), answer("电源", "关机")
-        ]) as calls:
-            result = session.converse({"text": "关闭无线网络", "mode": "guarded"})
-            self.assertEqual(calls.call_count, 2)
-            first, second = [call.args[1] for call in calls.call_args_list]
-            self.assertEqual(first["messages"], second["messages"])
-            trace = result["trace"]
-            self.assertEqual([item["plan"]["功能"] for item in trace["attempts"]], ["其它", "WiFi"])
-            self.assertEqual(trace["tokens"], 34)
-            self.assertFalse(result["state"]["wifi_enabled"])
-            self.assertEqual(result["state"]["rev"], 1)
-            blocked = session.converse({"text": "打开无线网络", "mode": "guarded"})
-            self.assertEqual(calls.call_count, 3)
-            self.assertFalse(blocked["ok"])
-            self.assertEqual(blocked["state"]["power"], "ON")
-            self.assertFalse(blocked["state"]["wifi_enabled"])
-            self.assertEqual(blocked["state"]["rev"], 1)
+    def test_hold_has_no_implicit_retry(self):
+        model = LocalAgent(10101)
+        session = Session(self.device, model)
+        content = json.dumps({"功能": "其它", "操作": "保持不变", "参数": ""})
+        with patch.object(model, "_request", return_value={"choices": [{"message": {"content": content}}]}) as calls:
+            result = session.converse({"text": "关闭无线网络"})
+        calls.assert_called_once()
+        self.assertEqual(result["trace"]["result"], "hold")
+        self.assertTrue(result["state"]["wifi_enabled"])
 
     def test_all_default_channels_offer_distinct_programmes(self):
         from tv_demo.television.catalog import PROGRAMMES
@@ -288,11 +265,11 @@ class LivingRoom(unittest.TestCase):
         self.assertTrue(first["ok"])
         self.assertEqual(first["trace"]["mode"], "pure")
         self.assertEqual(request("/api/agent", {"text": "播放春之谷", "mode": "unknown"})[0], 400)
-        self.assertEqual(request("/api/compare", {"comparison_id": "expired"})[0], 400)
-        response = json.loads(request("/api/compare", {"comparison_id": first["trace"]["comparison_id"]})[1])
-        self.assertNotIn("state", response)
-        self.assertEqual(response["comparison"]["mode"], "guarded")
-        self.assertEqual(response["comparison"]["initial"], first["trace"]["initial"])
+        self.assertNotIn("comparison_id", first["trace"])
+        self.assertEqual(request("/api/agent", {"text": "播放春之谷", "mode": "guarded"})[0], 400)
+        for kind in ("audit", "replan"):
+            self.assertEqual(request("/api/compare", {"kind": kind})[0], 404)
+        self.agent.propose.assert_called_once()
         self.assertEqual(json.loads(request("/api/state")[1])["rev"], first["state"]["rev"])
         self.assertTrue(json.loads(request("/api/remote", {"name": "pause"})[1])["state"]["playing"]["paused"])
         self.assertEqual(json.loads(request("/api/state")[1])["playing"]["id"], "spring")

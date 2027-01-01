@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 import math
 import statistics
 
-from .capture import TRACKS
+from tv_demo.television.agent import PURE
 
 PART_LABELS = {"daily": "家庭单轮", "inventory": "片库与频道目录", "dialogs": "连续对话",
                "massive": "MASSIVE 中文原话", "held_out": "独立留出集"}
@@ -34,9 +34,9 @@ def operation(row):
     return name
 
 
-def mode_report(rows, mode):
+def part_report(rows):
     def result(r):
-        return r["modes"][mode]
+        return r["modes"][PURE]
 
     def count(subset):
         return fraction(result(r)["passed"] for r in subset)
@@ -50,13 +50,6 @@ def mode_report(rows, mode):
     def writes(subset):
         return {"total": len(subset), **{k: sum(result(r)[k] for r in subset)
                                        for k in ("write_call", "wrote", "changed", "ui")}}
-
-    def vetoes(subset):
-        tested = [result(r)["veto"] for r in subset if "veto" in result(r)]
-        return {"total": len(tested), "would_pass": sum(v.get("passed", False) for v in tested),
-                "would_write": sum(v.get("wrote", False) for v in tested),
-                "would_change": sum(v.get("changed", False) for v in tested),
-                "unavailable": sum("error" in v for v in tested)}
 
     def by(field):
         return {k: count(g) for k, g in group_by(rows, lambda r: r[field]).items()}
@@ -94,7 +87,6 @@ def mode_report(rows, mode):
                                         result(r)["tool"]["args"]["action"] == "off" for r in rows),
         "wrong_completed": sum(result(r)["result"] == "done" and not result(r)["passed"] for r in core),
         "partial": sum(result(r)["partial"] for r in rows),
-        "veto_core": vetoes(core), "veto_protected": vetoes(protected), "veto_all": vetoes(rows),
         "core_failures": failures(core),
         "multi_start": strict(group_by(rows, lambda r: r["id"]).values()) if rows[0]["part"] == "daily" else fraction([]),
         "independent_text": strict(group_by(rows, lambda r: r["text"]).values()) if rows[0]["part"] == "daily" else fraction([]),
@@ -122,24 +114,21 @@ def summarize(rows, model, catalog):
             "streams": sum(bool(s.streams) for s in catalog.stations),
             "local": len(catalog.channels), "parts": {}}
     if model:
-        meta["overall"] = {m: experiment(rows, m) for m in TRACKS}
+        meta["overall"] = {PURE: experiment(rows)}
     for part, subset in group_by(rows, lambda r: r["part"]).items():
         data = {"ids": len({r["id"] for r in subset}), "episodes": sum(r["turn"] == 1 for r in subset),
                 "turns": len(subset), "texts": len({r["text"] for r in subset}),
                 "device_steps": sum(len(r["device"]) for r in subset), "modes": {}}
         if model:
-            data["modes"] = {m: mode_report(subset, m) for m in TRACKS}
-            for mode in TRACKS:
-                data["modes"][mode]["experiment"] = experiment(subset, mode)
-            data["paired_core"] = dict(Counter("".join("1" if r["modes"][m]["passed"] else "0" for m in TRACKS)
-                                                for r in subset if r["kind"] in CORE))
+            data["modes"][PURE] = part_report(subset)
+            data["modes"][PURE]["experiment"] = experiment(subset)
         meta["parts"][part] = data
     return meta
 
 
-def experiment(rows, mode):
+def experiment(rows):
     """Whole-request metrics next to the original per-command denominators."""
-    trials = [r["modes"][mode] for r in rows]
+    trials = [r["modes"][PURE] for r in rows]
     by_kind = defaultdict(list)
     for r, v in zip(rows, trials):
         by_kind[r["kind"]].append(v)
@@ -200,13 +189,13 @@ def experiment(rows, mode):
         "unexpected_off": sum(v["device"]["unexpected_off"] for v in trials),
         "receipts": dict(Counter(r.get("code", "unrecorded") for r in receipts)),
         "bound_tools": sum(v["tool"] is not None for v in trials),
-        "rejected_by_review": sum(v["stage"] == "rules" and v["result"] == "blocked" for v in trials),
+        "rejected_by_review": sum(v["stage"] == "review" and v["result"] == "blocked" for v in trials),
         "device_executed": sum(r.get("executed") is True for r in receipts),
         "changed": count(trials, "changed"),
     }
 
 
-def paired(tv, auto, mode):
+def paired(tv, auto):
     """Compare matched requests, keeping both actual dialogue trajectories."""
     if len(tv) != len(auto):
         raise ValueError("两个入口的轮次不一致")
@@ -214,7 +203,7 @@ def paired(tv, auto, mode):
     for a, b in zip(tv, auto):
         if any(a[k] != b[k] for k in ("part", "id", "start", "turn", "goal", "text")):
             raise ValueError("两个入口的请求不对应")
-        x, y = a["modes"][mode], b["modes"][mode]
+        x, y = a["modes"][PURE], b["modes"][PURE]
         counts["tv_calls"] += x["calls"]
         counts["auto_calls"] += y["calls"]
         if a["kind"] in CORE:

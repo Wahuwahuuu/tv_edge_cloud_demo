@@ -88,12 +88,10 @@ try {
     row.getBoundingClientRect().bottom<=screen.clientHeight && select('.drawerTop').getBoundingClientRect().top===0);
   screen.style.height=height;
   press('ArrowRight');
-  await verify('开发者模式',()=>select('#drawer [data-mode="pure"][aria-pressed="true"]') &&
+  await verify('开发者模式仅保留入口与输入设置',()=>!select('#drawer [data-mode]') &&
+    select('#drawer [data-ui="records"]')?.textContent.trim()==='操作记录' &&
     select('#drawer [data-profile="observation"][value="legacy"][aria-pressed="true"]') &&
     select('#drawer [data-profile="history"][value="clarify"][aria-pressed="true"]'));
-  select('#drawer [data-mode="guarded"]').click();
-  await verify('模式切换',()=>select('#drawer [data-mode="guarded"][aria-pressed="true"]'));
-  select('#drawer [data-mode="pure"]').click();
   await verify('默认控屏与问答',()=>select('#devStatus')?.textContent &&
     select('#drawer [data-scope=auto][aria-pressed=true]'));
   select('#drawer [data-scope=tv]').click();
@@ -250,6 +248,11 @@ try {
   select('#drawer [data-ui="developer"]').click();
   select('#drawer [data-ui="records"]').click();
   await verify('操作记录显示失败原因',()=>select('#drawer .trace')?.textContent.includes('影片播放失败'));
+  await verify('操作记录可核对工具与回执',()=>{
+    const trace=JSON.parse(select('#drawer [data-trace]')?.textContent || '{}');
+    return trace.tool?.name==='watch' && trace.receipt?.code==='media_failed' &&
+      !select('#drawer [data-compare]') && !/同句对比|换模式重跑/.test(select('#drawer').textContent);
+  });
   await verify('助手输入可核对',()=>{
     const content=select('#drawer [data-input] pre')?.textContent;
     return content?.includes('本轮未带上文') && content.includes('音量=37') &&

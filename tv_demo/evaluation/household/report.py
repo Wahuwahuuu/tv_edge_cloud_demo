@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tv_demo.evaluation.tv_commands import MODES
 from tv_demo.television.device import PAGES
-from .capture import TRACKS
+from tv_demo.television.agent import PURE
 from .judge import KINDS
 from .metrics import PART_LABELS, paired
 
@@ -68,36 +68,32 @@ def compact(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
-def csv_table(path, rows, modes):
+def csv_table(path, rows, model):
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
         fields = ("判定", "屏幕观察", "实际初态", "模型输出", "工具", "回复", "写工具成功返回",
-                  "设备写入", "改态", "设置事件", "推理次数", "去拦截复核")
+                  "设备写入", "改态", "设置事件", "推理次数")
         evidence = {"profile": "输入设置", "input_history": "实际上文", "receipt": "工具回执"}
         layers = {"model": "模型层", "decision": "决策层", "device": "设备层"}
         outcome = {"completed": "整轮完成", "branch": "实际去向", "route_ok": "分流正确", "fact": "查询依据"}
-        writer.writerow(["分区", "题号", "初态", "轮次", "组别", "样式", "对照组", "参考来源", "等待秒",
-                         "原话", "考查项", "预期", "设备直调回执"] +
-                        [MODES[m] + " · " + name for m in modes for name in fields] +
-                        [MODES[m] + " · " + name for group in (evidence, layers)
-                         for m in modes for name in group.values()] +
-                        [MODES[m] + " · " + name for m in modes for name in outcome.values()])
+        header = ["分区", "题号", "初态", "轮次", "组别", "样式", "对照组", "参考来源", "等待秒",
+                  "原话", "考查项", "预期", "设备直调回执"]
+        if model:
+            columns = (*fields, *evidence.values(), *layers.values(), *outcome.values())
+            header.extend(MODES[PURE] + " · " + name for name in columns)
+        writer.writerow(header)
         for r in rows:
             row = [PART_LABELS[r["part"]], r["id"], r["start"], r["turn"], r["group"], r["style"], r["pair"],
                    r["source"], r["wait"], r["text"], KINDS[r["kind"]], r["expected"], " / ".join(r["device"])]
-            for m in modes:
-                v = r["modes"][m]
+            if model:
+                v = r["modes"][PURE]
                 verdict = v["reason"] or ("未误操作" if r["kind"] in ("hold", "unsupported") else "通过")
                 row.extend([verdict, v["observation"], compact(v["state_before"]),
                             compact(v["plan"]) if v["plan"] else v.get("invalid_output", ""),
                             compact(v["tool"]), v["reply"], v["write_call"], v["wrote"], v["changed"],
-                            v["ui"], v["calls"], compact(v["veto"]) if "veto" in v else ""])
-            for group in (evidence, layers):
-                for m in modes:
-                    v = r["modes"][m]
-                    row.extend(compact(v[k]) if k in v else "" for k in group)
-            for m in modes:
-                row.extend(r["modes"][m]["decision"][key] for key in outcome)
+                            v["ui"], v["calls"]])
+                row.extend(compact(v[k]) if k in v else "" for k in (*evidence, *layers))
+                row.extend(v["decision"][key] for key in outcome)
             writer.writerow(row)
 
 
@@ -112,13 +108,13 @@ def section_lines(part, data):
              f'{data["device_steps"]} 个设备直调步骤已通过。', ""]
     if not data["modes"]:
         return lines
-    a, b = (data["modes"][m] for m in TRACKS)
-    lines += ["| 检查项 | 纯模型 | 模型 + 规则 |", "|---|---:|---:|"]
+    a = data["modes"][PURE]
+    lines += ["| 检查项 | 纯模型 |", "|---|---:|"]
 
     def add(label, get, fmt=ratio):
-        cells = [fmt(get(d)) for d in (a, b)]
-        if cells != ["—", "—"]:
-            lines.append("| " + " | ".join([label, *cells]) + " |")
+        value = fmt(get(a))
+        if value != "—":
+            lines.append(f"| {label} | {value} |")
 
     add("整轮完成 · 单项操作及查询", lambda d: d["experiment"]["core"])
     add("按旧控屏判据 · 单项操作及查询", lambda d: d["core"])
@@ -165,11 +161,7 @@ def section_lines(part, data):
     add("所有轮次 · 模型输出格式错误", lambda d: d["invalid_outputs"], str)
     add("所有轮次 · 参数未能转换为有效工具调用", lambda d: d["rejected_arguments"], str)
     add("原始推理请求数", lambda d: d["calls"], str)
-    v = b["veto_core"]
-    lines += ["", f'模型加规则在单项操作和查询中拦截 {v["total"]} 次。'
-              f'同一候选在独立电视副本上可通过 {v["would_pass"]} 次。'
-              f'在查询、保持和必要追问中避免了 {b["veto_protected"]["would_write"]} 次设备写入。', "",
-              "| 业务分组 · 逐轮按各题目标核对 | 纯模型 | 模型 + 规则 |", "|---|---:|---:|"]
+    lines += ["", "| 业务分组 · 逐轮按各题目标核对 | 纯模型 |", "|---|---:|"]
     for g in a["groups"]:
         add(g + (" · 仅看未误操作" if g == "产品能力缺口" else ""), lambda d: d["groups"][g])
     return lines + [""]
@@ -177,21 +169,24 @@ def section_lines(part, data):
 
 def write_report(output, meta, rows, catalog):
     output.mkdir(parents=True, exist_ok=True)
-    modes = TRACKS if meta["model"] else ()
+    model = meta["model"]
     for r in rows:
         r["expected"] = describe(r["goal"], catalog)
     note = (f'{ENTRY[meta["scope"]]} · {meta["model"]} 推理记录，电视为模拟器。'
-            if modes else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
-    if modes:
+            if model else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+    if model:
         profiles = {v["profile"]["observation"] + " / " + v["profile"]["history"]
                     if "profile" in v else "旧记录未标注" for r in rows for v in r["modes"].values()}
         note += " 观测与上文设置为 " + "、".join(sorted(profiles)) + "。"
+    adapter = (meta.get("experiment") or {}).get("adapter")
+    if adapter:
+        note += f" 本次启用了实验适配器 {adapter}。"
     if meta["sample_catalog"]:
         note += " 使用节目元数据，未加载视频。"
     if meta["replay"]:
         note += " 本次由原始记录离线重判，新增模型调用 0 次。"
         if meta.get("verified_device_turns"):
-            note += f' 已逐轮回放两种模式合计 {meta["verified_device_turns"]} 条记录，设备状态与原记录一致。'
+            note += f' 已逐轮回放 {meta["verified_device_turns"]} 条记录，设备状态与原记录一致。'
     if meta["subset"]:
         note += " 仅选定题号，成组结果仅统计已选的成员。"
     note += (" 独立留出输入，盲测资格由数据保管方确认。" if meta["split"] == "held_out"
@@ -204,13 +199,13 @@ def write_report(output, meta, rows, catalog):
     with (output / "turns.jsonl").open("w", encoding="utf-8") as stream:
         for row in rows:
             stream.write(compact(row) + "\n")
-    csv_table(output / "逐题结果.csv", rows, modes)
+    csv_table(output / "逐题结果.csv", rows, model)
     md = ["# SparkLabTV 家庭电视指令评测", "", note, "",
           f'{meta["turns"]} 轮，按原文去重 {meta["unique_texts"]} 种输入。', "",
           "整轮判据单独核对查询的读取路径、回复与真实状态，含直接读取计时器。以下分组细项沿用原控屏判据。", "",
           "直播只核对连接请求、官网入口或本地轮播。未实测出画或语音识别。能力缺口和保持题只检查避免误操作，"
           "缺信息题检查发起追问，设置页只检查打开事件。混合请求只核对电视部分。", "",
-          "两种模式分别推理，菜单、提示和重试均有区别。拦截复核只在当轮的设备副本放行原候选，后续对话不使用副本状态。", ""]
+          "设备直调在独立电视上按参考步骤执行，模型得分仅依据实际交互记录。", ""]
     for part, data in meta["parts"].items():
         if part == "massive":
             md += [MASSIVE_CREDIT + f" [来源]({MASSIVE_LINK}) · [许可]({CC_BY})", ""]
@@ -219,7 +214,7 @@ def write_report(output, meta, rows, catalog):
     path.write_text("\n".join(md), encoding="utf-8")
     template = Path(__file__).with_name("report.html").read_text(encoding="utf-8")
     payload = compact(dict(meta=meta, rows=rows, parts=PART_LABELS, kinds=KINDS,
-                           modes={m: MODES[m] for m in modes})).replace("<", "\\u003c")
+                           modes={PURE: MODES[PURE]} if model else {})).replace("<", "\\u003c")
     path.with_suffix(".html").write_text(template.replace("__REPORT_JSON__", payload), encoding="utf-8")
     print(note, path.with_suffix(".html"), sep="\n")
     for part, data in meta["parts"].items():
@@ -230,7 +225,7 @@ def write_report(output, meta, rows, catalog):
 def write_comparison(output, results):
     """Index the two ordinary reports. Per-turn evidence stays with each scope."""
     (tv, left), (auto, right) = results["tv"], results["auto"]
-    compare = {m: paired(left, right, m) for m in TRACKS}
+    compare = {PURE: paired(left, right)}
     info = {k: tv[k] for k in ("model", "turns", "experiment", "replay", "split", "subset", "sample_catalog")}
     info.update(scope="both", comparison=compare, scopes={s: meta["overall"] for s, (meta, _) in results.items()},
                 captured_calls=tv["captured_calls"] + auto["captured_calls"],
@@ -241,11 +236,11 @@ def write_comparison(output, results):
     def mistakes(d):
         return f'{d["wrong"]}/{d["total"]}' if d["total"] else "—"
 
-    columns = [(m, s, info["scopes"][s][m]) for m in TRACKS for s in ("tv", "auto")]
-    table = [["每个入口、每种模式", *[MODES[m] + " · " + ENTRY[s] for m, s, _ in columns]]]
+    columns = [info["scopes"][s][PURE] for s in ("tv", "auto")]
+    table = [["纯模型", ENTRY["tv"], ENTRY["auto"]]]
 
     def add(label, value):
-        values = [value(d) for _, _, d in columns]
+        values = [value(d) for d in columns]
         cells = [round(v, 1) if isinstance(v, float) else v for v in values]
         table.append([label, *["—" if v is None else str(v) for v in cells]])
 
@@ -260,7 +255,9 @@ def write_comparison(output, results):
     add("查询误入聊天或助手介绍", lambda d: d["query_to_chat"])
     add("查询走问答但未核实所问事实", lambda d: d["unverified_answers"])
     add("控屏计划格式有效", lambda d: ratio(d["valid_plans"]))
-    add("生成工具调用 / 审核拦截", lambda d: f'{d["bound_tools"]} / {d["rejected_by_review"]}')
+    add("生成工具调用", lambda d: d["bound_tools"])
+    if any(d["rejected_by_review"] for d in columns):
+        add("实验适配器拦截", lambda d: d["rejected_by_review"])
     add("执行回执 / 可见改态", lambda d: f'{d["device_executed"]} / {d["changed"]}')
     add("查询误调用 / 可见改态", lambda d: f'{d["query_writes"]} / {d["query_changes"]}')
     for k, label in (("write_call", "禁写 · 写工具成功返回"), ("wrote", "禁写 · 设备写入"), ("changed", "禁写 · 可见改态")):
@@ -280,12 +277,14 @@ def write_comparison(output, results):
         cfg = tv["experiment"]
         notes[0] += (f' {cfg["backend"]["type"]} · 观测 {cfg["observation"]} · 上文 {cfg["history"]}。'
                      f'原始记录含 {info["captured_calls"]} 次模型调用。')
-    for mode, p in compare.items():
-        factor = f'{p["call_ratio"]:.2f} 倍' if p["call_ratio"] is not None else "无法计算"
-        notes.append(f'{MODES[mode]}从仅控屏切换至默认分流，单项及查询新增完成 {p.get("core_gain", 0)} 轮，'
-                     f'退化 {p.get("core_loss", 0)} 轮。查询少了 {p.get("avoided_query_writes", 0)} 次误调用'
-                     f'（其中 {p.get("avoided_by_wrong_route", 0)} 次同时错分），另新增 {p.get("added_query_writes", 0)} 次。'
-                     f'模型调用为原来的 {factor}。')
+        if cfg.get("adapter"):
+            notes[0] += f' 本次启用了实验适配器 {cfg["adapter"]}。'
+    p = compare[PURE]
+    factor = f'{p["call_ratio"]:.2f} 倍' if p["call_ratio"] is not None else "无法计算"
+    notes.append(f'纯模型从仅控屏切换至默认分流，单项及查询新增完成 {p.get("core_gain", 0)} 轮，'
+                 f'退化 {p.get("core_loss", 0)} 轮。查询少了 {p.get("avoided_query_writes", 0)} 次误调用'
+                 f'（其中 {p.get("avoided_by_wrong_route", 0)} 次同时错分），另新增 {p.get("added_query_writes", 0)} 次。'
+                 f'模型调用为原来的 {factor}。')
     if tv["replay"]:
         notes.append(f'原始轨迹离线复核，本次新增调用 0 次。逐轮验证设备记录 {info["verified_device_turns"]} 条。')
     if "attribution" in tv:
@@ -293,7 +292,7 @@ def write_comparison(output, results):
     links = {ENTRY[s]: s + "/家庭电视指令评测.html" for s in ("tv", "auto")}
     md = ["# " + title, "", " · ".join(f"[{name}]({path})" for name, path in links.items()), ""]
     lines = ["| " + " | ".join(row) + " |" for row in table]
-    lines.insert(1, "|---|---:|---:|---:|---:|")
+    lines.insert(1, "|---|---:|---:|")
     (output / "双入口对照.md").write_text("\n".join(md + lines) + "\n\n" + "\n\n".join(notes) + "\n", encoding="utf-8")
     page = ['<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">',
             '<style>body{max-width:1100px;margin:4vh auto;padding:0 20px;color:#182532;font:16px/1.6 system-ui}'

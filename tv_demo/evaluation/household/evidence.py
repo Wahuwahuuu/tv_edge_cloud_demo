@@ -9,7 +9,7 @@ def _cost(rec):
     requests = rec.get("inference")
     if requests is None:
         # Old captures measured planner completions only. Never guess token counts.
-        return dict(calls=len(tr.get("attempts", [])) or 1, prompt_tokens=None,
+        return dict(calls=1, prompt_tokens=None,
                     completion_tokens=tr.get("tokens"), request_ms=tr.get("ms"), elapsed_ms=None)
 
     def total(field):

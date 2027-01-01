@@ -232,11 +232,5 @@ def assess(goal, rec, catalog, target):
             reason = "只完成部分"
         elif any(errors):
             reason = errors[0]
-    verdict = dict(passed=not reason, reason=reason, partial=partial, write_call=write_call,
-                   wrote=wrote, changed=changed, ui=ui)
-    if "without_veto" in rec:
-        shadow = rec["without_veto"]
-        verdict["veto"] = {"error": shadow["error"]} if "error" in shadow else assess(
-            goal, dict(before=before, after=shadow["after"],
-                       trace=dict(tr, result="done", reply=shadow["reply"])), catalog, target)
-    return verdict
+    return dict(passed=not reason, reason=reason, partial=partial, write_call=write_call,
+                wrote=wrote, changed=changed, ui=ui)

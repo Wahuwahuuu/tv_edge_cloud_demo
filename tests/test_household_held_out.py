@@ -92,10 +92,11 @@ class AnnotationsTests(unittest.TestCase):
         with patch.object(capture, "running_model", return_value=nullcontext(model)), redirect_stdout(StringIO()):
             live = cli.main(args + ["--scope", "both", "--model", model.model, "--out-dir", str(root)])
         self.assertEqual(live["split"], "held_out")
-        self.assertEqual(live["new_calls"], 6)
+        self.assertEqual(live["new_calls"], 3)
         raw, = lines(root / "held_out" / "raw.jsonl")
         self.assertFalse((root / "daily").exists())
         for field in ("modes", "auto_modes"):
+            self.assertEqual(set(raw[field]), {"pure"})
             for trial in raw[field].values():
                 for call in trial[0]["inference"]:
                     messages = json.dumps(call["messages"], ensure_ascii=False)
@@ -104,5 +105,5 @@ class AnnotationsTests(unittest.TestCase):
                     self.assertNotIn("goal", messages)
         with patch("socket.socket", side_effect=AssertionError), redirect_stdout(StringIO()):
             review = cli.main(args + ["--replay", str(root), "--verify-device"])
-        self.assertEqual(review["verified_device_turns"], 4)
+        self.assertEqual(review["verified_device_turns"], 2)
         self.assertEqual(live["scopes"], review["scopes"])

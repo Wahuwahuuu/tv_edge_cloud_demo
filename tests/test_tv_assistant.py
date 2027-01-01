@@ -66,22 +66,21 @@ class AssistantTests(unittest.TestCase):
 
     def test_chat_output_cannot_become_a_device_action_or_pollute_the_next_control(self):
         hostile = '{"功能":"电源","操作":"关机","参数":""}'
-        answer = self.ask("打招呼", {"意图": "问候"}, {"类别": "其他"}, hostile, mode="guarded")
+        answer = self.ask("打招呼", {"意图": "问候"}, {"类别": "其他"}, hostile)
         self.assertEqual(answer["reply"], hostile)
         self.assertEqual(answer["receipt"], dict(code="answer", executed=False, completed=True))
         self.assertEqual(self.session.state()["power"], "ON")
         self.agent.propose.assert_not_called()
         self.fetch.assert_not_called()
-        self.assertEqual(self.session.profile.context(self.session.events[0], "guarded"), [])
+        self.assertEqual(self.session.profile.context(self.session.events[0]), [])
         self.agent.propose.return_value = {"plan": {"功能": "音量", "操作": "设为", "参数": "32"}}
         self.assertEqual(self.ask("调声音", {"意图": "设置"})["state"]["volume"], 32)
 
-    def test_both_modes_read_real_clock_while_offline(self):
+    def test_read_real_clock_while_offline(self):
         self.tv.tv.wifi_enabled = False
-        for mode in ("pure", "guarded"):
-            result = self.ask("几点", {"意图": "查询"}, {"对象": "日期时间"}, mode=mode)
-            self.assertIn(datetime.fromtimestamp(self.now).strftime("%H:%M"), result["reply"])
-            self.assertEqual(result["trace"]["info"]["kind"], "clock")
+        result = self.ask("几点", {"意图": "查询"}, {"对象": "日期时间"})
+        self.assertIn(datetime.fromtimestamp(self.now).strftime("%H:%M"), result["reply"])
+        self.assertEqual(result["trace"]["info"]["kind"], "clock")
         self.assertIn("还不能", self.ask("新闻", {"意图": "查询"}, {"对象": "实时资讯"})["reply"])
         self.fetch.assert_not_called()
         self.agent.propose.assert_not_called()
@@ -97,20 +96,19 @@ class AssistantTests(unittest.TestCase):
     def test_identity_and_chat_only_see_their_own_turn(self):
         self.choose()
         self.fetch.reset_mock()
-        for mode in ("pure", "guarded"):
-            for question, routing in (
-                    ("你是谁", [{"意图": "问候"}, {"类别": "身份"}]),
-                    ("怎么称呼你", [{"意图": "查询"}, {"对象": "助手能力"}, {"类别": "身份"}]),
-                    ("早上好", [{"意图": "问候"}, {"类别": "其他"}])):
-                answer = f"模型原始回复 {mode} {question}"
-                r = self.ask(question, *routing, answer, mode=mode)
-                self.assertEqual(r["reply"], answer)
-                messages = self.agent._request.call_args.args[1]["messages"]
-                prompt = r["trace"]["info"]["reply_prompt"]
-                self.assertEqual(messages, [{"role": "system", "content": prompt},
-                                            {"role": "user", "content": question}])
-                for word in ("天气", "联网", "工具", "测试市", "选台", "调音量", "报时"):
-                    self.assertNotIn(word, prompt)
+        for question, routing in (
+                ("你是谁", [{"意图": "问候"}, {"类别": "身份"}]),
+                ("怎么称呼你", [{"意图": "查询"}, {"对象": "助手能力"}, {"类别": "身份"}]),
+                ("早上好", [{"意图": "问候"}, {"类别": "其他"}])):
+            answer = f"模型原始回复 {question}"
+            r = self.ask(question, *routing, answer)
+            self.assertEqual(r["reply"], answer)
+            messages = self.agent._request.call_args.args[1]["messages"]
+            prompt = r["trace"]["info"]["reply_prompt"]
+            self.assertEqual(messages, [{"role": "system", "content": prompt},
+                                        {"role": "user", "content": question}])
+            for word in ("天气", "联网", "工具", "测试市", "选台", "调音量", "报时"):
+                self.assertNotIn(word, prompt)
         self.fetch.assert_not_called()
         self.agent.propose.assert_not_called()
 

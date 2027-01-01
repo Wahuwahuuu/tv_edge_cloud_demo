@@ -1,6 +1,6 @@
-// Dialogue, voice and the operator's trace share the active model selection.
+// Dialogue, voice and the operator's trace share the active assistant scope.
 import {state, library, firstScreen, onPlayer, broadcast, subscribe, askAgent, readModel,
-  findCities, selectCity, readEvents, requestComparison} from './api.js';
+  findCities, selectCity, readEvents} from './api.js';
 import {$, $$, screen, btn, bridge, keepMessage, message, problem} from './ui.js';
 import {drawer, closeDrawer, showDrawer, backDrawer} from './drawer.js';
 import {activeFilm} from './browse.js';
@@ -13,8 +13,7 @@ import {mountWeather} from './weather.js';
 const input = $('command');
 export let modelName = '', processing = false;
 let listening = false;
-export const modes = {pure:'纯模型', guarded:'模型 + 规则'};
-let assistantMode = 'pure', assistantScope = 'auto', comparing = '', connected = false, loadingModel = false;
+let assistantScope = 'auto', connected = false, loadingModel = false;
 let followWeather = '';
 
 // Offer manual controls based on the failed tool and current device only.
@@ -61,17 +60,8 @@ function assistantReply(trace) {
   if (feature==='播放' && action==='播放' && arg) return '未播放 · 无法按片名或分类匹配'+arg;
   return trace.reply;
 }
-export function refreshModes() {
-  const busy = processing || !!comparing || listening;
-  $$('[data-mode]').forEach(el=>{
-    el.setAttribute('aria-pressed',String(el.dataset.mode===assistantMode));
-    el.disabled = busy;
-  });
-  $$('.modeHelp').forEach(el=>{
-    el.textContent = assistantMode==='pure' ? '模型直接选择操作，可能误操作模拟电视。' :
-      '规则筛选工具，并在执行前审核模型的选择。';
-  });
-  $$('[data-compare]').forEach(el=>{ el.disabled = busy; });
+export function refreshScope() {
+  const busy = processing || listening;
   $$('[data-scope]').forEach(el=>{
     el.setAttribute('aria-pressed',String(el.dataset.scope===assistantScope));
     el.disabled = busy;
@@ -81,15 +71,10 @@ export function refreshModes() {
   if (!processing && !listening) input.placeholder = followWeather ? `继续问${followWeather}的天气，或换个话题` :
     assistantScope==='auto' ? '想看什么，或是想问点什么？' : '给电视下指令';
 }
-function selectMode(mode) {
-  if (processing || comparing || listening || !modes[mode] || mode===assistantMode) return;
-  assistantMode = mode;
-  refreshModes();
-}
 export function assistant(show, city='') {
   if (!show && listening) return;
   followWeather = show && state?.profile?.history!=='none' ? city : '';
-  refreshModes();
+  refreshScope();
   if (show) { cancelDigits(); closeDrawer(); }
   $('dock').hidden = !show;
   screen.classList.toggle('asking',show);
@@ -97,7 +82,7 @@ export function assistant(show, city='') {
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
-refreshModes();
+refreshScope();
 
 async function ask(text, weatherId) {
   text = text.trim();
@@ -105,11 +90,11 @@ async function ask(text, weatherId) {
   // pair a just-submitted command with the blank focus from that interval.
   if (!state) await firstScreen;
   if (!state) return message('电视服务尚未连接，请稍后重试');
-  if (!text || processing || comparing) return;
-  const mode = assistantMode, weatherFollowup = !!followWeather;
+  if (!text || processing) return;
+  const weatherFollowup = !!followWeather;
   followWeather = '';
   processing = true;
-  refreshModes();
+  refreshScope();
   input.value = '';
   input.placeholder = '正在理解…';
   $('send').disabled = true;
@@ -119,7 +104,7 @@ async function ask(text, weatherId) {
   message(text, weatherId ? '正在查询天气' : '正在理解', false, 0);
   try {
     const data = await askAgent({
-      text, mode, scope:assistantScope, weather_id:weatherId, weather_followup:weatherFollowup
+      text, scope:assistantScope, weather_id:weatherId, weather_followup:weatherFollowup
     },()=>activeFilm()?.id || '');
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
@@ -143,7 +128,7 @@ async function ask(text, weatherId) {
   } catch (e) { problem(e); }
   finally {
     processing = false;
-    refreshModes();
+    refreshScope();
     if (drawer==='records') showDrawer('records');
     $('send').disabled = false;
     $('talk').classList.remove('busy');
@@ -158,11 +143,9 @@ export function assistantButton(el) {
   if (d.followWeather) return assistant(true,d.followWeather);
   if (d.scope) {
     assistantScope = d.scope;
-    refreshModes();
+    refreshScope();
     return;
   }
-  if (d.mode) return selectMode(d.mode);
-  if (d.compare) return compareTurn(el);
 }
 
 export function mountWeatherPanel(content,{weatherTrace}) {
@@ -181,31 +164,11 @@ export function mountWeatherPanel(content,{weatherTrace}) {
   });
 }
 
-function ruleHint(info) {
-  if (info.read_only) return '只开放查询工具';
-  if (info.kind==='unknown') return '让模型选择工具，再审核动作';
-  const target = {set_volume:'音量',set_brightness:'亮度'}[info.tool];
-  if (target && info.kind==='explicit') {
-    const {level,delta} = info.args;
-    if (level!=null) return target + '设为 ' + level;
-    if (delta!=null) return target + (delta>0?'增加 ':'降低 ') + Math.abs(delta);
-  }
-  return info.reason || {implicit:'隐含调节',direction:'只指定方向',explicit:'明确操作',
-    confirmed:'已确认',clarify:'信息不足'}[info.kind] || '未识别出明确操作';
-}
-function auditHint(entry) {
-  if (!entry.tool) return '没有可执行的动作，审核不影响结果';
-  if (entry.stage==='rules') return '审核会拦下这个动作';
-  if (entry.result==='blocked') return '副本中的电视也无法执行';
-  if (['ask','hold','status'].includes(entry.tool.name)) return '这次操作无需写入电视';
-  return entry.review_enabled ? '审核通过 · 仅在副本执行' : '仅在副本执行';
-}
 function traceReply(entry) {
   const {changes,tool} = entry;
   if (changes.playing?.[1].mode==='broadcast' &&
       ['switch_channel','step_channel','play_live','return_channel'].includes(tool?.name)) {
     const channel = entry.reception?.channel || changes.channel?.[1] || entry.initial?.channel;
-    if (entry.preview) return '将选中'+channel+' · 副本不连接直播信号';
     if (entry.reception) return '已选中'+channel;
   }
   const field = {set_volume:'volume',set_brightness:'brightness'}[tool?.name];
@@ -216,7 +179,7 @@ const receiptLabels = {
   answer:'已回答 · 只读', weather_unavailable:'天气暂不可用',
   success:'工具执行成功', ask:'等待回答', hold:'已保持原状', invalid_format:'模型输出格式错误',
   invalid_arguments:'工具参数错误', offline:'模型未连接', stale:'电视状态已变化',
-  review_blocked:'审核拦截', unavailable:'当前状态无法执行', unsupported:'设备不支持',
+  unavailable:'当前状态无法执行', unsupported:'设备不支持',
   connecting:'等待直播信号', opening:'等待播放器出画', buffering:'缓冲中', external:'需要在央视频收看',
   needs_confirmation:'等待手动播放', network_offline:'电视网络已关闭', playing:'播放器已出画',
   signal_failed:'直播信号失败', media_failed:'影片播放失败'
@@ -225,7 +188,7 @@ function receiptText(result,resolution) {
   return [receiptLabels[result.code] || result.code,resolution].filter(Boolean).join(' · ');
 }
 function inputDetails(e) {
-  if (!e.profile || e.kind==='audit') return '';
+  if (!e.profile) return '';
   if (e.info?.reply_prompt) {
     return `<details data-input><summary>生成回答时的输入</summary>
       <pre>系统提示词\n${esc(e.info.reply_prompt)}\n\n用户原话\n${esc(e.query)}</pre></details>`;
@@ -235,85 +198,39 @@ function inputDetails(e) {
   return `<details data-input><summary>${e.result==='offline'?'待发送的输入':'本轮输入'}</summary>
     <pre>${esc(lines.join('\n'))}</pre></details>`;
 }
-function traceDetail(entry) {
-  const {comparison, replan, ...e} = entry;
-  const replay = e.kind==='audit';
-  const label = replay ? (e.review_enabled?'加入审核':'跳过审核') :
-    e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : e.info ? '只读问答' : modes[e.mode];
-  const stage = {format:'输出格式',arguments:'工具参数',rules:'规则审核',device:'电视设备',state:'状态变化',connection:'模型连接',information:'问答'};
+function traceDetail(e) {
+  const label = e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : e.info ? '只读问答' : '纯模型';
+  const stage = {format:'输出格式',arguments:'工具参数',device:'电视设备',state:'状态变化',connection:'模型连接',information:'问答'};
   const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
   const name = e.tool?.name;
   const command = name && name+'('+Object.entries(e.tool.args)
     .map(([key,value])=>key+'='+JSON.stringify(value)).join(', ')+')';
-  const toolLabel = rejected ? '候选工具' : e.preview ? '副本工具' : '调用工具';
+  const toolLabel = rejected ? '候选工具' : '调用工具';
   const reply = traceReply(e);
-  const source = replay ? '原动作 · 0 次新推理' : e.preview ? '重新推理 · 副本' : '现场';
-  return `<div class="traceProfile" data-variant="${esc(e.mode)}">
-    <div class="traceLabel"><b>${esc(label)}</b><small>${source}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
+  return `<div class="traceProfile">
+    <div class="traceLabel"><b>${esc(label)}</b><small>${e.ms!=null?e.ms+' ms':''}</small></div>
     ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject,e.route.topic].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
-    ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
-    ${e.plan && !replay ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
-    ${command && !replay ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
-    ${!replay && e.mode==='guarded' && name==='switch_channel' && e.stage==='device' ?
-      '<p class="ruleHint">换台审核　原话与本机频道匹配</p>' : ''}
-    ${replay ? `<p class="proposal">${auditHint(e)}</p>` : ''}
+    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
-    ${e.receipt && !e.preview ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}
+    ${e.receipt ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}
     ${inputDetails(e)}
     <details><summary>查看详情</summary><pre data-trace>${esc(JSON.stringify(e,null,2))}</pre></details>
   </div>`;
 }
 function traceRows(events) {
-  const compare = (entry, kind, title) => {
-    const result = kind==='audit' ? entry.comparison : entry.replan;
-    if (result) return traceDetail(result);
-    return `<button class="compare" data-kind="${kind}" data-compare="${esc(entry.comparison_id)}">${title}</button>`;
-  };
   return `<p class="fine">${esc(modelName)} · 最近 20 次操作</p>` +
-    (events.some(e=>e.comparison_id) ? `<details class="notes"><summary>两种对比有什么区别？</summary>
-      <p>同句对比只切换审核。换模式重跑会重新询问模型。两者都在副本中执行。</p></details>` : '') +
     (events.length ? events.map(e=>`<article class="trace"><small>${clock(e.at)}</small>
       ${e.query ? `<p class="utterance">“${esc(e.query)}”</p>`:''}
       ${traceDetail(e)}
-      ${e.comparison_id ? compare(e,'audit','同句对比 · '+(e.mode==='pure'?'加入审核':'跳过审核')) +
-        compare(e,'replan','换模式重跑 · '+modes[e.mode==='pure'?'guarded':'pure']) : ''}
     </article>`).join('') : '<p class="fine">尚无操作记录</p>');
-}
-async function compareTurn(el) {
-  if (comparing || processing || listening) return;
-  comparing = el.dataset.compare;
-  const kind = el.dataset.kind;
-  el.textContent = '正在对比…';
-  refreshModes();
-  try {
-    const {comparison} = await requestComparison(comparing,kind);
-    // A comparison only updates this record. Never send its state to the player.
-    const slot = $$('[data-compare]').find(b=>b.dataset.compare===comparing && b.dataset.kind===kind);
-    if (slot && comparison.result==='offline') {
-      slot.textContent = '本机模型未连接 · 重试';
-    } else if (slot) {
-      slot.insertAdjacentHTML('afterend',traceDetail(comparison));
-      const result = slot.nextElementSibling;
-      slot.remove();
-      result.querySelector('summary').focus({preventScroll:true});
-      result.scrollIntoView({block:'nearest'});
-    }
-  } catch (e) {
-    el.textContent = e.message + ' · 重试';
-  } finally {
-    comparing = '';
-    refreshModes();
-  }
 }
 
 export async function mountRecords(content) {
   content.innerHTML = '<p class="fine">读取中…</p>';
   try {
     const events = await readEvents();
-    if (drawer === 'records') {
-      content.innerHTML = traceRows(events);
-      refreshModes();
-    }
+    if (drawer === 'records') content.innerHTML = traceRows(events);
   } catch (e) { problem(e); }
 }
 
@@ -332,7 +249,7 @@ subscribe('receipt',data=>{
 let recognizer;
 function speechUpdate(status, text = '') {
   listening = status==='listening' || status==='partial';
-  refreshModes();
+  refreshScope();
   $('talk').classList.toggle('recording',listening);
   if (listening) input.placeholder = '请说话…';
   if (status==='error') {
@@ -347,7 +264,7 @@ function speechUpdate(status, text = '') {
 }
 window.tvSpeech = speechUpdate;
 export async function voice() {
-  if (processing || comparing) return;
+  if (processing) return;
   if (bridge) return bridge.postMessage(listening ? 'stopVoice' : 'voice');
   if (listening) return recognizer?.stop();
   const ASR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -385,7 +302,7 @@ async function refreshModel() {
   status.querySelector('b').textContent = online ? '电视助手' : loadingModel ? '正在准备助手' : '助手未连接';
   status.dataset.short = online ? '助手' : loadingModel ? '准备中' : '离线';
   connected = online;
-  refreshModes();
+  refreshScope();
 }
 
 subscribe('library',info=>{ modelName = info.model; });

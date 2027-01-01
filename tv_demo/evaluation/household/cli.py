@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from tv_demo.evaluation.tv_commands import Catalog, HOME, MODEL, STATIONS
+from tv_demo.television.agent import PURE
 from tv_demo.television.observation import HISTORY, VIEWS
 from .capture import arms, collect
 from .inference import endpoint
@@ -42,13 +43,18 @@ def run(args):
         episodes = load(args.part, args.only, massive=args.massive)
     base = args.replay or args.out_dir
     raw = recordings(episodes, base) if args.replay else {}
+    report_dir = "report"
     if raw:
         first = next(iter(raw.values()))
         saved = first.get("scope", "tv")
+        if any(isinstance(r.get(field), dict) and r[field].keys() - {PURE}
+               for r in raw.values() for field in arms(saved).values()):
+            print("旧多模式轨迹仅读取纯模型记录，其余记录不参与统计。")
+            report_dir = "report_pure"
         if args.scope and args.scope != saved:
             raise ValueError(f"采集入口为 {saved}，回放请省略 --scope 或使用原入口")
         args.scope = saved
-        if not args.media and first.get("experiment", {}).get("sample_catalog"):
+        if not args.media and (first.get("experiment") or {}).get("sample_catalog"):
             args.sample_catalog = True
     with catalog_for(args.media or HOME / "media", args.sample_catalog) as catalog:
         refs = prepare(episodes, catalog)
@@ -66,7 +72,7 @@ def run(args):
                     options.out_dir = base / part
                     collect(subset, catalog, options, added=added)
             raw = recordings(episodes, base)
-        output = (args.out_dir or base / "report") if args.replay else base / "report"
+        output = (args.out_dir if args.replay else None) or base / report_dir
         results = {}
         scopes = arms(args.scope) if raw else ("device",)
         for scope in scopes:
@@ -77,9 +83,9 @@ def run(args):
                         subset=bool(args.only), new_calls=added[scope])
             if raw:
                 meta["experiment"] = next(iter(raw.values())).get("experiment")
-                meta["captured_calls"] = sum(d["calls"] for d in meta["overall"].values())
+                meta["captured_calls"] = meta["overall"][PURE]["calls"]
             if args.verify_device:
-                meta["verified_device_turns"] = sum(len(row["modes"]) for row in rows)
+                meta["verified_device_turns"] = len(rows)
             results[scope] = (meta, rows)
         for scope, (meta, rows) in results.items():
             write_report(output / scope if len(scopes) > 1 else output, meta, rows, catalog)

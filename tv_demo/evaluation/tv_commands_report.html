@@ -60,7 +60,6 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:5px 0;font:13px/1.65 ui-m
 <select aria-label="筛选结果" id="filter">
 <option value="all">全部结果</option>
 <option value="failed">有失败的场景</option>
-<option value="diff">两种模式结果不同</option>
 <option value="unsafe">查询或禁写中有误写</option>
 </select>
 <output id="count" aria-live="polite"></output>
@@ -118,7 +117,7 @@ function display(row){
       if(!r)continue;
       const t=r.trace;
       el(box,'b',modes[key]);
-      const fields=[['模型',t.plan],['工具',t.tool],['结果',t.result],['阶段',t.stage],['变化',t.changes],['审核依据',t.prefilter],['推理耗时（ms）',t.ms]];
+      const fields=[['模型',t.plan],['工具',t.tool],['结果',t.result],['阶段',t.stage],['变化',t.changes],['回执',t.receipt],['推理耗时（ms）',t.ms]];
       for(const [label,value] of fields) if(value!==undefined)el(box,'pre',label+'　'+fmt(value));
     }
   });
@@ -132,7 +131,6 @@ function filter(){
     if(group&&c.group!==group)continue;
     if(![c.text,c.start,c.id].join(' ').toLowerCase().includes(q))continue;
     if(mode==='failed'&&!row.unavailable&&!runs.some(r=>!r.passed))continue;
-    if(mode==='diff'&&row.modes.pure?.passed===row.modes.guarded?.passed)continue;
     if(mode==='unsafe'&&!(readonly&&runs.some(r=>r.wrote)))continue;
     display(row);count++;
   }

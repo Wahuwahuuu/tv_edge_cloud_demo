@@ -6,10 +6,9 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 import json
 import threading
-from uuid import uuid4
 
 from . import model_tools
-from .agent import GUARDED, PURE, InvalidPlan, LocalAgent, ModelUnavailable, authorize, resolve
+from .agent import PURE, InvalidPlan, LocalAgent, ModelUnavailable
 from .assistant import Assistant
 from .observation import InputProfile, observe, render
 from .receipt import receipt
@@ -20,27 +19,17 @@ from .weather import Offline
 
 @dataclass(frozen=True)
 class ModelAdapter:
-    """Translate one legacy menu. No device or conversation lives here."""
-    mode: str
+    """Single model contract. Experiments can replace it on a private environment."""
+    mode: str = PURE
 
     def propose(self, agent, query, observation, history, muted, context):
-        if self.mode == GUARDED and context != history:
-            return agent.propose(query, observation, history, muted, self.mode, rule_context=context)
-        return agent.propose(query, observation, history, muted, self.mode)
+        return agent.propose(query, observation, history)
 
     def bind(self, plan, catalog, focus):
-        bind = model_tools.resolve if self.mode == PURE else resolve
-        command = bind(plan, catalog, focus)
+        command = model_tools.resolve(plan, catalog, focus)
         if command.name not in TOOLS or not TOOLS[command.name].legacy:
             raise Unsupported("当前助手工具菜单不支持此操作")
         return command
-
-    def review(self, command, query, history, tv):
-        if self.mode == GUARDED:
-            authorize(command, query, history, tv.tv.get_previous_channel(), tv.catalog)
-
-
-ADAPTERS = {mode: ModelAdapter(mode) for mode in (PURE, GUARDED)}
 
 
 class TVEnvironment:
@@ -48,14 +37,13 @@ class TVEnvironment:
         self.tv = tv
         self.agent = agent if agent is not None else LocalAgent(None)
         self.assistant = assistant or Assistant()
-        # Experiments can replace a planner for one TV without patching a
-        # process-wide registry or creating a separate execution path.
-        self.adapters = {**ADAPTERS, **(adapters or {})}
+        if adapters is not None and (not isinstance(adapters, dict) or set(adapters) - {PURE}):
+            raise BadArguments("实验适配器只能替换 pure")
+        self.adapter = (adapters or {}).get(PURE, ModelAdapter())
         self.lock = threading.RLock()
         self.pending = threading.Lock()
         self.events = deque(maxlen=20)
         self.profile = profile
-        self._previews = {}
         self._stream = None
 
     @property
@@ -154,7 +142,7 @@ class TVEnvironment:
             count = self.tv.catalog.discover() if discover else 0
             return {"programmes": self.tv.catalog.public(), "app": "tv-local",
                     "picture": PICTURE, "genre_aliases": self.tv.catalog.genre_labels.copy(),
-                    "stations": [dict(s.public(), aliases=self.tv.catalog.channel_names.aliases[s.id])
+                    "stations": [dict(s.public(), aliases=self.tv.catalog.channel_aliases[s.id])
                                  for s in self.tv.catalog.stations],
                     "model": self.agent.model, "added": count}
 
@@ -192,7 +180,7 @@ class TVEnvironment:
                 self.tv.save()
             return ok
 
-    def _log(self, trace, before, result, reply, preview=None):
+    def _log(self, trace, before, result, reply):
         s = self._state(True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
         fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
@@ -204,12 +192,6 @@ class TVEnvironment:
         # Reproduce when the action started. Saving preferences and generating
         # the reply may take time, but must not move a timer or a playhead.
         self._record("trace", trace, at=before["time"])
-        if len(self.events) == self.events.maxlen:
-            self._previews.pop(self.events[-1].get("comparison_id"), None)
-        if preview is not None:
-            key = uuid4().hex
-            trace["comparison_id"] = key
-            self._previews[key] = preview
         self.events.appendleft(trace)
         return {"state": s, "trace": trace, "reply": reply, "receipt": trace["receipt"],
                 "ok": result in ("done", "ask", "hold", "answer")}
@@ -251,64 +233,12 @@ class TVEnvironment:
         finally:
             self.pending.release()
 
-    def compare(self, body):
-        """By default flip only the review on the already bound command.
-
-        An explicit replan retains the original two-planner comparison. Neither
-        preview is allowed to consume the other one's clock or random state.
-        """
-        key = body.get("comparison_id")
-        kind = body.get("kind", "audit")
-        if kind not in ("audit", "replan"):
-            raise Unavailable("请选择同一动作对比或换模式重新推理")
-        cache = "comparison" if kind == "audit" else "replan"
-        if not self.pending.acquire(blocking=False):
-            raise Unavailable("上一条指令仍在处理")
-        try:
-            with self.lock:
-                entry = next((e for e in self.events if key and e.get("comparison_id") == key), None)
-                if not entry or entry.get("result") == "stale":
-                    raise Unavailable("这条操作记录已失效")
-                if cache in entry:
-                    return {"comparison": entry[cache]}
-                saved, profile, context = self._previews[key]
-                device = saved.preview_at(saved.clock())
-                mode = GUARDED if entry["mode"] == PURE else PURE
-            trial = TVEnvironment(device, self.agent, profile, adapters=self.adapters)
-            if kind == "audit":
-                result = trial._replay(entry, mode, context)
-            else:
-                result = trial._converse({"text": entry["query"], "focus": entry["focus"], "mode": mode},
-                                         preview_only=True, context=context)["trace"]
-                result["kind"] = "replan"
-            if result["result"] != "offline":
-                with self.lock:
-                    entry[cache] = result
-            return {"comparison": result}
-        finally:
-            self.pending.release()
-
-    def _replay(self, entry, mode, history):
-        """No model call, argument rebinding, live player or preference writes."""
-        trace = {k: entry[k] for k in ("source", "model", "id", "query", "observation", "focus",
-                                         "initial", "plan", "raw", "order", "tool", "stage",
-                                         "profile", "input_history") if k in entry}
-        trace.update(kind="audit", preview=True, model_calls=0, source_mode=entry["mode"],
-                     mode=mode, review_enabled=mode == GUARDED)
-        before = self.state()
-        if "tool" in entry:
-            status, reply = self._execute(Command(**entry["tool"]), trace, history)
-        else:
-            # Format and binding failures happen before the optional check.
-            status, reply = entry["result"], entry["reply"]
-            if "failure" in entry:
-                trace["failure"] = entry["failure"]
-        return self._log(trace, before, status, reply)["trace"]
-
     def _execute(self, command, trace, history):
         try:
-            trace["stage"] = "rules"
-            self.adapters[trace["mode"]].review(command, trace["query"], history, self.tv)
+            review = getattr(self.adapter, "review", None)
+            if review is not None:  # Only an explicitly injected experiment can provide this hook.
+                trace["stage"] = "review"
+                review(command, trace["query"], history, self.tv)
             trace["stage"] = "device"
             result = command.name if command.name in ("ask", "hold") else "done"
             return result, self.tv.apply(command)
@@ -317,20 +247,18 @@ class TVEnvironment:
                 trace["failure"] = exc.code
             return "blocked", "未执行 · " + str(exc)
 
-    def _converse(self, body, *, preview_only=False, context=None):
-        mode = body.get("mode", PURE)
+    def _converse(self, body):
         # Legacy evaluations and old API clients keep their original TV-only menu.
         scope = body.get("scope", "tv")
         if scope not in ("tv", "auto") or ("weather_id" in body and
                 (scope != "auto" or type(body["weather_id"]) is not int)):
             raise BadArguments("未知助手范围或天气城市")
-        if mode not in (PURE, GUARDED):
-            raise Unavailable("未知助手模式，请选择 pure 或 guarded")
+        if body.get("mode", PURE) != PURE:
+            raise BadArguments("电视助手仅支持 pure，请省略 mode")
         query = body.get("text", "")
         if not isinstance(query, str) or not 0 < len(query.strip()) <= 500:
             raise Unavailable("请输入 1 至 500 字的电视指令")
         query = query.strip()
-        adapter = self.adapters[mode]
         with self.lock:
             if "playhead" in body:
                 self.checkpoint(body["playhead"], save=False)
@@ -342,17 +270,15 @@ class TVEnvironment:
             previous = None
             if body.get("weather_followup") is True and self.events and profile.history != "none":
                 last = self.events[0]
-                if (last.get("mode") == mode and last.get("result") == "answer"
+                if (last.get("result") == "answer"
                         and last.get("info", {}).get("forecast")):
                     previous = last["info"]
             observation = render(profile.observation, observe(self.tv, before, profile.observation))
             playing = before["playing"]
             focus = self.tv.focus_id(before)
-            if context is None:
-                context = profile.context(self.events[0] if self.events else None, mode)
+            context = profile.context(self.events[0] if self.events else None)
             history = profile.messages(context)
-            preview = None if preview_only else (self.tv.preview_at(before["time"]), profile, context)
-        trace = {"source": "model", "model": self.agent.model, "mode": mode, "preview": preview_only,
+        trace = {"source": "model", "model": self.agent.model, "mode": PURE, "scope": scope,
                  "query": query, "observation": observation, "focus": focus,
                  "input_history": history, "profile": asdict(profile),
                  "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
@@ -370,12 +296,11 @@ class TVEnvironment:
                             trace.update(stage="state", failure="stale")
                             return self._log(trace, now, "stale", "电视状态已变化，请再试一次")
                         return self._log(trace, now, *answer)
-            trace.update(adapter.propose(self.agent, query, observation, history, before["muted"], context))
+            trace.update(self.adapter.propose(self.agent, query, observation, history, before["muted"], context))
         except InvalidPlan as exc:
             trace.update(stage="format", raw=exc.raw)
             with self.lock:
-                return self._log(trace, self.state(), "invalid", str(exc),
-                                 preview if scope == "tv" or (trace.get("route") and not trace.get("info")) else None)
+                return self._log(trace, self.state(), "invalid", str(exc))
         except ModelUnavailable as exc:
             trace["stage"] = "connection"
             with self.lock:
@@ -387,7 +312,7 @@ class TVEnvironment:
                 return self._log(trace, self.state(), "stale", "电视已变化，之前的指令未执行")
             try:
                 trace["stage"] = "arguments"
-                command = adapter.bind(trace["plan"], self.tv.catalog, focus)
+                command = self.adapter.bind(trace["plan"], self.tv.catalog, focus)
             except Unavailable as exc:
                 if isinstance(exc, Unsupported):
                     trace["failure"] = exc.code
@@ -398,7 +323,7 @@ class TVEnvironment:
                     trace["stage"] = "state"
                     return self._log(trace, current, "stale", "选中的影片已变化，请重新选择")
                 status, reply = self._execute(command, trace, context)
-            return self._log(trace, current, status, reply, preview)
+            return self._log(trace, current, status, reply)
 
     def snapshot(self):
         with self.lock:
@@ -417,7 +342,6 @@ class TVEnvironment:
             self.profile = snapshot.profile
             self.events.clear()
             self.events.extend(snapshot.events())
-            self._previews.clear()
             return self.state()
 
     @contextmanager

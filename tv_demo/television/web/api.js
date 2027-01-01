@@ -36,7 +36,7 @@ function enqueue(task) {
 
 export const readModel = () => api('model');
 export const readEvents = () => api('events');
-export const requestComparison = (id,kind) => api('compare',{comparison_id:id,kind});
+
 export const openFolder = () => api('folder',{});
 export const findCities = city => api('weather',{city});
 export const savePosition = info => api('position',info,true);

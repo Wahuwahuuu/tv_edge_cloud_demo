@@ -229,8 +229,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.session.configure(body))
             if self.path == "/api/focus":
                 return self._json(self.session.focus(body))
-            if self.path == "/api/compare":
-                return self._json(self.session.compare(body))
             if self.path == "/api/discover":
                 return self._library(discover=True)
             if self.path == "/api/folder":

@@ -93,38 +93,73 @@ class ExperimentTests(unittest.TestCase):
             meta = self.run_cli(*options)
         self.assertEqual(len(requests), meta["new_calls"])
         self.assertEqual(meta["captured_calls"], meta["new_calls"])
-        self.assertEqual(len(requests), 10)
+        self.assertEqual(len(requests), 5)
         self.assertTrue(all(path == "/chat/v1/chat/completions" and auth == "Bearer " + self.key
                             and data["model"] == "experiment" for path, auth, data in requests))
         for path in self.root.rglob("*"):
             if path.is_file():
                 self.assertNotIn(self.key.encode(), path.read_bytes())
         raw, = lines(self.root / "daily" / "raw.jsonl")
-        for m in capture.TRACKS:
-            a, b = raw["modes"][m][0], raw["auto_modes"][m][0]
-            self.assertEqual(a["before"], b["before"])
-            self.assertEqual(a["trace"]["reply"], b["trace"]["reply"])
-            self.assertEqual(a["read"]["path"], "status")
-            self.assertIsNone(b["read"])
-            x, y = meta["scopes"]["tv"][m], meta["scopes"]["auto"][m]
-            self.assertEqual(x["status"]["passed"], 1)
-            self.assertEqual(x["prompt_tokens"], 15)
-            self.assertIsNone(y["prompt_tokens"])
-            self.assertEqual(y["query_routes"]["wrong"], 1)
-            self.assertEqual(y["query_to_chat"], 1)
-            self.assertEqual(y["query_evidence"], {"no_read": 1})
-            self.assertEqual(y["receipts"], {"answer": 1})
-            self.assertEqual(y["status"]["passed"], 0)
-            self.assertEqual(meta["comparison"][m]["call_ratio"], 4)
+        self.assertEqual(set(raw["modes"]), {"pure"})
+        self.assertEqual(set(raw["auto_modes"]), {"pure"})
+        self.assertEqual(set(meta["comparison"]), {"pure"})
+        for scope in ("tv", "auto"):
+            self.assertEqual(set(meta["scopes"][scope]), {"pure"})
+            folder = self.root / "report" / scope
+            with (folder / "逐题结果.csv").open(encoding="utf-8-sig", newline="") as f:
+                header, row = csv.reader(f)
+            self.assertEqual(len(header), len(row))
+            self.assertEqual(header.count("纯模型 · 工具回执"), 1)
+            self.assertFalse(any("规则" in label for label in header))
+            self.assertNotIn("模型 + 规则", (folder / "家庭电视指令评测.html").read_text(encoding="utf-8"))
+        a, b = raw["modes"]["pure"][0], raw["auto_modes"]["pure"][0]
+        self.assertEqual(a["before"], b["before"])
+        self.assertEqual(a["trace"]["reply"], b["trace"]["reply"])
+        self.assertEqual(a["read"]["path"], "status")
+        self.assertIsNone(b["read"])
+        x, y = meta["scopes"]["tv"]["pure"], meta["scopes"]["auto"]["pure"]
+        self.assertEqual(x["status"]["passed"], 1)
+        self.assertEqual(x["prompt_tokens"], 15)
+        self.assertIsNone(y["prompt_tokens"])
+        self.assertEqual(y["query_routes"]["wrong"], 1)
+        self.assertEqual(y["query_to_chat"], 1)
+        self.assertEqual(y["query_evidence"], {"no_read": 1})
+        self.assertEqual(y["receipts"], {"answer": 1})
+        self.assertEqual(y["status"]["passed"], 0)
+        self.assertEqual(meta["comparison"]["pure"]["call_ratio"], 4)
         with patch("socket.socket", side_effect=AssertionError), patch.object(inference, "factory", side_effect=AssertionError):
             again = self.run_cli("--replay", str(self.root), "--only", "READ003", "--verify-device")
             self.assertEqual(again["scopes"], meta["scopes"])
-            self.assertEqual(again["verified_device_turns"], 4)
+            self.assertEqual(again["verified_device_turns"], 2)
             self.assertEqual(again["new_calls"], 0)
-            self.assertEqual(again["captured_calls"], 10)
+            self.assertEqual(again["captured_calls"], 5)
             self.assertEqual(self.run_cli(*options, "--resume")["new_calls"], 0)
             with self.assertRaises(SystemExit):
                 self.run_cli(*self.opts, "--resume", "--scope", "auto")
+
+    def test_old_dual_capture_only_replays_pure_and_preserves_its_report(self):
+        agent = LocalAgent(None)
+        agent.online = lambda: True
+        agent._request = lambda *args: volume()
+        with patch.object(capture, "running_model", return_value=nullcontext(agent)):
+            meta = self.run_cli(*self.opts)
+        path = self.root / "daily" / "raw.jsonl"
+        record, = lines(path)
+        record["modes"]["guarded"] = [{"trace": {"result": "must not be replayed"}}]
+        path.write_text(json.dumps(record) + "\n")
+        original = path.read_bytes()
+        old = self.root / "report" / "summary.json"
+        old.write_text("old report")
+        with patch("socket.socket", side_effect=AssertionError), patch.object(capture, "running_model", side_effect=AssertionError):
+            result = self.run_cli("--replay", str(self.root), "--only", "READ003", "--verify-device")
+            with self.assertRaises(SystemExit):
+                self.run_cli(*self.opts, "--resume")
+        self.assertEqual(result["overall"], meta["overall"])
+        self.assertEqual(result["verified_device_turns"], 1)
+        self.assertEqual(result["new_calls"], 0)
+        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(old.read_text(), "old report")
+        self.assertTrue((self.root / "report_pure" / "summary.json").exists())
 
     def test_timer_requires_device_read_and_a_correct_value(self):
         agent = LocalAgent(None)
@@ -165,30 +200,29 @@ class ExperimentTests(unittest.TestCase):
         agent._request = lambda *args: volume()
         with patch.object(capture, "running_model", return_value=nullcontext(agent)):
             meta = self.run_cli(*self.opts, "--adapter", __name__ + ":adapter")
-        self.assertEqual(meta["new_calls"], 2)
+        self.assertEqual(meta["new_calls"], 1)
+        self.assertIn(__name__ + ":adapter", meta["note"])
         path = self.root / "daily" / "raw.jsonl"
         raw, = lines(path)
-        for m in capture.TRACKS:
-            rec = raw["modes"][m][0]
-            self.assertIn(" / tv", rec["inference"][0]["messages"][-1]["content"])
-            self.assertNotIn(" / tv", rec["trace"]["observation"])
+        rec = raw["modes"]["pure"][0]
+        self.assertIn(" / tv", rec["inference"][0]["messages"][-1]["content"])
+        self.assertNotIn(" / tv", rec["trace"]["observation"])
         with patch.object(inference, "factory", side_effect=AssertionError):
             review = self.run_cli("--replay", str(self.root), "--only", "READ003", "--verify-device")
         self.assertEqual(review["overall"], meta["overall"])
         # Pre-scope records can still be scored, without inventing token or read evidence.
         for k in ("scope", "experiment"):
             del raw[k]
-        for m in capture.TRACKS:
-            rec = raw["modes"][m][0]
-            for k in ("inference", "read", "elapsed_ms"):
-                del rec[k]
-            del rec["trace"]["scope"]
+        rec = raw["modes"]["pure"][0]
+        for k in ("inference", "read", "elapsed_ms"):
+            del rec[k]
+        del rec["trace"]["scope"]
         path.write_text(json.dumps(raw) + "\n")
         old = self.run_cli("--replay", str(self.root), "--only", "READ003", "--sample-catalog", "--verify-device")
         self.assertEqual(old["overall"]["pure"]["query_evidence"], {"legacy_status": 1})
         self.assertIsNone(old["overall"]["pure"]["prompt_tokens"])
 
-    def test_measure_includes_retries_and_restores_method(self):
+    def test_measure_counts_each_model_call_and_restores_method(self):
         agent = LocalAgent(None)
         fn = lambda *args: volume()
         agent._request = fn
@@ -211,7 +245,7 @@ class ExperimentTests(unittest.TestCase):
         path.write_text(json.dumps(record) + "\n")
         with cli.catalog_for(None, True) as catalog:
             episodes = load(only=["READ003"])
-            with self.assertRaisesRegex(ValueError, "完整记录"):
+            with self.assertRaisesRegex(ValueError, "完整纯模型记录"):
                 score(episodes, catalog, prepare(episodes, catalog), self.root, scope="auto")
 
     def test_external_endpoint_uses_only_catalogue_metadata_and_is_not_an_app_option(self):
@@ -235,7 +269,7 @@ class ExperimentTests(unittest.TestCase):
         url, requests = self.serve(answer)
         with patch.dict(os.environ, SPARKLABTV_API_KEY=""), self.assertRaises(SystemExit):
             self.run_cli(*self.opts, "--scope", "both", "--api-base", url)
-        self.assertEqual(len(requests), 3)
+        self.assertEqual(len(requests), 2)
         self.assertEqual((self.root / "daily" / "raw.jsonl").read_bytes(), b"")
         self.assertFalse((self.root / "report").exists())
 

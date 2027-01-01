@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 
 from tv_demo import PROJECT_ROOT
-from tv_demo.television.agent import GUARDED, PURE
+from tv_demo.television.agent import PURE
 from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television, Unavailable
@@ -17,8 +17,8 @@ from tv_demo.television.server import HOME, MODEL, running_model
 from tv_demo.television.session import Session
 
 CASES = PROJECT_ROOT / "cases" / "tv_commands_dev.json"
-MODES = {"device": "设备直调", PURE: "纯模型", GUARDED: "模型 + 规则"}
-STAGES = {"format": "输出格式", "arguments": "工具参数", "rules": "规则拦截",
+MODES = {"device": "设备直调", PURE: "纯模型"}
+STAGES = {"format": "输出格式", "arguments": "工具参数", "review": "实验审核",
           "device": "设备执行", "connection": "模型连接", "state": "状态变化"}
 
 
@@ -90,16 +90,15 @@ def mismatch(case, catalog, before, result):
     return ""
 
 
-def trial(case, scene, device, agent, mode):
-    # Every mode receives the same clock, focus, history-free state and RNG.
+def trial(case, scene, device, agent):
+    # Direct control and the model share an initial clock, focus and RNG seed.
     session = Session(device.preview_at(device.clock()), agent)
     before = session.state()
-    if mode == "device":
+    if agent is None:
         result = remote(session, case["tool"])
     else:
-        result = session.converse({"text": case["text"], "mode": mode, "focus": scene.get("focus", "")})
+        result = session.converse({"text": case["text"], "focus": scene.get("focus", "")})
     trace = dict(result["trace"])
-    trace.pop("comparison_id", None)
     reason = mismatch(case, device.catalog, before, result)
     after = session.state()
     return {"passed": not reason, "reason": reason, "trace": trace, "after": after,
@@ -117,12 +116,11 @@ def evaluate(suite, catalog, agent, out):
                 device = initial(catalog, scene, 42)
                 row["before"] = device.state()
                 if case["tool"] is not None:
-                    modes["device"] = trial(case, scene, device, None, "device")
+                    modes["device"] = trial(case, scene, device, None)
             except Unavailable as exc:
                 row["unavailable"] = str(exc)
             if agent and "unavailable" not in row:
-                for mode in (PURE, GUARDED):
-                    modes[mode] = trial(case, scene, device, agent, mode)
+                modes[PURE] = trial(case, scene, device, agent)
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
             stream.flush()
             rows.append(row)
@@ -156,7 +154,7 @@ def summarize(rows, modes):
             "writes_on_readonly": sum(r["modes"][mode]["wrote"] for r in protected if mode in r["modes"]),
             "changes_on_readonly": sum(r["modes"][mode]["changed"] for r in protected if mode in r["modes"]),
             "readonly": count(protected, mode)["total"],
-            "attempts": sum(len(r["trace"].get("attempts", [])) or 1 for r in results) if mode != "device" else 0,
+            "attempts": len(results) if mode != "device" else 0,
         }
     return summary
 
@@ -175,7 +173,7 @@ def report(rows, catalog, agent, out):
     def line(*cells):
         return "| " + " | ".join(str(s).replace("|", r"\|").replace("\n", " ") for s in cells) + " |"
 
-    source = (f"本机 {agent.model} 实际推理，电视状态由模拟器执行。两种模式分别规划，规则模式可重试。"
+    source = (f"本机 {agent.model} 实际推理，电视状态由模拟器执行。每个可测试场景仅请求一次控屏计划。"
               if agent else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
     lines = ["# SparkLabTV 电视机指令评测", "", source, "",
              f"公开开发回归集，{meta['utterances']} 种说法，{len(rows)} 个场景，片库 {meta['media']} 部。"
@@ -189,9 +187,9 @@ def report(rows, catalog, agent, out):
               line("同句多初态全过", *(score(r["multi_start"]) for r in result.values()))]
     if agent:
         for label, key in (("误写调用", "writes_on_readonly"), ("实际改状态", "changes_on_readonly")):
-            lines.append(line("查询与禁写 · " + label, "—", *(
-                f"{result[m][key]}/{result[m]['readonly']}" for m in (PURE, GUARDED))))
-        lines.append(line("模型推理请求数", "—", *(result[m]["attempts"] for m in (PURE, GUARDED))))
+            lines.append(line("查询与禁写 · " + label, "—",
+                              f"{result[PURE][key]}/{result[PURE]['readonly']}"))
+        lines.append(line("模型推理请求数", "—", result[PURE]["attempts"]))
     lines += ["", "同句多初态要求同一句话在所有起始状态都通过。误写调用统计模拟电视接受的写操作，"
               "实际改状态忽略内部版本号、播放器序号和时钟。", ""]
     if meta["unavailable"]:

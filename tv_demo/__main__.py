@@ -12,7 +12,7 @@ if __name__ == "__main__" and not __package__:
 
 COMMANDS = {
     "tv": ("tv_demo.television.server", "打开交互电视，使用本机模型和真实媒体"),
-    "commands": ("tv_demo.evaluation.tv_commands", "评测电视机指令，比较设备直调和两种本机助手模式"),
+    "commands": ("tv_demo.evaluation.tv_commands", "评测电视机指令，比较设备直调与纯模型执行"),
     "household": ("tv_demo.evaluation.household.cli", "家庭电视指令扩展评测，支持连续对话、目录检查与离线复核"),
     "web": ("tv_demo.apps.web_app", "启动旧版评测台"),
     "demo": ("tv_demo.apps.demo", "运行命令行演示"),

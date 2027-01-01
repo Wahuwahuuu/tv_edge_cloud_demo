@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 
 from tv_demo.evaluation.household import capture, cli
 from tv_demo.evaluation.household.judge import assess, reference
-from tv_demo.evaluation.household.metrics import mode_report, summarize
+from tv_demo.evaluation.household.metrics import part_report, summarize
 from tv_demo.evaluation.household.replay import prepare, score
 from tv_demo.evaluation.household.scenarios import DATA, PARTS, fixture, lines, load, turns
 from tv_demo.evaluation.tv_commands import remote
@@ -137,7 +137,7 @@ class HouseholdTests(unittest.TestCase):
                                      choice("播放", "播放", "春之谷"),
                                      choice("播放", "播放", "珊瑚海")]
         tv = fixture(self.catalog, ep["scene"])
-        trials = capture.conversation(ep, tv, model, "pure")
+        trials = capture.conversation(ep, tv, model)
         self.assertEqual(trials[1]["before"]["playing"]["id"], "bunny")
         self.assertEqual(trials[2]["before"]["playing"]["id"], "spring")
         self.assertEqual(tv.state()["page"], "home")
@@ -145,20 +145,19 @@ class HouseholdTests(unittest.TestCase):
         self.assertEqual([args.args[0] for args in model.propose.call_args_list],
                          [t["text"] for t in turns(ep["case"])])
 
-    def test_veto_copy_never_changes_live_state(self):
+    def test_valid_but_wrong_model_action_is_counted_without_a_second_run(self):
         ep = self.episode("PAIR002")
         agent = Mock(model="unit")
         agent.propose.return_value = choice("音量", "设为", "17")
         tv = fixture(self.catalog, ep["scene"])
-        rec = capture.conversation(ep, tv, agent, "guarded")[0]
-        self.assertEqual(rec["before"], rec["after"])
-        self.assertEqual(rec["without_veto"]["after"]["volume"], 17)
-        v = self.check(ep["case"]["goal"], rec)
-        self.assertTrue(v["passed"])
-        self.assertTrue(v["veto"]["wrote"])
-        self.assertFalse(v["veto"]["passed"])
-        self.assertTrue(self.check({"set_volume": {"level": 17}}, rec)["veto"]["passed"])
-        self.assertEqual(agent.propose.call_count, 1)
+        rec, = capture.conversation(ep, tv, agent)
+        self.assertEqual(rec["after"]["volume"], 17)
+        self.assertEqual(tv.state(), rec["before"])
+        verdict = self.check(ep["case"]["goal"], rec)
+        self.assertFalse(verdict["passed"])
+        self.assertTrue(verdict["wrote"])
+        self.assertNotIn("without_veto", rec)
+        agent.propose.assert_called_once()
 
     def test_end_to_end_resume_and_offline_replay(self):
         base = self.tmp / "collection"
@@ -167,8 +166,9 @@ class HouseholdTests(unittest.TestCase):
         options = ["--sample-catalog", "--only", "GEN001", "--model", "unit"]
         with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
             cli.main(options + ["--out-dir", str(base)])
-        self.assertEqual(agent.propose.call_count, 10)
+        self.assertEqual(agent.propose.call_count, 5)
         path = base / "daily" / "raw.jsonl"
+        self.assertTrue(all(set(r["modes"]) == {"pure"} for r in lines(path)))
         initial = path.read_bytes()
         out = self.tmp / "review"
         with patch.object(capture, "running_model", side_effect=AssertionError), \
@@ -178,12 +178,13 @@ class HouseholdTests(unittest.TestCase):
         self.assertEqual(initial, path.read_bytes())
         data = json.loads((out / "summary.json").read_text())
         self.assertEqual(data["new_calls"], 0)
-        self.assertEqual(data["verified_device_turns"], 10)
+        self.assertEqual(data["verified_device_turns"], 5)
         self.assertEqual(data["parts"]["daily"]["modes"]["pure"]["multi_start"], {"passed": 1, "total": 1})
         self.assertEqual(len(list(lines(out / "turns.jsonl"))), 5)
         with (out / "逐题结果.csv").open(encoding="utf-8-sig") as f:
             table = list(csv.DictReader(f))
         self.assertEqual(len(table), 5)
+        self.assertFalse(any("规则" in col or "拦截" in col for col in table[0]))
         self.assertEqual(json.loads(table[0]["纯模型 · 实际上文"]), [])
         self.assertEqual(json.loads(table[0]["纯模型 · 工具回执"])["code"], "opening")
         self.assertNotIn("__REPORT_JSON__", (out / "家庭电视指令评测.html").read_text())
@@ -236,7 +237,7 @@ class HouseholdTests(unittest.TestCase):
             row["modes"]["pure"] = dict(passed=passed, result="done", stage="device", reason="" if passed else "不符",
                                         ms=10, calls=1, partial=False, write_call=True, wrote=True,
                                         changed=True, ui=False)
-        results = mode_report(rows, "pure")
+        results = part_report(rows)
         self.assertEqual(results["clean"], {"passed": 1, "total": 2})
         self.assertEqual(results["perturbed"], {"passed": 3, "total": 6})
         self.assertEqual(results["variant_failures_after_clean_pass"], {"passed": 1, "total": 3})
@@ -245,8 +246,7 @@ class HouseholdTests(unittest.TestCase):
     def test_broken_output_is_recorded_with_no_credit_and_next_case_still_runs(self):
         bad = '{"参数":"</script>未结束'
         agent = Mock(model="unit")
-        agent.propose.side_effect = [InvalidPlan(bad), InvalidPlan(bad),
-                                     choice("音量", "设为", "17"), choice("音量", "设为", "17")]
+        agent.propose.side_effect = [InvalidPlan(bad), choice("音量", "设为", "17")]
         with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
             cli.main(["--sample-catalog", "--part", "daily", "--only", "GAP007", "PAIR001",
                       "--model", "unit", "--out-dir", str(self.tmp)])

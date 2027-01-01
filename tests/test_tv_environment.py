@@ -39,15 +39,15 @@ class EnvironmentTests(unittest.TestCase):
     def send(self, name, **args):
         return self.env.remote(dict(name=name, args=args))
 
-    def say(self, text, plan, mode="pure"):
+    def say(self, text, plan):
         self.model.propose.return_value = plan
-        return self.env.converse({"text": text, "mode": mode})["trace"]
+        return self.env.converse({"text": text})["trace"]
 
-    def test_adapters_and_remote_share_one_tv_and_one_history(self):
+    def test_model_and_remote_share_one_tv_and_one_history(self):
         self.assertIs(Session, TVEnvironment)
         self.send("set_volume", level=32)
         one = self.say("音量加三", choice("音量", "增加", "3"))
-        two = self.say("现在音量是多少？", choice("音量", "查询状态"), "guarded")
+        two = self.say("现在音量是多少？", choice("音量", "查询"))
         self.assertEqual((one["initial"]["volume"], two["reply"]), (32, "音量 35"))
         self.assertEqual(self.env.user_history, ["音量加三", "现在音量是多少？"])
         self.assertEqual(self.env.history[-1]["content"], two["reply"])
@@ -56,7 +56,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.tv.tv.volume, 35)
         self.assertEqual([e["source"] for e in self.env.events], ["remote", "model", "model", "remote"])
 
-    def test_adapter_injection_is_local_and_uses_the_same_device_and_previews(self):
+    def test_adapter_injection_is_local_and_uses_the_same_device(self):
         custom = Mock()
         custom.propose.return_value = {"plan": {"value": 42}}
         custom.bind.return_value = Command("set_volume", {"level": 42})
@@ -65,15 +65,19 @@ class EnvironmentTests(unittest.TestCase):
         trace = experiment.converse({"text": "音量42"})["trace"]
         self.assertEqual(trace["initial"]["brightness"], 70)
         self.assertEqual(self.tv.tv.volume, 42)
-        self.assertNotEqual(self.env.adapters["pure"], custom)
-        self.assertIs(self.env.adapters["guarded"], experiment.adapters["guarded"])
-        self.model.propose.return_value = choice("音量", "设为", "20")
-        other = experiment.converse({"text": "把音量调到20", "mode": "guarded"})["trace"]
-        self.assertEqual(other["result"], "done")
-        experiment.compare({"comparison_id": other["comparison_id"], "kind": "replan"})
+        self.assertIsNot(self.env.adapter, custom)
+        self.assertIs(experiment.adapter, custom)
+        custom.review.side_effect = Unavailable("实验未放行")
+        custom.bind.return_value = Command("set_volume", {"level": 31})
+        blocked = experiment.converse({"text": "音量31"})["trace"]
+        self.assertEqual((blocked["stage"], blocked["receipt"]["code"]), ("review", "review_blocked"))
+        self.assertEqual(self.tv.tv.volume, 42)
         self.assertEqual(custom.propose.call_count, 2)
+        self.say("音量20", choice("音量", "设为", "20"))
         self.assertEqual(self.tv.tv.volume, 20)
         self.assertEqual(len(experiment.events), 3)
+        with self.assertRaises(BadArguments):
+            TVEnvironment(self.tv, self.model, adapters={"guarded": custom})
 
     def test_observations_follow_focus_content_and_time(self):
         self.send("navigate", page="movies")
@@ -97,10 +101,9 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual((active["playing"]["position"], active["playing"]["duration"]), (7, 120))
         self.assertEqual((active["muted"], active["sleep_remaining_seconds"]), (True, 113))
         self.env.configure({"observation": "full"})
-        for mode in ("pure", "guarded"):
-            text = self.say("现在音量是多少？", choice("音量", "查询"), mode)["observation"]
-            for expected in ("定时剩余秒=113", "进度秒=7", "音量=25", "亮度=65", "Wi-Fi=true", "画面模式="):
-                self.assertIn(expected, text)
+        text = self.say("现在音量是多少？", choice("音量", "查询"))["observation"]
+        for expected in ("定时剩余秒=113", "进度秒=7", "音量=25", "亮度=65", "Wi-Fi=true", "画面模式="):
+            self.assertIn(expected, text)
         self.send("navigate", page="guide")
         self.assertIsNone(self.env.observe()["focus"])
         with self.assertRaises(BadArguments):
@@ -118,42 +121,28 @@ class EnvironmentTests(unittest.TestCase):
         self.env.converse({"text": "音量18"})
         self.assertEqual(self.tv.tv.volume, 18)
 
-    def test_only_projected_messages_reach_both_model_adapters(self):
+    def test_only_projected_messages_reach_the_model(self):
         self.env.agent = agent.LocalAgent(1)
         self.env.configure({"observation": "full", "history": "user"})
         answer = {"choices": [{"message": {"content": json.dumps(choice("音量", "设为", "27")["plan"])}}]}
         with patch.object(self.env.agent, "_request", return_value=answer) as request:
-            for mode in ("pure", "guarded"):
-                first = self.env.converse({"text": "多少？", "mode": mode})
-                self.assertFalse(first["trace"]["input_history"])
-                tr = self.env.converse({"text": "调到27", "mode": mode})["trace"]
-                messages = request.call_args.args[1]["messages"]
-                self.assertEqual(messages[1:-1], [{"role": "user", "content": "多少？"}])
-                self.assertEqual(tr["input_history"], messages[1:-1])
-                self.assertNotIn(first["reply"], [m["content"] for m in messages])
-                self.assertNotIn("assistant", [m["role"] for m in messages])
-        self.assertEqual(request.call_count, 4)
+            first = self.env.converse({"text": "多少？"})
+            self.assertFalse(first["trace"]["input_history"])
+            tr = self.env.converse({"text": "调到27"})["trace"]
+            messages = request.call_args.args[1]["messages"]
+            self.assertEqual(messages[1:-1], [{"role": "user", "content": "多少？"}])
+            self.assertEqual(tr["input_history"], messages[1:-1])
+            self.assertNotIn(first["reply"], [m["content"] for m in messages])
+            self.assertNotIn("assistant", [m["role"] for m in messages])
+        self.assertEqual(request.call_count, 2)
 
-    def test_review_keeps_previous_target_without_feeding_old_numbers_to_model(self):
-        self.env.agent = agent.LocalAgent(1)
-        def reply(target):
-            plan = choice(target, "降低", "5")["plan"]
-            return {"choices": [{"message": {"content": json.dumps(plan)}}]}
-
-        for target, history, allowed in (("音量", "clarify", True), ("亮度", "clarify", False),
-                                        ("音量", "none", False)):
-            with self.subTest(target=target, history=history):
-                self.env.reset()
-                self.env.configure({"history": history})
-                self.send("set_volume", level=40)
-                with patch.object(self.env.agent, "_request", side_effect=[reply(target), reply("音量")]) as request:
-                    first = self.env.converse({"text": target + "减小五格", "mode": "guarded"})
-                    follow = self.env.converse({"text": "再减五格", "mode": "guarded"})
-                self.assertTrue(first["ok"])
-                self.assertEqual(follow["ok"], allowed)
-                self.assertEqual(self.tv.tv.volume, 30 if allowed else first["state"]["volume"])
-                self.assertEqual(follow["trace"]["input_history"], [])
-                self.assertEqual(request.call_args.args[1]["messages"][1:-1], [])
+    def test_history_none_excludes_even_a_real_clarification(self):
+        self.env.configure({"history": "none"})
+        self.say("减小五格", choice("其它", "追问", "哪一项？"))
+        tr = self.say("音量", choice("音量", "降低", "5"))
+        self.assertEqual(tr["input_history"], [])
+        self.assertEqual(self.model.propose.call_args.args[2], [])
+        self.assertEqual(self.env.user_history, ["减小五格", "音量"])
 
     def test_error_receipts_are_not_clarifications(self):
         self.env.configure({"history": "user"})
@@ -175,10 +164,10 @@ class EnvironmentTests(unittest.TestCase):
         tools = self.env.tools()
         self.assertEqual(set(tools), set(TOOLS))
         self.assertEqual({k for k, v in tools.items() if not v["legacy"]}, {"set_picture", "seek"})
-        for schema in (model_tools.RESPONSE_FORMAT, agent.schema(agent.TOOLS), agent.schema(agent.READ_TOOLS)):
-            names = json.dumps(schema, ensure_ascii=False)
-            for label in ("画面模式", "播放比例", "绝对跳转", "set_picture", "seek"):
-                self.assertNotIn(label, names)
+        self.assertEqual(len(tools), 24)
+        names = json.dumps(model_tools.RESPONSE_FORMAT, ensure_ascii=False)
+        for label in ("画面模式", "播放比例", "绝对跳转", "set_picture", "seek"):
+            self.assertNotIn(label, names)
         self.send("watch", id="spring")
         self.send("pause")
         for branch in tools["set_picture"]["arguments"]["oneOf"]:
@@ -189,11 +178,9 @@ class EnvironmentTests(unittest.TestCase):
         self.send("seek", position=34)
         self.now += 5
         self.assertEqual(self.env.observe()["playing"]["position"], 34)
-        for mode, target in (("pure", "tv_demo.television.model_tools.resolve"),
-                             ("guarded", "tv_demo.television.session.resolve")):
-            with patch(target, return_value=Command("seek", {"position": 2})):
-                rejected = self.say("跳转", choice("播放", "快进", "5"), mode)
-            self.assertEqual((rejected["receipt"]["code"], rejected["changes"]), ("unsupported", {}))
+        with patch.object(model_tools, "resolve", return_value=Command("seek", {"position": 2})):
+            rejected = self.say("跳转", choice("播放", "快进", "5"))
+        self.assertEqual((rejected["receipt"]["code"], rejected["changes"]), ("unsupported", {}))
 
     def test_device_checks_and_results_are_distinct(self):
         initial = self.env.state()
@@ -213,8 +200,8 @@ class EnvironmentTests(unittest.TestCase):
         invalid = self.env.converse({"text": "电视"})
         self.assertEqual(invalid["receipt"]["code"], "invalid_format")
         self.model.propose.side_effect = None
-        blocked = self.say("不要关机", choice("电源", "关机"), "guarded")
-        self.assertEqual(blocked["receipt"]["code"], "review_blocked")
+        blocked = self.say("调高音量", choice("音量", "增加", "199"))
+        self.assertEqual(blocked["receipt"]["code"], "invalid_arguments")
         self.assertEqual(self.env.state(), initial)
         self.assertFalse(self.prefs.exists())
 
@@ -278,14 +265,13 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.tv.tv.volume, 12)
         self.assertEqual(self.env.profile.history, "user")
         self.assertEqual(self.env.user_history, ["把声音调到12"])
-        self.assertFalse(self.env._previews)
         self.env.reset()
         self.assertFalse(self.env.events)
         self.assertEqual((self.env.state()["page"], self.tv.tv.volume), ("home", 25))
         self.assertIsNone(self.tv.sleep_at)
         self.assertEqual(self.prefs.read_bytes(), disk)
 
-    def test_long_sessions_bound_previews_without_losing_previous_channel(self):
+    def test_long_sessions_bound_history_without_losing_previous_channel(self):
         self.tv.preferences = None
         first, second = list(self.tv.catalog.channels.values())[:2]
         self.send("switch_channel", channel=first.name)
@@ -293,7 +279,8 @@ class EnvironmentTests(unittest.TestCase):
         for value in range(80):
             self.say("音量 " + str(value), choice("音量", "设为", str(value)))
         self.assertEqual(len(self.env.events), 20)
-        self.assertEqual(len(self.env._previews), 20)
+        self.assertEqual(len(self.env.user_history), 20)
+        self.assertEqual(self.env.user_history[0], "音量 60")
         copy = self.env.snapshot().tv
         self.assertEqual(len(copy.tv.mutation_log), 1)
         copy.apply(Command("return_channel", {}))
@@ -314,7 +301,7 @@ class EnvironmentTests(unittest.TestCase):
         with self.env.record(stream) as snapshot:
             self.env.configure({"observation": "compact", "history": "user"})
             self.env.focus({"id": "sintel"})
-            self.say("别关机", choice("电源", "关机"), "guarded")
+            self.say("别关机", choice("电源", "关机", "无效参数"))
             self.send("watch", genre="动画")
             self.env.signal(dict(id=self.tv.movie, serial=self.tv.media_serial, signal="playing", width=720, height=480))
             self.env.checkpoint(dict(id=self.tv.movie, serial=self.tv.media_serial, position=14.2))

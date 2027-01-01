@@ -16,9 +16,7 @@ class Snapshot:
 
     @classmethod
     def capture(cls, env):
-        # Comparison handles belong to the original session, never to a copy.
-        entries = tuple({k: v for k, v in e.items()
-                         if k not in ("comparison_id", "comparison", "replan")} for e in env.events)
+        entries = tuple(env.events)
         return cls(env.tv.preview_at(env.tv.clock()), env.profile, deepcopy(entries))
 
     def events(self):
@@ -59,8 +57,7 @@ def replay(environment, snapshot, lines):
             before = trial.state()
             if "before" in row and before != row["before"]:
                 raise ValueError("回放初态与记录不同")
-            event = {k: v for k, v in trace.items() if k not in (
-                "comparison_id", "comparison", "replan", "reception", "receipt", "changes")}
+            event = {k: v for k, v in trace.items() if k not in ("reception", "receipt", "changes")}
             event.update(preview=True, model_calls=0)
             status, reply = trace["result"], trace["reply"]
             if status in ("done", "ask", "hold") and not trace.get("info"):

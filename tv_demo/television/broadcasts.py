@@ -9,9 +9,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
+import unicodedata
 from urllib.parse import urlsplit
 
-from tv_demo.runtime.tv_policy import compact
+
+def compact(label: str) -> str:
+    """Normalise a catalogue label or dial entry for an exact lookup."""
+    return "".join(unicodedata.normalize("NFKC", label).split()).lower()
 
 
 @dataclass(frozen=True)

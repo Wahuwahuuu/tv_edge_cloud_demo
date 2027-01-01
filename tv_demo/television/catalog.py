@@ -7,13 +7,15 @@ import math
 from pathlib import Path
 from typing import Optional, Union
 
-from tv_demo.runtime.tv_policy import channel_id, compact
 from tv_demo.simulator.tv_state import OFFLINE_EPG
-from .broadcasts import Station
-from .channel_review import ChannelNames
+from .broadcasts import Station, compact
 
 
-# Alternate catalogue labels, shared by search, the remote and both model modes.
+EPG_LABELS = {compact(label): item["channel_name"] for item in OFFLINE_EPG
+              for label in (item["channel_name"], *item["aliases"])}
+
+
+# Alternate catalogue labels, shared by search, the remote and the model binder.
 # Only complete media labels are looked up, never sentences or substrings.
 GENRE_ALIASES = {"动画片": "动画", "动漫": "动画", "纪录片": "纪实", "纪实片": "纪实",
                  "儿童片": "少儿", "体育": "运动", "旅游": "旅行"}
@@ -179,7 +181,7 @@ class Catalog:
         self.items = {}
         self.genre_labels = {}
         self.channels = {}
-        self.channel_names = None
+        self.channel_aliases = {}
         directory.mkdir(exist_ok=True, parents=True)
         self.discover()
 
@@ -204,9 +206,23 @@ class Catalog:
                 if self.stations and cid in PLAYLISTS:
                     number, label = PLAYLISTS[cid]
                 self.channels[cid] = Channel(cid, label, number, valid)
-        if self.channel_names is None or len(self.channels) != previous_channels:
-            self.channel_names = ChannelNames(self)
+        if not self.channel_aliases or len(self.channels) != previous_channels:
+            self.channel_aliases = self._aliases()
         return len(self.items) - before
+
+    def _aliases(self):
+        """Expose dial labels for the picker without interpreting an utterance."""
+        channels = (*self.stations, *self.channels.values())
+        aliases = {ch.id: list(getattr(ch, "aliases", ())) for ch in channels}
+        known = {compact(label).replace("-", "") for ch in channels
+                 for label in (ch.name, *aliases[ch.id])}
+        for label in EPG_LABELS:
+            if label.replace("-", "") not in known:
+                channel = self.channel(label)
+                if channel:
+                    aliases[channel.id].append(label)
+                    known.add(label.replace("-", ""))
+        return aliases
 
     def add_file(self, path):
         if not path.is_file() or path.is_symlink() or path.name.startswith("."):
@@ -262,13 +278,14 @@ class Catalog:
                 break
         if dial.removesuffix("+").isdecimal():
             value = dial.lstrip("0") or "0"
+        key = compact(value)
+        exact = EPG_LABELS.get(key, key)
         if self.stations:
-            exact = channel_id(value)
             for station in self.stations:
                 if station.matches(value) or exact == station.name:
                     return station
         for ch in self.channels.values():
-            if value in (ch.id, ch.number, ch.name) or (not self.stations and channel_id(value) == ch.name):
+            if value in (ch.id, ch.number, ch.name) or (not self.stations and exact == ch.name):
                 return ch
         return None
 
@@ -297,7 +314,7 @@ class Catalog:
                 upcoming.append({"id": key, "start": cursor})
                 cursor += self.items[key].seconds
             rows.append({"channel_id": ch.id, "name": ch.name, "number": ch.number, "group": "本地轮播",
-                         "aliases": self.channel_names.aliases[ch.id], "upcoming": upcoming, **current})
+                         "aliases": self.channel_aliases[ch.id], "upcoming": upcoming, **current})
         return rows
 
     def public(self):

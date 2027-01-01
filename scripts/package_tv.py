@@ -24,10 +24,8 @@ LAUNCHERS = {
 # Keep local experiments, other launchers and untracked files out of a distribution.
 MODULES = {
     "tv_demo": "__init__ __main__",
-    "tv_demo/context": "__init__ context_adapter",
-    "tv_demo/runtime": "__init__ agent_runtime tv_policy",
     "tv_demo/simulator": "__init__ tools tv_state",
-    "tv_demo/television": "__init__ agent assistant broadcasts catalog channel_review desktop device live_stream "
+    "tv_demo/television": "__init__ agent assistant broadcasts catalog desktop device live_stream "
                           "model_tools observation receipt server session tools trajectory weather",
 }
 APP_FILES = ("Info.plist", "Resources/Television.icns", "_CodeSignature/CodeResources", "MacOS/SparkLabTV")

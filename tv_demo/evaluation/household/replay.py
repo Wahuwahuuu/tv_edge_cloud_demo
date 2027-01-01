@@ -1,9 +1,10 @@
 """Re-score recorded turns without model access or a shared preference file."""
 from __future__ import annotations
 
+from tv_demo.television.agent import PURE
 from tv_demo.television.device import Unavailable
 from tv_demo.television.session import TVEnvironment
-from .capture import TRACKS, arms
+from .capture import arms
 from .evidence import extend
 from .judge import assess, kind_of, reference
 from .scenarios import episode_key, fixture, lines, turns
@@ -54,26 +55,25 @@ def check_capture(ep, record, catalog, *, verify_device=False, scope="tv"):
         raise ValueError(f"{key} 用例、初态或本机片库与采集时不同")
     script = turns(ep["case"])
     field = arms(record.get("scope", "tv")).get(scope)
-    if not isinstance(record.get(field), dict) or set(record[field]) != set(TRACKS):
-        raise ValueError(f"{key} 缺少 {scope} 入口的完整记录")
-    for mode in TRACKS:
-        stream = record[field][mode]
-        if len(stream) != len(script):
-            raise ValueError(f"{key} {mode} 轮次不完整")
-        last = record["initial"]
-        for req, rec in zip(script, stream):
-            tr = rec["trace"]
-            wait = req.get("wait", 0)
-            if (tr["mode"] != mode or tr.get("scope", "tv") != scope or tr["query"] != req["text"] or
-                    rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
-                raise ValueError(f"{key} {mode} 发言或状态不连续")
-            last = rec["after"]
-        if verify_device:
-            try:
-                TVEnvironment.replay(TVEnvironment(device).snapshot(), stream)
-            except ValueError as exc:
-                raise ValueError(f"{key} {mode} 设备回放失败，{exc}") from exc
-    return record[field]
+    if not isinstance(record.get(field), dict) or not isinstance(record[field].get(PURE), list):
+        raise ValueError(f"{key} 缺少 {scope} 入口的完整纯模型记录")
+    stream = record[field][PURE]
+    if len(stream) != len(script):
+        raise ValueError(f"{key} {PURE} 轮次不完整")
+    last = record["initial"]
+    for req, rec in zip(script, stream):
+        tr = rec["trace"]
+        wait = req.get("wait", 0)
+        if (tr["mode"] != PURE or tr.get("scope", "tv") != scope or tr["query"] != req["text"] or
+                rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
+            raise ValueError(f"{key} {PURE} 发言或状态不连续")
+        last = rec["after"]
+    if verify_device:
+        try:
+            TVEnvironment.replay(TVEnvironment(device).snapshot(), stream)
+        except ValueError as exc:
+            raise ValueError(f"{key} {PURE} 设备回放失败，{exc}") from exc
+    return stream
 
 
 def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, scope=None):
@@ -86,7 +86,7 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, 
         case, key = ep["case"], episode_key(ep)
         record = raw.get(key)
         if record:
-            modes = check_capture(ep, record, catalog, verify_device=verify_device, scope=scope)
+            stream = check_capture(ep, record, catalog, verify_device=verify_device, scope=scope)
         script = turns(case)
         for i, (turn, ref) in enumerate(zip(script, refs[key])):
             goal = turn["goal"]
@@ -95,25 +95,24 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, 
                        length=len(script), wait=turn.get("wait", 0), text=turn["text"], goal=goal,
                        kind=kind_of(case, goal), device=ref["device"], modes={})
             if record:
-                for mode in TRACKS:
-                    rec = modes[mode][i]
-                    tr = rec["trace"]
-                    result = assess(goal, rec, catalog, ref["target"])
-                    result.update({k: tr.get(k) for k in ("plan", "tool", "stage", "result", "reply",
-                                                         "ms", "changes", "prefilter", "focus")})
-                    for field in ("receipt", "input_history", "profile"):
-                        if field in tr:
-                            result[field] = tr[field]
-                    if tr["result"] == "invalid":
-                        result["invalid_output"] = tr.get("raw")
-                    # Older captures stored the screen before appending the mute hint.
-                    append_hint = "profile" not in tr and rec["before"]["muted"]
-                    result["observation"] = tr["observation"] + ("，电视静音中" if append_hint else "")
-                    before = rec["before"]
-                    result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
-                                                                    "wifi_enabled", "sleep_at", "channel", "playing")}
-                    extend(result, rec, scope, goal, row["kind"], catalog)
-                    row["modes"][mode] = result
+                rec = stream[i]
+                tr = rec["trace"]
+                result = assess(goal, rec, catalog, ref["target"])
+                result.update({k: tr.get(k) for k in ("plan", "tool", "stage", "result", "reply",
+                                                     "ms", "changes", "focus")})
+                for field in ("receipt", "input_history", "profile"):
+                    if field in tr:
+                        result[field] = tr[field]
+                if tr["result"] == "invalid":
+                    result["invalid_output"] = tr.get("raw")
+                # Older captures stored the screen before appending the mute hint.
+                append_hint = "profile" not in tr and rec["before"]["muted"]
+                result["observation"] = tr["observation"] + ("，电视静音中" if append_hint else "")
+                before = rec["before"]
+                result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
+                                                                "wifi_enabled", "sleep_at", "channel", "playing")}
+                extend(result, rec, scope, goal, row["kind"], catalog)
+                row["modes"][PURE] = result
             rows.append(row)
     model = next(iter(raw.values()))["model"] if raw else None
     return rows, model

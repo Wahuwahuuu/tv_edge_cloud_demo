@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from tv_demo.television import agent, model_tools
+from tv_demo.television import model_tools
 from tv_demo.television.catalog import Catalog, LINEUP, PROGRAMMES
 from tv_demo.television.device import Command, Television, Unavailable
 from tv_demo.television.server import new_server
@@ -30,9 +30,9 @@ class TVServices(unittest.TestCase):
     def remote(self, name, **args):
         return self.session.remote({"name": name, "args": args})
 
-    def say(self, query, feature, action, arg="", mode="pure"):
+    def say(self, query, feature, action, arg=""):
         self.model.propose.return_value = {"plan": {"功能": feature, "操作": action, "参数": arg}}
-        return self.session.converse({"text": query, "mode": mode})
+        return self.session.converse({"text": query})
 
     def test_sleep_timer_does_not_turn_off_early_or_repeat(self):
         self.remote("watch", id="spring")
@@ -124,30 +124,17 @@ class TVServices(unittest.TestCase):
 
     def test_only_the_returned_plan_selects_the_tool_in_pure_mode(self):
         # A model mistake must be observable, even when the input mentions a different tool.
-        with patch.object(agent, "inspect_request", side_effect=AssertionError), \
-                patch("tv_demo.television.session.authorize", side_effect=AssertionError):
-            r = self.say("打开直播", "电源", "定时关机", "1小时")
-            self.assertEqual(r["state"]["sleep_at"], self.now + 3600)
-            r = self.say("取消定时关机", "直播", "打开直播")
-            self.assertEqual(r["state"]["playing"]["mode"], "live")
-            self.assertEqual(r["state"]["sleep_at"], self.now + 3600)
+        r = self.say("打开直播", "电源", "定时关机", "1小时")
+        self.assertEqual(r["state"]["sleep_at"], self.now + 3600)
+        r = self.say("取消定时关机", "直播", "打开直播")
+        self.assertEqual(r["state"]["playing"]["mode"], "live")
+        self.assertEqual(r["state"]["sleep_at"], self.now + 3600)
         self.assertEqual(self.model.propose.call_count, 2)
 
-    def test_guarded_rejects_wrong_time_and_wrong_channel_without_repair(self):
-        for query, action, param in (
-                ("半小时后关机", "定时关机", "2小时"), ("不要半小时后关机", "定时关机", "半小时"),
-                ("半小时后关机", "关机", ""), ("半小时后关机", "取消定时关机", ""),
-                ("等家里没人了再关机", "关机", ""),
-                ("把卧室灯半小时后关机", "定时关机", "半小时")):
-            with self.subTest(query=query):
-                r = self.say(query, "电源", action, param, "guarded")
-                self.assertFalse(r["ok"])
-                self.assertEqual(r["trace"]["changes"], {})
-        for q in ("切到CCTV-6", "打开直播节目单", "不要看直播"):
-            self.assertFalse(self.say(q, "直播", "打开直播", mode="guarded")["ok"])
-        self.assertTrue(self.say("半小时后关机", "电源", "定时关机", "半小时", "guarded")["ok"])
-        self.assertTrue(self.say("等十分钟再关机", "电源", "定时关机", "10分钟", "guarded")["ok"])
-        self.assertTrue(self.say("取消定时关机", "电源", "取消定时关机", mode="guarded")["ok"])
+    def test_schedule_and_cancel_use_typed_durations(self):
+        self.assertTrue(self.say("半小时后关机", "电源", "定时关机", "半小时")["ok"])
+        self.assertTrue(self.say("等十分钟再关机", "电源", "定时关机", "10分钟")["ok"])
+        self.assertTrue(self.say("取消定时关机", "电源", "取消定时关机")["ok"])
 
     def test_tune_works_immediately_guide_is_browse_only(self):
         result = self.say("打开直播节目单", "直播", "打开直播节目单")
@@ -161,16 +148,18 @@ class TVServices(unittest.TestCase):
         self.now += 5
         self.assertNotEqual(self.remote("play_live")["state"]["channel"], first["channel"])
 
-    def test_comparison_has_a_private_clock_and_tuner(self):
+    def test_replay_has_a_private_clock_and_tuner(self):
         self.remote("set_sleep_timer", minutes=10)
+        snapshot = self.session.snapshot()
         first = self.say("随便打开一个直播", "直播", "打开直播")
         rng = self.tv.tuner.getstate()
         self.now += 5
         self.remote("cancel_sleep_timer")
-        compare = self.session.compare({"comparison_id": first["trace"]["comparison_id"]})["comparison"]
-        self.assertEqual(compare["reply"], first["reply"])
-        self.assertEqual(compare["initial"]["sleep_at"], first["state"]["sleep_at"])
-        self.assertEqual(compare["at"], self.now - 5)
+        copy = Session.replay(snapshot, [first["trace"]])
+        self.assertEqual(copy.events[0]["reply"], first["reply"])
+        self.assertEqual(copy.state()["sleep_at"], first["state"]["sleep_at"])
+        self.assertEqual(copy.state()["time"], self.now - 5)
+        self.model.propose.assert_called_once()
         self.assertIsNone(self.tv.sleep_at)
         self.assertEqual(self.tv.tuner.getstate(), rng)
 
@@ -205,15 +194,15 @@ class TVServices(unittest.TestCase):
                              ("1分钟", 1), ("720分钟", 720)):
             self.assertEqual(model_tools.duration_minutes(raw), minutes)
 
-    def test_guarded_schema_only_offers_the_selected_operations(self):
-        subset = {"直播": "打开直播", "电源": "定时关机"}
-        for first in (True, False):
-            fmt = agent.schema(subset, action_first=first)
-            options = fmt["json_schema"]["schema"]["oneOf"]
-            self.assertEqual(len(options), 2)
-            for b in options:
-                fields = b["properties"]
-                feature, = fields["功能"]["enum"]
-                self.assertEqual(fields["操作"]["enum"], [subset[feature]])
-                self.assertEqual(next(iter(fields)), "操作" if first else "功能")
-        self.assertIn(("直播", "播放直播"), model_tools.ARGUMENTS)
+    def test_structured_menu_matches_the_fixed_binding_table(self):
+        fmt = model_tools.RESPONSE_FORMAT["json_schema"]
+        self.assertTrue(fmt["strict"])
+        pairs = set()
+        for branch in fmt["schema"]["oneOf"]:
+            fields = branch["properties"]
+            self.assertEqual(list(fields), ["操作", "功能", "参数"])
+            self.assertEqual(branch["required"], list(fields))
+            self.assertFalse(branch["additionalProperties"])
+            pairs.update((key, action) for key in fields["功能"]["enum"] for action in fields["操作"]["enum"])
+        self.assertEqual(pairs, set(model_tools.ARGUMENTS))
+        self.assertIn(("直播", "播放直播"), pairs)

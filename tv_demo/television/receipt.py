@@ -1,7 +1,7 @@
 """Business completion is separate from accepting a device command."""
 
 FAILURES = {"format": "invalid_format", "connection": "offline", "state": "stale",
-            "arguments": "invalid_arguments", "rules": "review_blocked", "device": "unavailable"}
+            "arguments": "invalid_arguments", "review": "review_blocked", "device": "unavailable"}
 SIGNALS = {"tuning": "connecting", "waiting": "buffering", "portal": "external",
            "unlock": "needs_confirmation", "unsupported": "unsupported", "offline": "network_offline",
            "playing": "playing", "pending": "opening"}

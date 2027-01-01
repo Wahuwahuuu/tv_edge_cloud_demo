@@ -229,7 +229,9 @@ async function ask(text, weatherId) {
       assistant(false);
       return showDrawer('weather',tr);
     }
-    message(reply, text, !data.ok, tr.info ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
+    const unverified = tr.info?.kind==='chat' && tr.route?.intent!=='问候' && data.ok;
+    message(reply, unverified ? '未联网核实 · '+text : text, !data.ok,
+      tr.info ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
     manualChoices(tr);
   } catch (e) { problem(e); }

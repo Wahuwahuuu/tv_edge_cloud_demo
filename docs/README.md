@@ -2,9 +2,20 @@
 
 Windows、Linux、macOS 的启动入口、模型目录与迁移包见[跨平台运行指南](跨平台运行.md)。
 
-[运行指南](../README.md) · [进度看板](../进度看板.md) · [项目计划书](../项目计划书.md) · [兼容旧命令](#兼容旧命令)
+[中文首页](../README.zh-CN.md) · [评测与回放](评测与回放.md) · [进度看板](../进度看板.md) · [项目计划书](../项目计划书.md) · [兼容旧命令](#兼容旧命令)
 
-在仓库根目录用 `python3 -m tv_demo --help` 查看命令。用 `python3 -B -m tv_demo tv --open` 打开[交互电视](电视使用与开发.md)。电视与实验入口共用底层设备工具和写前门控，模型调用及界面各自独立。
+在仓库根目录用 `python3 -m tv_demo --help` 查看命令。用 `python3 -B -m tv_demo tv --open` 打开[交互电视](电视使用与开发.md)。交互电视和家庭指令评测共用电视环境。旧版语义评测的写前门控见[写入策略](评测与回放.md#写入策略)。
+
+## 项目目录
+
+| 目录 | 放什么 |
+|---|---|
+| [tv_demo/](../tv_demo/) | [交互电视](../tv_demo/television/)、[旧版演示](../tv_demo/apps/)、[运行与门控](../tv_demo/runtime/)、[模拟电视与工具](../tv_demo/simulator/)、[上下文](../tv_demo/context/)、[评测与报告](../tv_demo/evaluation/) |
+| [cases/](../cases/) 与 [tests/](../tests/) | 前者是计分用例及留出规范，后者是自动化测试和合成样本 |
+| [integrations/](../integrations/) | openJiuwen Rust 示例，预留 CANN 和实板接口 |
+| [configs/](../configs/) 与 [experiments/](../experiments/) | 发布配置、模型配置与实验目录 |
+| [scripts/](../scripts/) 与 [docs/](README.md) | 维护脚本、目录指南、技术决策和可共享的报告 |
+| `outputs/` | 本地运行结果、原始计划和历史实测包，Git 忽略 |
 
 ## 原有文件去哪了
 

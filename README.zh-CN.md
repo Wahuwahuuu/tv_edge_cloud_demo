@@ -1,0 +1,78 @@
+# <img src="tv_demo/television/web/logo.svg" width="24" alt=""> SparkLabTV
+
+[English](README.md) · **简体中文**
+
+SparkLabTV 是一台运行在电脑上的模拟电视，用来开发和测试本地电视助手。试着让助手放一部电影，再用屏幕遥控器暂停。两次操作会出现在同一份记录里，方便对照模型的选择和电视的实际反应。
+
+[下载最新正式版](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/latest) · [从源码运行](#从源码运行) · [运行评测](#运行评测)
+
+![SparkLabTV 影院首页，展示《最后的能量》、精选电影和电视直播](docs/images/sparklabtv-home.jpg)
+
+*SparkLabTV v0.2.0 首页。主画面裁自 Blender Studio 的 [《CHARGE》](https://commons.wikimedia.org/wiki/File:Charge_-_Blender_Open_Movie-full_movie.webm)，叠加了电视界面，原作采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。*
+
+## 快速开始
+
+当前正式版是 [**v0.1.0**](https://github.com/Wahuwahuuu/tv_edge_cloud_demo/releases/tag/v0.1.0)。这里展示的是即将发布的 [v0.2.0](docs/releases/v0.2.0.md)。想提前体验新版，可以[从源码运行](#从源码运行)。
+
+每个平台包都包含 **Qwen3-0.6B**、llama.cpp、29 部节目和 14 个本地轮播频道。离线时也能看影片、用助手。收看网络直播和更新天气预报时需要联网。
+
+| 平台 | v0.2.0 压缩包 | 启动方式 |
+|---|---|---|
+| Windows 10/11 x64 | `SparkLabTV-v0.2.0-windows-x64.zip` · 1.95 GiB | 双击 `Windows.cmd` |
+| macOS 13.3+，Apple 芯片 | `SparkLabTV-v0.2.0-macos-arm64.zip` · 1.91 GiB | 双击 `macOS.command` |
+| Linux x64，推荐 Ubuntu 24.04 | `SparkLabTV-v0.2.0-linux-x64.zip` · 1.93 GiB | 执行 `sh Linux.sh` |
+
+解压后进入 `SparkLabTV` 文件夹，按上表启动。Windows 包已自带 Python，macOS 和 Linux 需要 Python 3.9 或更高版本。
+
+想把片库扩充到 54 部节目，可以下载三端通用的 `SparkLabTV-v0.2.0-media-extra.zip`（1.54 GiB）。先退出电视，把解压出的 MP4、JPG 和 JSON 文件复制到 `outputs/television/media/`，再打开电视即可。
+
+## 试试电视助手
+
+按 <kbd>/</kbd> 打开助手，输入一句话，按 <kbd>Enter</kbd> 发送。可以从下面几句开始。
+
+| 输入 | 可以观察什么 |
+|---|---|
+| 把音量调到18 | 音量条是否停在 18。 |
+| 放个动画片 | 助手从片库里选了哪一部。 |
+| 现在几点 | 助手的报时是否与电脑时钟一致。 |
+| 南京明天会下雨吗 | 确认城市后，查看明天的降水概率。 |
+
+用方向键浏览，<kbd>Enter</kbd> 确认，<kbd>Space</kbd> 暂停或继续，<kbd>Esc</kbd> 返回。
+
+浏览直播列表时，当前频道会继续播放，按确认键才会换台。离开直播页后，电视会将这一路直播静音保留约 20 秒，方便快速切回来。
+
+试过点播后，打开 **电视设置 → 开发者模式 → 操作记录**，可以看到模型选了哪个工具、电视是否接受请求，以及播放器有没有出画。
+
+## 从源码运行
+
+准备 Python 3.9 或更高版本，在仓库根目录运行以下命令。Windows 可将 `python3` 换成 `py -3`。
+
+```bash
+python3 -m tv_demo tv --doctor
+python3 -m tv_demo tv --open
+```
+
+第一条命令检查本机环境，第二条在浏览器里打开[电视首页](http://127.0.0.1:8767/)。刚克隆的仓库里没有影片。把一个 MP4 文件放进 `outputs/television/media/`，在 **片库 → 添加影片** 里查找新增影片即可。
+
+要启用助手，把 [Qwen](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/tree/main) 的 `Qwen3-0.6B-Q8_0.gguf` 放到 `outputs/television/models/`，将 [llama-server](https://github.com/ggml-org/llama.cpp) 加入 `PATH`，再重启电视。
+
+## 运行评测
+
+[家庭电视指令评测](cases/tv_household/README.md)涵盖日常指令、按台名和片名查找、连续对话。刚克隆的仓库就可以用内置节目目录测试模拟电视，无需准备模型和影片。
+
+```bash
+python3 -m unittest discover -v
+python3 -m tv_demo household --device-only --sample-catalog
+```
+
+本机模型就绪后，可以让两组测试从相同的电视状态出发，对比「仅控屏」与应用默认的「控屏与问答」。
+
+```bash
+python3 -m tv_demo household --scope both --sample-catalog --only READ003 READ025 DIA051
+```
+
+终端会输出 HTML 报告路径。打开「双入口对照」就能逐轮比较结果。
+
+## 更多文档
+
+[电视操作](docs/电视使用与开发.md) · [跨平台运行](docs/跨平台运行.md) · [电视直播](docs/电视直播.md) · [天气与联网](docs/助手联网.md) · [评测与回放](docs/评测与回放.md) · [节目来源](docs/节目来源.md) · [项目目录](docs/README.md)

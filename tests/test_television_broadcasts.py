@@ -56,7 +56,8 @@ class BroadcastTests(unittest.TestCase):
         self.assertEqual(self.catalog.channel("CCTV13").number, "13")
         self.assertEqual(self.catalog.channel("中央四套").id, "cctv4")
         self.assertEqual(self.catalog.channel("CCTV-15").name, "CCTV-15 音乐")
-        for arg in ("CCTV-18", "打开甘肃卫视", "https://example.invalid/test.m3u8", None, {}):
+        for arg in ("CCTV-18", "打开甘肃卫视", "切到25号频道", "25号频道吗",
+                    "https://example.invalid/test.m3u8", None, {}):
             with self.assertRaises(Unavailable):
                 self.remote("switch_channel", channel=arg)
 
@@ -92,6 +93,7 @@ class BroadcastTests(unittest.TestCase):
             for label in self.catalog.channel_names.aliases[channel.id]:
                 authorize(command, "请切换到" + label, [], None, self.catalog)
             for suffix in ("台", "号台", "频道", "号频道"):
+                self.assertEqual(self.catalog.channel(displayed + suffix), channel)
                 authorize(command, "请切换到" + displayed + suffix, [], None, self.catalog)
             for requested in channels:
                 text = "请切换到" + requested.name

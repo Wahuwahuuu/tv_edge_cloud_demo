@@ -8,12 +8,24 @@ private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayN
 // A desktop window for the same local TV. A browser or another window can
 // already own the service, so only terminate a process that we launched.
 final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+#if SPARKLABTV_LOCAL
+    private var home: URL?
+    private let profile: URL = {
+        if let path = ProcessInfo.processInfo.environment["SPARKLABTV_INTERACTION_HOME"], path.hasPrefix("/") {
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SparkLabTV-Interaction", isDirectory: true)
+    }()
+    private let lifetime = Pipe()
+#else
     private let home = URL(string: "http://127.0.0.1:8767/")!
+    private var launching = false
+#endif
     private var window: NSWindow!
     private var screen: WKWebView!
     private var provider: ProviderView?
     private var process: Process?
-    private var launching = false
     private let speech = LocalSpeech()
     private let label = NSTextField(labelWithString: "正在打开 \(appName)…")
 
@@ -47,6 +59,9 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         window.center()
         window.collectionBehavior = .fullScreenPrimary
         let config = WKWebViewConfiguration()
+#if SPARKLABTV_LOCAL
+        config.websiteDataStore = .nonPersistent()
+#endif
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self, name: "television")
         screen = WKWebView(frame: window.contentView!.bounds, configuration: config)
@@ -70,9 +85,66 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
             self?.screen.callAsyncJavaScript("window.tvSpeech(status, text)",
                 arguments: ["status": status, "text": text], in: nil, in: .page, completionHandler: nil)
         }
+#if SPARKLABTV_LOCAL
+        do { try startService() }
+        catch { showError("无法启动随附的电视服务，请检查应用是否完整。") }
+#else
         connect(0)
+#endif
     }
 
+#if SPARKLABTV_LOCAL
+    private func showError(_ text: String) {
+        screen.isHidden = true
+        label.stringValue = text
+        label.isHidden = false
+    }
+
+    private func startService() throws {
+        let job = Process(), output = Pipe()
+        let root = Bundle.main.resourceURL!.appendingPathComponent("TV", isDirectory: true)
+        let logs = profile.appendingPathComponent("logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let diagnostic = logs.appendingPathComponent("desktop.log")
+        FileManager.default.createFile(atPath: diagnostic.path, contents: nil)
+        let log = try FileHandle(forWritingTo: diagnostic)
+        job.executableURL = root.appendingPathComponent("python/bin/python3.12")
+        job.currentDirectoryURL = root
+        job.arguments = ["-I", "-S", "-B", "-u", root.appendingPathComponent("launch.py").path, profile.path]
+        job.standardInput = lifetime
+        job.standardOutput = output
+        job.standardError = log
+        job.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async { self?.showError("本机服务已退出，请重新打开 SparkLabTV。") }
+        }
+        try job.run()
+        process = job
+        try? log.close()
+        // The child chooses port 0 and announces its own bound address on stdout.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var pending = Data()
+            while true {
+                let part = output.fileHandleForReading.availableData
+                if part.isEmpty { return }
+                pending.append(part)
+                while let eol = pending.firstIndex(of: 10) {
+                    let line = String(decoding: pending[..<eol], as: UTF8.self)
+                    pending.removeSubrange(...eol)
+                    guard line.hasPrefix("电视主页 "),
+                          let address = line.dropFirst("电视主页 ".count).split(whereSeparator: { $0.isWhitespace }).first,
+                          let endpoint = URL(string: String(address)),
+                          endpoint.host == "127.0.0.1", endpoint.scheme == "http",
+                          endpoint.port != nil, endpoint.path == "/" else { continue }
+                    DispatchQueue.main.async {
+                        guard let self, self.home == nil, self.process?.isRunning == true else { return }
+                        self.home = endpoint
+                        self.screen.load(URLRequest(url: endpoint))
+                    }
+                }
+            }
+        }
+    }
+#else
     private func startService() throws {
         let job = Process()
         let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
@@ -116,6 +188,7 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
             }
         }.resume()
     }
+#endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         closeProvider()
@@ -160,6 +233,9 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         case "closeProvider": closeProvider()
         case "fullscreen": window.toggleFullScreen(nil)
         case "folder":
+#if SPARKLABTV_LOCAL
+            guard let home = home else { return }
+#endif
             // The running TV owns the effective directory, including --media.
             var request = URLRequest(url: home.appendingPathComponent("api/folder"))
             request.httpMethod = "POST"
@@ -177,7 +253,12 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         closeProvider()
         speech.cancel()
         if let job = process, job.isRunning {
+#if SPARKLABTV_LOCAL
+            job.terminationHandler = nil
+            try? lifetime.fileHandleForWriting.close()
+#else
             job.terminate()
+#endif
             job.waitUntilExit()
         }
     }

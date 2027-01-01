@@ -41,6 +41,8 @@ Use the arrow keys to browse, <kbd>Enter</kbd> to select, <kbd>Space</kbd> to pa
 
 In the live TV guide, move the pointer or focus to browse. Click a channel once to preview it on the left. Click the preview or double-click the channel to watch full screen. With a remote, press OK on a different channel to preview it, then press OK again to watch. The TV can keep one previous stream muted for up to 20 seconds for a quick return.
 
+Ask “你能播放什么动画片？” to look up actual titles. The read-only `search_library` tool groups episodes into shows. Playback accepts a partial title when it identifies one work. If several match, the TV offers names to choose from.
+
 Try the film request, then open **电视设置 → 开发者模式 → 操作记录** (Settings → Developer mode → Activity log). You can see which tool the model chose, whether the TV accepted the request, and whether the player displayed a frame.
 
 ## Run from source
@@ -53,6 +55,8 @@ python3 -m tv_demo tv --open
 ```
 
 The first command checks your setup. The second opens the TV at [127.0.0.1:8767](http://127.0.0.1:8767/). Put personal videos under the ignored `media_sensitive/` folder, for example `media_sensitive/Drama/Show/Season 1/S01E02.mp4`. The TV detects new files and shows them first, followed by the built-in collection from `outputs/television/media/`. Pass `--media PATH` to use just one folder. See [episodes, resume and batch compression](docs/电视使用与开发.md#自用片库).
+
+For local updates on Apple Silicon, [build the app separately from its model and media](docs/电视使用与开发.md#本机安装版与资源分开更新). The installed app reuses the same data folder across updates.
 
 **片库 → 添加影片 → 自动联网配图** enables optional posters, stills and title logos for personal movies and series. It starts off in a new profile. Lookups use the title and type with Cinemeta and Wikidata, then fetch images from MetaHub by public ID. Years are checked locally. Videos, frames, file paths and watch history stay on this device. [Artwork settings and local overrides](docs/电视使用与开发.md#自动联网配图)
 

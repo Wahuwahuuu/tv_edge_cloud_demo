@@ -59,13 +59,16 @@ def main():
     print(APP)
 
 
-def build_macos(app, arch, version="0.2.0"):
+def build_macos(app, arch, version="0.2.0", *, local_revision=None):
     """Build into a caller-owned directory so a release never replaces the user's application."""
     bin_dir = app / "Contents/MacOS"
     resources = app / "Contents/Resources"
     for d in (bin_dir, resources):
         d.mkdir(parents=True, exist_ok=True)
-    run("xcrun", "swiftc", "-swift-version", "5", "-target", arch+"-apple-macosx13.0",
+    local = local_revision is not None
+    minimum = "13.3" if local else "13.0"
+    flags = ("-D", "SPARKLABTV_LOCAL") if local else ()
+    run("xcrun", "swiftc", "-swift-version", "5", *flags, "-target", arch+"-apple-macosx"+minimum,
         "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift", SOURCE / "macos/ProviderView.swift",
         "-o", bin_dir / NAME)
     info = {
@@ -73,12 +76,15 @@ def build_macos(app, arch, version="0.2.0"):
         "CFBundleIdentifier": "local.tv-edge-cloud-demo.television",
         "CFBundlePackageType": "APPL", "CFBundleExecutable": NAME,
         "CFBundleIconFile": "Television.icns", "CFBundleShortVersionString": version,
-        "CFBundleVersion": "1", "LSMinimumSystemVersion": "13.0",
+        "CFBundleVersion": "1", "LSMinimumSystemVersion": minimum,
         "NSHighResolutionCapable": True,
         "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
         "NSMicrophoneUsageDescription": "按下语音键后，用麦克风接收电视指令。",
         "NSSpeechRecognitionUsageDescription": "仅用本机中文识别将语音转换为电视指令。",
     }
+    if local:
+        info.update(CFBundleIdentifier="local.sparklabtv.interaction", CFBundleVersion="9",
+                    SparkLabTVRevision=local_revision)
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     icon(resources / "Television.icns")
     run("codesign", "--force", "--sign", "-", app)

@@ -12,19 +12,19 @@ SparkLabTV 是一台运行在电脑上的模拟电视，用来开发和测试本
 
 ## 快速开始
 
-当前正式版是 [**v0.1.0**](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0)。这里展示的是即将发布的 [v0.2.0](docs/releases/v0.2.0.md)。想提前体验新版，可以[从源码运行](#从源码运行)。
+**[下载 v0.2.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.2.0)** · [发布说明](docs/releases/v0.2.0.md) · [下载旧版](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0)
 
 每个平台包都包含 **Qwen3-0.6B**、llama.cpp、29 部节目和 14 个本地轮播频道。离线时也能看影片、用助手。收看网络直播和更新天气预报时需要联网。
 
 | 平台 | v0.2.0 压缩包 | 启动方式 |
 |---|---|---|
-| Windows 10/11 x64 | `SparkLabTV-v0.2.0-windows-x64.zip` · 1.95 GiB | 双击 `Windows.cmd` |
-| macOS 13.3+，Apple 芯片 | `SparkLabTV-v0.2.0-macos-arm64.zip` · 1.91 GiB | 双击 `macOS.command` |
-| Linux x64，推荐 Ubuntu 24.04 | `SparkLabTV-v0.2.0-linux-x64.zip` · 1.93 GiB | 执行 `sh Linux.sh` |
+| Windows 10/11 x64 | [SparkLabTV-v0.2.0-windows-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-windows-x64.zip) · 1.95 GiB | 双击 `Windows.cmd` |
+| macOS 13.3+，Apple 芯片 | [SparkLabTV-v0.2.0-macos-arm64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-macos-arm64.zip) · 1.91 GiB | 双击 `macOS.command` |
+| Linux x64，推荐 Ubuntu 24.04 | [SparkLabTV-v0.2.0-linux-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-linux-x64.zip) · 1.93 GiB | 执行 `sh Linux.sh` |
 
 解压后进入 `SparkLabTV` 文件夹，按上表启动。Windows 包已自带 Python，macOS 和 Linux 需要 Python 3.9 或更高版本。
 
-想把片库扩充到 54 部节目，可以下载三端通用的 `SparkLabTV-v0.2.0-media-extra.zip`（1.54 GiB）。先退出电视，把解压出的 MP4、JPG 和 JSON 文件复制到 `outputs/television/media/`，再打开电视即可。
+想把片库扩充到 54 部节目，可以下载三端通用的 [SparkLabTV-v0.2.0-media-extra.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-media-extra.zip)（1.54 GiB）。先退出电视，把解压出的 MP4、JPG 和 JSON 文件复制到 `outputs/television/media/`，再打开电视即可。
 
 ## 试试电视助手
 

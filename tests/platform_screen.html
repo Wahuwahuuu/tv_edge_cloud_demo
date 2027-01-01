@@ -124,6 +124,44 @@ try {
   await verify('导入',()=>select('#drawer [data-ui="discover"]'));
   select('#drawer [data-ui="discover"]').click();
   await verify('中文片名',()=>select('#browse [data-film]')?.textContent.includes('测试信号'));
+  // Keyboard navigation and details must use the same item as the assistant.
+  select('nav [data-page="home"]').click();
+  await verify('首页片单',()=>select('.hero .primary') && select('#collection0 .cardFrame:nth-child(2)'));
+  const start=select('.hero .primary');
+  start.focus();
+  press('ArrowLeft');
+  await verify('打开侧栏',()=>select('nav [data-page="home"]:focus'));
+  press('ArrowRight');
+  await verify('侧栏原位返回',()=>start.matches(':focus'));
+  press('ArrowDown');
+  press('ArrowRight');
+  const second=select('#collection0 .cardFrame:nth-child(2) .tile').dataset.film;
+  await verify('海报与助手焦点',async()=>{
+    const s=await json('state');
+    return select('#collection0 .tile:focus')?.dataset.film===second &&
+      select('.heroScene').dataset.art===second && select('.hero .primary').dataset.film===second &&
+      select('.hero [data-favorite]').dataset.favorite===second && (await json('observation')).focus?.id===second &&
+      !s.playing.id && !Object.keys(s.resume).length;
+  });
+  // Crossing another cover without stopping must leave the visible title selected.
+  const firstCover=select('#collection0 .tile');
+  firstCover.dispatchEvent(new PointerEvent('pointerover',{pointerType:'mouse',bubbles:true}));
+  firstCover.dispatchEvent(new PointerEvent('pointerout',{pointerType:'mouse',bubbles:true}));
+  await delay(300);
+  await verify('快速掠过海报',async()=>select('.heroScene').dataset.art===second &&
+    (await json('observation')).focus?.id===second);
+  press('i');
+  await verify('影片详情',()=>select('#shade[data-panel="detail"] .primary')?.dataset.film===second);
+  press('ArrowDown');
+  press('ArrowRight');
+  select('#drawer [data-favorite]:focus').click();
+  await verify('详情收藏',async()=>select('#drawer [data-favorite][aria-pressed="true"]') &&
+    (await json('state')).favorites.includes(second));
+  press('Escape');
+  await verify('收藏后返回海报',()=>select('#collection0 .tile:focus')?.dataset.film===second &&
+    select('.hero [data-favorite]').getAttribute('aria-pressed')==='true');
+  select('nav [data-page="library"]').click();
+  await verify('片库分类',()=>select('#screen[data-view="library"] .filters .current'));
   const cards=screen.contentDocument.querySelectorAll('#browse [data-film]');
   cards[0].focus();
   await verify('焦点',async()=> (await json('observation')).focus?.id===cards[0].dataset.film);

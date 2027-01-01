@@ -39,10 +39,10 @@ class FixtureHandler(server.Handler):
         if self.path == "/fixture":
             folder = self.session.tv.catalog.directory
             (folder / "测试信号.webm").write_bytes(payload)
-            (folder / "测试信号.json").write_text('{"seconds":2.16}', encoding="utf-8")
+            (folder / "测试信号.json").write_text('{"seconds":2.16,"genre":"电影"}', encoding="utf-8")
             # Two cards ensure focus cannot pass by picking the only title.
             (folder / "测试信号 2.webm").write_bytes(payload)
-            (folder / "测试信号 2.json").write_text('{"seconds":2.16}', encoding="utf-8")
+            (folder / "测试信号 2.json").write_text('{"seconds":2.16,"genre":"电影"}', encoding="utf-8")
             (folder / "测试信号损坏.webm").write_bytes(b"invalid webm")
             return self._json({"ok": True})
         self.server.result = json.loads(payload)
@@ -93,7 +93,7 @@ def check(root, serve=False):
                 raise TimeoutError("Browser did not return a result")
             result = http.result
             print(desktop.target(), "·", " / ".join(result["checks"]), flush=True)
-            if result["error"] or len(result["checks"]) != 29:
+            if result["error"] or len(result["checks"]) != 38:
                 raise AssertionError(result["error"] or "Incomplete UI check")
             if json.loads(tv.preferences.read_text(encoding="utf-8"))["volume"] != 37:
                 raise AssertionError("Preference did not persist")

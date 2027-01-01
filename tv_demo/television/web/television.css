@@ -1,19 +1,12 @@
 /* The remote and assistant float over the picture. They do not reserve a
    permanent control deck on a television. */
-:root{--edge:4.7vw;--radius:.62rem}
-#browse{bottom:0}
-header{gap:2.1vw}
-nav{position:static;transform:none;gap:2vw;flex:1;justify-content:center}
-nav button{font-size:1.16rem;white-space:nowrap;color:#e8e8e8c9}
-.brand{font-size:1.4rem}
-.indicators{gap:.8vw}
 .askKey,.indicators .askKey{padding:.55em .72em;min-height:2.48rem;gap:.5em;border-radius:2em;white-space:nowrap}
 .askKey:is(:hover,:focus-visible){background:var(--hover)}
 .askKey b{font-weight:550;font-size:.96rem}
 .askKey .icon{width:1.28rem;height:1.28rem;color:var(--accent)}
 kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ffffffc2;background:#ffffff18;display:inline-block}
-#dock,#screen[data-view=player] #dock{background:linear-gradient(0deg,#080808f5 28%,#080808cd 66%,transparent);height:calc(var(--dock) + 3.1rem);padding-top:2.8rem;padding-bottom:.9rem;grid-template-columns:1fr minmax(330px,49%) 1fr;box-shadow:none}
-#talk{border-radius:1.2rem;padding-inline:1.2rem .6rem;background:#222e}
+#dock,#screen[data-view=player] #dock{background:linear-gradient(0deg,#080808 42%,#080808e6 66%,transparent);height:calc(var(--dock) + 3.1rem);padding-top:2.8rem;padding-bottom:.9rem;grid-template-columns:1fr minmax(330px,49%) 1fr;box-shadow:none}
+#talk{border-radius:.36rem;padding-inline:1.2rem .6rem;background:#222e}
 #talk input{font-size:1.12rem}
 #talk:focus-within{box-shadow:0 0 0 1.5px #ffffffb0;border-color:#ffffff80}
 #modelStatus,#modelStatus b{font-size:.93rem;color:#e8e8e8}
@@ -47,41 +40,14 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 @media(max-height:540px){
   #screen[data-view=player].asking #floating:has(#playChoices:not([hidden])){bottom:calc(var(--dock) + 1rem)}
 }
-#screen[data-view=home] header{background:linear-gradient(180deg,#000b,transparent)}
-#screen[data-view=home].scrolled header{background:#0b0b0bef}
-.hero{height:clamp(23rem,60vh,42vw);padding-bottom:1.2rem}
-.heroScene{inset:0 0 -16%;background-position:center 40%}
-.heroScene:after{background:linear-gradient(0deg,var(--night),#0b0b0ba6 14%,transparent 47%),linear-gradient(90deg,#050505e6,#05050591 25%,transparent 65%)}
-.heroText{max-width:42vw}
-.hero h1{letter-spacing:.045em;margin:.22em 0 .15em -.02em;font-weight:800}
-.hero h1[data-title=charge],.hero h1[data-title=wing]{font-family:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-weight:750;letter-spacing:.035em}
-.hero h1[data-title=shanghai]{letter-spacing:.12em}
-.heroText .kicker{font-size:.88rem;font-weight:550;letter-spacing:.13em;color:#eee}
-.kicker i{width:1px;height:.9em;color:white;opacity:.6}
-.kicker span{font-size:.86rem;font-weight:500;color:#fffb}
-.previewing .kicker:after{display:none}
-.heroText p{font-size:1.04rem;max-width:24em;color:#e9e9e9;margin:.62em 0 1.18em;line-height:1.6;text-wrap:balance}
-.heroText .meta{font-size:1.03rem}
-.hero .basic{min-height:3.05rem;padding:0 1.4rem;font-size:1.08rem}
-.hero .circle{width:3.22rem;height:3.22rem}
-.hero .primary{background:#fff;color:#101010}
-.hero .primary:is(:hover,:focus-visible){background:var(--accent)}
-.steps{bottom:8.8%;gap:.68vw}
-.steps button{border-radius:.4rem;opacity:.74;box-shadow:none}
-.steps button span{font-size:.8rem}
-.steps button[aria-pressed=true]{box-shadow:0 0 0 2px #fff,0 4px 16px #0005}
-.liveIntro{padding:calc(var(--bar) + 2rem) var(--edge) 3rem}
+.liveIntro{padding:calc(var(--bar) + 2rem) var(--edge) 3rem var(--start)}
 .liveIntro h1{margin-bottom:1.5rem}
 .liveIntro button{margin-right:.8rem}
-.shelf{margin-bottom:1.08rem}
-.rowTitle h2{font-size:1.42rem;letter-spacing:.01em;gap:.4em}
 .rowTitle .more{font-size:1rem;color:#d6d6d6}
 .rowTitle .surf{font-size:.95rem;font-weight:500;color:#f5f5f5;background:#ffffff16;border:0}
 .rowTitle .surf:hover{background:white;color:#101010}
 .rowTitle .stationGroup{font-size:.98rem;color:#d6d6d6;padding:.46em .72em;border-radius:1.3em;white-space:nowrap}
 .rowTitle .stationGroup:hover{color:white;background:#ffffff1c}
-#liveRail{padding-top:.56rem}
-#liveRail .stationCard{width:calc((100vw - var(--edge) * 2 - 5 * var(--gap))/6);aspect-ratio:2}
 .tile.stationCard{align-items:flex-start;justify-content:flex-end;gap:.29rem;padding:.75rem .94rem;background:#262626;text-shadow:0 1px 5px #0009}
 .stationCard:after{background:linear-gradient(0deg,#000d,#0009 40%,transparent 88%),linear-gradient(205deg,#0009,transparent 45%)}
 .stationCard .dial{font:510 .8rem/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.055em;color:#fffe;text-shadow:0 1px 3px #000}
@@ -99,8 +65,9 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 #rotationRail .tile{aspect-ratio:1.78}
 #screen[data-view=guide] #browse{padding-bottom:2rem}
 .guideHead{padding:.8rem 0 1.55rem}
+.guideHead .basic{border-radius:.26rem}
 .guideTabs{display:flex;gap:.38rem}
-.guideTabs button{font-size:1.03rem;padding:.65em 1.24em;color:#c8c8c8;border-radius:2em;white-space:nowrap;font-weight:500}
+.guideTabs button{font-size:1.03rem;padding:.65em 1.24em;color:#c8c8c8;border-radius:.24rem;white-space:nowrap;font-weight:500}
 .guideTabs button.current,.guideTabs button.current:hover:not(:disabled){background:#ffffff;color:#101010;font-weight:620}
 .guideHead .primary{color:#f5f5f5;font-size:1.02rem;background:#ffffff17}
 .guideHead .primary:hover,.guideHead .primary:focus-visible{background:var(--accent);color:var(--night)}
@@ -202,23 +169,13 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
 
 
 @media(max-width:1160px){
-  .indicators{gap:.4vw}
-  nav{gap:1.55vw}
   .askKey kbd{display:none}
   .askKey,.indicators .askKey{padding:.5em .75em;gap:.42em}
-  .brand{font-size:1.25rem}
   .stationHead,.stations button{font-size:1rem;gap:.36rem;padding-inline:.75rem}
-  #liveRail .stationCard{width:calc((100vw - var(--edge) * 2 - 4 * var(--gap))/5)}
-  .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
 }
 @media(max-width:1000px){
   :root{--edge:3.65vw}
-  .indicators #net,.indicators [data-ui=fullscreen]{display:none}
   .askKey b{font-size:.88rem}
-  nav button{font-size:1.03rem}
-  header{gap:1vw}
-  nav{gap:1.34vw}
-  .heroText{max-width:46vw}
   .stationSource{font-size:.86rem}
   .stationHead,.stations button{grid-template-columns:1.85em 1.14fr 1fr .9em}
   .stationNext,.stationHead span:last-child{display:none}
@@ -240,45 +197,10 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
   .stationCard[data-service=cctv4] .stationWord{font-size:1rem}
   .shortcuts .timerKey{font-size:0!important}
 }
-/* Reserve a complete live row and first film row on the TV canvas. */
-@media(min-width:1161px) and (min-height:630px){
-  #screen[data-view=home]{
-    --bar:clamp(58px,8.95vh,104px);
-    --station-width:calc((100vw - var(--edge) * 2 - 5 * var(--gap)) / 6);
-    --poster-height:calc(var(--station-width) / 1.55);
-  }
-  .hero{height:clamp(23rem,100vh - var(--station-width) / 2 - var(--poster-height) - 8.35rem,min(42vw,60vh));padding-bottom:1rem}
-  .hero h1{font-size:clamp(48px,min(5.5vw,9.3vh),130px);margin-block:.17em .1em}
-  .hero .meta{margin-top:.55rem}
-  .heroText p{margin:.56em 0 .96em;line-height:1.52}
-  .heroScene{inset:0 0 -20%}
-  .steps{bottom:8%}
-  #screen[data-view=home] .shelf{margin-bottom:.72rem}
-  #screen[data-view=home] .rowTitle{margin-bottom:.24rem}
-  #liveRail{padding-top:.45rem}
-  #liveRail .stationCard{width:var(--station-width)}
-  /* Four films in the starter catalogue, six in the complete one. */
-  #collection0 .cardFrame{flex:1 0 var(--station-width);max-width:calc((100vw - 2 * var(--edge) - 3 * var(--gap)) / 4)}
-  #collection0 .tile{width:100%;height:var(--poster-height)}
-  #collection0 .tileInner{inset:.69rem .85rem}
-  #collection0 .tileInner:not(:has(.bar)) .tileSub{display:none}
-}
-@media(min-width:681px) and (max-width:785px){
-  #liveRail .stationCard{width:calc((100vw - var(--edge) * 2 - 3 * var(--gap)) / 4)}
-}
 @media(max-width:680px){
   .rowTitle .stationGroup{display:none}
-  .hero{height:62vh;min-height:425px;padding-bottom:7rem}
-  .heroText{max-width:100%}
-  .heroText p{font-size:1rem}
-  .heroScene:after{background:linear-gradient(0deg,var(--night),#080808b5 53%,transparent 85%)}
-  .steps{bottom:1.4rem}
-  header{gap:.4rem}
-  nav{position:absolute;gap:7vw;left:50%;transform:translateX(-50%)}
-  .askKey kbd,.askKey b,#net,.movieTop [data-ui=remote],.tvHelp,.indicators [data-ui=remote]{display:none}
-  .indicators [data-ui=fullscreen]{display:flex}
+  .askKey kbd,.askKey b,#net,.movieTop [data-ui=remote],.tvHelp{display:none}
   .indicators .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
-  #liveRail .stationCard{width:39vw;min-width:134px;min-height:86px}
   .guideHead{gap:.6em;overflow:auto}
   .guideTabs{overflow:auto;scrollbar-width:none}
   .guideTabs button{font-size:.9rem;padding:.52em .72em}
@@ -299,11 +221,6 @@ kbd{font:500 .8rem/1.3 system-ui;padding:0 .34rem;border-radius:.26rem;color:#ff
   #screen .shortcuts button:not([data-ui=dismiss]){display:none}
 }
 @media(max-height:620px) and (min-width:681px){
-  .hero{height:59vh;min-height:275px}
-  .heroText p{font-size:.96rem;margin:.46rem 0 .85rem;line-height:1.45}
-  .hero .basic,.hero .circle{min-height:2.6rem;font-size:.97rem}
-  .hero .circle{width:2.65rem;height:2.65rem}
-  .steps{bottom:6%}
   .guideHead{padding:.65rem 0 .95rem}
   .previewInfo{margin-top:.5rem}
   .movieTop{padding:1.13rem var(--edge)}

@@ -12,7 +12,8 @@ const $ = id => document.getElementById(id);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const screen = $('screen'), video = $('video'), input = $('command');
 const now = () => Date.now()/1000;
-let state, stations = [], library = [], films = new Map(), featured = [], featureIndex = 0;
+let state, stations = [], library = [], films = new Map(), featured = [], featureId = '';
+const currentFeature = () => films.get(featureId) || featured[0];
 let pictureOptions, genreAliases = {};
 let platform = {}, desktopWindow;
 let drawer = '', lastFocus, lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
@@ -35,7 +36,7 @@ const activeFilm = () => {
   const list = $$('#browse [data-film]');
   const current = list.find(el=>el.dataset.film === selectedFilm);
   if (current) return films.get(current.dataset.film);
-  if (state?.page === 'home') return featured[featureIndex];
+  if (state?.page === 'home') return currentFeature();
   if (list.length === 1 && state.page!=='guide') return films.get(list[0].dataset.film);
 };
 const onPlayer = () => state?.page === 'player' && state?.power === 'ON';
@@ -229,8 +230,50 @@ function home() {
     <button class="basic primary" data-ui="surf">${icon('play')}随便看</button>
     <button class="basic" data-ui="import">${icon('plus')}添加本地影片</button></section>` +
     shelves(state,library,films,stations);
-  return hero(featured,featureIndex,state) + shelves(state,library,films,stations);
+  return hero(featured,currentFeature(),state) + shelves(state,library,films,stations);
 }
+// Expanded labels are an overlay. Remember the original tile so Right or
+// Back can close the rail without losing the current movie or shelf offset.
+const sidebar = document.querySelector('.sidebar');
+const sideLayout = matchMedia('(min-width:681px)');
+let fromContent;
+sidebar.addEventListener('pointerover',event=>{
+  if (sideLayout.matches && event.pointerType==='mouse' && event.target.closest('button')) {
+    sidebar.classList.add('expanded');
+  }
+});
+sidebar.addEventListener('pointerleave',()=>sidebar.classList.remove('expanded'));
+sidebar.addEventListener('click',()=>sidebar.classList.remove('expanded'));
+sidebar.addEventListener('focusin',event=>{
+  if (!sidebar.contains(event.relatedTarget)) {
+    stopTeaser();
+    fromContent = event.relatedTarget?.closest('#browse') ? event.relatedTarget : null;
+  }
+});
+function enterContent(restore) {
+  sidebar.classList.remove('expanded');
+  const previous = restore && fromContent?.isConnected && fromContent.offsetWidth ? fromContent : null;
+  const target = previous || $('browse').querySelector(
+    '#searchField,.guideTabs .current,.docFilters [aria-pressed=true],.primary,.filters .current,.tile'
+  ) || $('browse').querySelector('button');
+  if (target) focusTile(target);
+  else document.activeElement.blur();
+}
+function moveSidebar(key, here) {
+  const buttons = focusables(sidebar);
+  if (key==='ArrowRight') return enterContent(true);
+  const target = buttons[buttons.indexOf(here)+(key==='ArrowDown'?1:key==='ArrowUp'?-1:0)];
+  if (target) target.focus({preventScroll:true});
+}
+function atLeftEdge(here) {
+  if (here===document.body) return true;
+  if (!here.closest('#browse')) return false;
+  if (here.closest('.rail')) return here===here.closest('.rail').querySelector('.tile,[data-pick]');
+  if (here.closest('.grid')) return here.getBoundingClientRect().left<=here.closest('.grid').getBoundingClientRect().left+2;
+  return here.matches('.actions button:first-child,.liveIntro button:first-of-type,.filters button:first-child,'+
+    '.guideTabs button:first-child,.docFilters button:first-child,.epgSide button');
+}
+
 function markNavigation() {
   $$('nav button').forEach(b=>{
     const current = b.dataset.page===state.page;
@@ -351,6 +394,18 @@ function scheduleChanged(next) {
   return next.guide.length!==state?.guide.length || next.guide.some((ch,i)=>
     ch.id!==state.guide[i].id || Math.abs(ch.start-state.guide[i].start)>.2);
 }
+// A refresh replaces the DOM. Keep the selected copy of a title (the same
+// film may also be on the billboard and in a different row).
+function rememberTile(el) {
+  if (!el?.closest('#browse')) return null;
+  const prop = ['pick','playGenre','channel','film','favorite','detail','hero'].find(k=>el.dataset[k]);
+  if (!prop) return null;
+  return {id:el.dataset[prop],prop,rail:el.closest('.rail')?.id || '',keyboard:el.matches(':focus-visible')};
+}
+function findTile(saved) {
+  return $$('button',$('browse')).find(b=>b.dataset[saved.prop]===saved.id &&
+    (b.closest('.rail')?.id || '')===saved.rail);
+}
 function accept(next, refresh = false) {
   if (state && next.rev < state.rev && !reconnecting) return;
   const prev = state;
@@ -410,14 +465,19 @@ function accept(next, refresh = false) {
   const rebuild = prev?.power!==next.power || (next.page==='guide' && prev?.wifi_enabled!==next.wifi_enabled) ||
     pageChanged || subsetChanged || favoritesChanged || prev?.keyword !== next.keyword || refresh;
   if (rebuild) {
+    const keep = favoritesChanged && !pageChanged && rememberTile(drawer==='detail'?lastFocus:document.activeElement);
     if (next.power==='ON') renderBrowse(pageChanged);
+    if (keep) {
+      const el = findTile(keep);
+      if (drawer==='detail') lastFocus = el;
+      else if (keep.keyboard) el?.focus({preventScroll:true});
+    }
     if (returning) {
       $('browse').scrollTop = browseOffset;
       $$('#browse .rail').forEach(r=>{ r.scrollLeft = railOffsets[r.id] || 0; });
-      if (previousTile) {
-        const el = $$('button',$('browse')).find(b=>b.dataset[previousTile.prop]===previousTile.id &&
-          (b.closest('.rail')?.id||'')===previousTile.rail);
-        if (el && previousTile.keyboard) el.focus({preventScroll:true});
+      if (previousTile?.keyboard) {
+        const el = findTile(previousTile);
+        if (el) focusTile(el);
       }
       previousTile = null;
     }
@@ -571,7 +631,7 @@ function syncSound() {
   paint($('soundToggle'), (broadcast()?state.muted:video.muted) || !state.volume ? 'mute' : 'sound');
   $$('input[data-setting]').forEach(el => {
     if (document.activeElement !== el) el.value = state[el.dataset.setting];
-    if (el.closest('.setting')) el.style.setProperty('--level',el.value+'%');
+    el.style.setProperty('--level',el.value+'%');
   });
 }
 function videoNote(text, action) {
@@ -629,8 +689,7 @@ function loadVideo() {
     }
   };
   if (video.getAttribute('src') !== item.video) {
-    $('seek').max = item.seconds || 1;
-    $('seek').value = p.position;
+    positionSlider(p.position,item.seconds || 1);
     $('elapsed').textContent = timecode(p.position);
     $('total').textContent = item.seconds ? timecode(item.seconds) : '--:--';
     video.poster = item.cover || '';
@@ -689,13 +748,18 @@ video.onended = async () => {
     }, 250);
   } else if (state.playing.mode === 'vod') remote('ended', {serial:state.playing.serial});
 };
+function positionSlider(position, duration) {
+  const seek = $('seek');
+  seek.max = duration;
+  seek.value = position;
+  seek.style.setProperty('--level',100*seek.value/seek.max+'%');
+}
 function renderPosition() {
   if (!onPlayer() || broadcast() || dragging) return;
   const len = video.duration || films.get(state.playing.id)?.seconds;
   if (!Number.isFinite(len)) return;
   const t = video.currentTime;
-  $('seek').max = len;
-  $('seek').value = t;
+  positionSlider(t,len);
   $('elapsed').textContent = timecode(t);
   $('total').textContent = timecode(len);
 }
@@ -706,7 +770,12 @@ video.ontimeupdate = () => {
     else if (video.currentTime>0) localSignal('playing');
   }
 };
-$('seek').oninput = e => { dragging = true; $('elapsed').textContent = timecode(+e.target.value); wakeControls(); };
+$('seek').oninput = e => {
+  dragging = true;
+  e.target.style.setProperty('--level',100*e.target.value/e.target.max+'%');
+  $('elapsed').textContent = timecode(+e.target.value);
+  wakeControls();
+};
 $('seek').onchange = e => {
   dragging = false;
   remote('seek', {position:Math.floor(+e.target.value)});
@@ -1005,6 +1074,7 @@ async function showDrawer(key, restore) {
     content.innerHTML = {settings, picture, experiments, remote:remoteUI, credits, import:addMedia,
       timer:timerPanel,detail:()=>details(films.get(detailId),state)}[key]();
     updateTimer(state);
+    if (key==='detail' && !same) content.querySelector('.primary').focus({preventScroll:true});
     if (key==='timer') $('setTimer').onsubmit = e=>{ e.preventDefault(); schedule(+$('minutes').value); };
     updateSettings();
     if (key==='experiments') refreshModes();
@@ -1021,7 +1091,7 @@ function schedule(minutes) {
 }
 function navigate(page) {
   closeDrawer();
-  remote('navigate', {page, keyword:page==='search' && state.page==='player' ? search : ''});
+  return remote('navigate', {page, keyword:page==='search' && state.page==='player' ? search : ''});
 }
 function back() {
   if (typed) cancelDigits();
@@ -1030,6 +1100,7 @@ function back() {
     showDrawer(parent.panel, parent);
   } else if (drawer) closeDrawer();
   else if (!$('dock').hidden) assistant(false);
+  else if (sideLayout.matches && sidebar.contains(document.activeElement)) enterContent(true);
   else if (onPlayer()) navigate(lastBrowse);
   else if (state.page!=='home') navigate('home');
 }
@@ -1122,26 +1193,47 @@ function choose(key) {
     case 'voice': return voice();
   }
 }
-function pickFeature(i, focus) {
-  featureIndex = (i + featured.length)%featured.length;
-  selectedFilm = '';
+function showFeature(item) {
   const block = document.querySelector('.hero');
-  if (!block) return;
-  block.outerHTML = hero(featured,featureIndex,state);
-  syncFocus();
-  previewFeature(featured[featureIndex]);
-  if (focus) $$('#browse [data-hero]')[featureIndex].focus({preventScroll:true});
+  if (!block || !item) return;
+  featureId = item.id;
+  if (block.querySelector('.heroScene').dataset.art!==item.id) block.outerHTML = hero(featured,item,state);
+  if ($('browse').scrollTop<=20) previewFeature(item);
 }
-function trackSelection(el) {
+function pickFeature(i, focus) {
+  const index = (i + featured.length)%featured.length;
+  selectedFilm = '';
+  showFeature(featured[index]);
+  syncFocus();
+  if (focus) document.querySelector('.steps [aria-pressed=true]').focus({preventScroll:true});
+}
+let hoverDelay;
+function trackSelection(el, pointer=false) {
+  clearTimeout(hoverDelay);
   const d = el.dataset;
-  if (d.channel) selectedFilm = null;
-  else selectedFilm = d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
+  if (el.closest('.hero + .shelf .cardFrame') && !$('display').inert) {
+    // Keep the assistant and the artwork on the same title while the pointer
+    // crosses a row. Remote keys and clicks take effect immediately.
+    if (pointer && $('browse').scrollTop<=20) {
+      hoverDelay = setTimeout(()=>{
+        if (el.isConnected && el.matches(':hover') && !drawer && state.page==='home' && $('browse').scrollTop<=20) {
+          trackSelection(el);
+        }
+      },220);
+      return;
+    }
+    if (!pointer) showFeature(films.get(d.film || d.detail));
+  }
+  if (d.channel) {
+    stopTeaser();
+    selectedFilm = null;
+  } else selectedFilm = d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
   syncFocus();
 }
 $('browse').addEventListener('focusin',e=>trackSelection(e.target));
 $('browse').addEventListener('pointerover',e=>{
   const el = e.target.closest('[data-film],[data-detail],[data-favorite],[data-channel],[data-hero]');
-  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el);
+  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el,true);
 });
 document.addEventListener('click', e=>{
   if (!state) return;
@@ -1178,7 +1270,7 @@ document.addEventListener('click', e=>{
     return;
   }
   if (d.playGenre) {
-    if (el.closest('#browse')) previousTile = {id:d.playGenre,prop:'playGenre',rail:'',keyboard:el.matches(':focus-visible')};
+    previousTile = rememberTile(el);
     return remote('watch',{genre:d.playGenre},true);
   }
   if (d.subject!==undefined) {
@@ -1205,29 +1297,33 @@ document.addEventListener('click', e=>{
   }
   if (d.detail) { selectedFilm=detailId=d.detail; return showDrawer('detail'); }
   if (d.favorite) {
-    const origin = drawer;
+    const origin = drawer, keyboard = el.matches(':focus-visible');
     return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
-      if (origin==='detail' && drawer==='detail') showDrawer('detail');
+      if (origin==='detail' && drawer==='detail') {
+        showDrawer('detail');
+        if (keyboard) $('drawerContent').querySelector('[data-favorite]')?.focus({preventScroll:true});
+      }
     });
   }
   if (d.film || d.channel || d.restart) {
-    if (!onPlayer()) {
-      previousTile = {id:d.film || d.channel || d.restart, prop:d.pick?'pick':d.channel?'channel':'film',
-        rail:el.closest('.rail')?.id||'', keyboard:el.matches(':focus-visible')};
-    }
+    if (!onPlayer()) previousTile = rememberTile(drawer==='detail'?lastFocus:el);
     closeDrawer();
   }
   if (d.restart) return remote('watch',{id:d.restart,start_over:true});
   if (d.compare) return compareTurn(el);
   if (d.ui) return choose(d.ui);
   if (d.page) {
+    const enter = sideLayout.matches && sidebar.contains(el) && el.matches(':focus-visible');
     if (d.page==='guide' && state.page!=='guide') guideSection();
     if (d.page===state.page) {
       $('browse').scrollTo({top:0,behavior:'smooth'});
       if (d.page==='library' && genre) { genre=''; renderBrowse(); }
+      if (enter) enterContent(false);
       return;
     }
-    return navigate(d.page);
+    return navigate(d.page).then(()=>{
+      if (enter && !drawer && state.page===d.page && sidebar.contains(document.activeElement)) enterContent(false);
+    });
   }
   if (d.film) return remote('watch',{id:d.film});
   if (d.channel) return tune(d.channel);
@@ -1244,7 +1340,7 @@ document.addEventListener('input', e=>{
   const k = e.target.dataset.setting;
   if (!k) return;
   const value = +e.target.value;
-  if (e.target.closest('.setting')) e.target.style.setProperty('--level',value+'%');
+  e.target.style.setProperty('--level',value+'%');
   if (k==='volume') { video.volume = value/100; player.sound(state.muted,value); }
   if (k==='brightness') $('display').style.filter = 'brightness(' + (.35 + value/100) + ')';
   $$('[data-value]').filter(x=>x.dataset.value===k).forEach(x=>{ x.textContent = value; });
@@ -1279,8 +1375,14 @@ function focusTile(target) {
 }
 function shelfTarget(key, here) {
   const hero = here.closest('.hero');
-  if (hero && key==='ArrowDown') return document.querySelector('.rail .tile');
-  if (hero && key==='ArrowUp') return document.querySelector('nav .current');
+  if (hero && key==='ArrowDown') {
+    const options = $$('.tile',hero.nextElementSibling);
+    return options.find(el=>el.dataset.film===featureId) || options[0];
+  }
+  if (hero && key==='ArrowUp') return document.querySelector(sideLayout.matches?'.indicators .askKey':'nav .current');
+  if (hero && key==='ArrowRight') return here.nextElementSibling ||
+    hero.querySelector('[data-hero][aria-pressed=true]') || hero.querySelector('[data-hero]') || here;
+  if (hero && key==='ArrowLeft') return here.previousElementSibling || here;
   const rail = here.closest('.rail');
   if (!rail || !here.matches('.tile')) return;
   const row = $$('.tile',rail);
@@ -1301,6 +1403,13 @@ function move(key) {
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
   if (drawer && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
+  if (drawer==='detail') {
+    const play = root.querySelector('.primary');
+    if (key==='ArrowUp') return focusTile(here.matches('[data-restart]') ? play : root.querySelector('[data-ui=close]'));
+    if (key==='ArrowDown') return focusTile(here.closest('.drawerTop') ? play : root.querySelector('[data-restart]') || here);
+    if (here.closest('.actions')) focusTile(key==='ArrowRight' ? root.querySelector('[data-favorite]') : play);
+    return;
+  }
   if (drawer==='settings' || drawer==='picture') {
     // These rows form one vertical list, including the two range controls.
     if (key==='ArrowDown' || key==='ArrowUp') {
@@ -1317,6 +1426,10 @@ function move(key) {
     }
   }
   if (!drawer) {
+    if (sideLayout.matches) {
+      if (sidebar.contains(here)) return moveSidebar(key,here);
+      if (key==='ArrowLeft' && atLeftEdge(here)) return focusTile(document.querySelector('nav .current'));
+    }
     if (here.dataset.hero!==undefined && (key==='ArrowLeft' || key==='ArrowRight')) {
       return pickFeature(+here.dataset.hero + (key==='ArrowLeft'?-1:1),true);
     }
@@ -1409,7 +1522,7 @@ document.addEventListener('keydown', e=>{
     }
     return;
   }
-  if (k==='Enter' && active.dataset.hero!==undefined && +active.dataset.hero===featureIndex) {
+  if (k==='Enter' && active.dataset.hero!==undefined && featured[+active.dataset.hero]===currentFeature()) {
     e.preventDefault();
     document.querySelector('.hero .primary')?.click();
     return;
@@ -1536,7 +1649,7 @@ function setLibrary(info) {
   genreAliases = info.genre_aliases || {};
   films = new Map(library.map(i=>[i.id,i]));
   featured = highlights(library,films);
-  if (featureIndex>=featured.length) featureIndex = 0;
+  if (!films.has(featureId)) featureId = '';
 }
 async function discover() {
   try {

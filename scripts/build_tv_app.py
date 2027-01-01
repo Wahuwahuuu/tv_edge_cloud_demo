@@ -17,7 +17,7 @@ def run(*argv):
 
 def icon(target):
     mark = (SOURCE / "web/logo.svg").read_text(encoding="utf-8")
-    # Keep the badge's viewBox and let SVG center it on the square app tile.
+    # Keep the mark's viewBox and let SVG center it on the square app tile.
     mark = mark.replace("<svg ", '<svg x="14" y="14" width="44" height="44" ', 1)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "icon.svg"

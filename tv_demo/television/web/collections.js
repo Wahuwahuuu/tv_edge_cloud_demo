@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {art, bar, esc, metadata, timecode} from './programmes.js';
+import {art, bar, esc, featureActions, filmTitle, metadata, timecode} from './programmes.js';
 
 // A programme may appear here and in the library. Neither section writes
 // the library filter. Changing a selection never starts playback.
@@ -12,19 +12,13 @@ const selected = {movies:'spring',documentaries:'wild'};
 let topic = '';
 
 function feature(item, state, movie) {
-  const progress = state.resume[item.id];
-  const saved = state.favorites.includes(item.id);
   return `<div class="collectionArt">${art(item)}</div>
     <div class="collectionInfo">
-      ${movie?`<h1>${icon('reel')}电影</h1>`:''}
-      <h2 class="${item.title.length>8?'long':''}">${esc(item.title)}</h2>
+      ${movie?'<h1>电影</h1>':''}
+      <h2 class="${item.title.length>8?'long':''}">${movie?filmTitle(item):esc(item.title)}</h2>
       <div class="meta">${metadata(item)}</div>
       <p>${esc(item.synopsis)}</p>
-      <div class="actions">
-        <button class="basic primary" data-film="${esc(item.id)}" aria-label="${progress?'继续播放':'播放'}${esc(item.title)}">${icon('play')}${progress?'继续播放':'立即播放'}</button>
-        <button class="circle ${saved?'saved':''}" aria-label="收藏${esc(item.title)}" aria-pressed="${saved}" data-favorite="${esc(item.id)}">${icon('heart')}</button>
-        <button class="circle" aria-label="${esc(item.title)}详情" data-detail="${esc(item.id)}">${icon('info')}</button>
-      </div>
+      ${featureActions(item,state)}
     </div>`;
 }
 

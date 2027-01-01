@@ -229,7 +229,7 @@ async function ask(text, weatherId) {
       assistant(false);
       return showDrawer('weather',tr);
     }
-    const unverified = tr.info?.kind==='chat' && tr.route?.intent!=='问候' && data.ok;
+    const unverified = tr.info?.kind==='chat' && tr.route?.intent!=='问候' && tr.route?.topic!=='身份' && data.ok;
     message(reply, unverified ? '未联网核实 · '+text : text, !data.ok,
       tr.info ? Math.min(15000,4500+reply.length*110) : reply.length>21 ? 5700 : 3200);
     assistant(tr.result === 'ask' || !data.ok);
@@ -961,6 +961,10 @@ function receiptText(result,resolution) {
 }
 function inputDetails(e) {
   if (!e.profile || e.kind==='audit') return '';
+  if (e.info?.reply_prompt) {
+    return `<details data-input><summary>生成回答时的输入</summary>
+      <pre>系统提示词\n${esc(e.info.reply_prompt)}\n\n用户原话\n${esc(e.query)}</pre></details>`;
+  }
   const history = e.input_history.map(m=>(m.role==='user'?'上句原话':'助手追问')+'　'+m.content);
   const lines = [...(history.length?history:['本轮未带上文']),e.observation,'用户：'+e.query];
   return `<details data-input><summary>${e.result==='offline'?'待发送的输入':'本轮输入'}</summary>
@@ -981,7 +985,7 @@ function traceDetail(entry) {
   const source = replay ? '原动作 · 0 次新推理' : e.preview ? '重新推理 · 副本' : '现场';
   return `<div class="traceProfile" data-variant="${esc(e.mode)}">
     <div class="traceLabel"><b>${esc(label)}</b><small>${source}${e.ms!=null?' · '+e.ms+' ms':''}${e.attempts?' · 两次推理':''}</small></div>
-    ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
+    ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject,e.route.topic].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
     ${e.prefilter ? `<p class="ruleHint">规则预判　${esc(ruleHint(e.prefilter))}</p>` : ''}
     ${e.plan && !replay ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,e.plan.参数].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
     ${command && !replay ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}

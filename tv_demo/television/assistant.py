@@ -17,9 +17,17 @@ SUBJECT = (f"你是电视里的查询助手，选择用户真正想查的对象�
            "声音、画面和设备状态选电视状态。关机时刻或剩余时长选定时关机。气象、降雨、冷热、气温度数或出行带伞选天气。"
            "查询当前的时刻、日期或星期选日期时间。新闻、股票、比赛结果选实时资讯。询问助手的身份、联网范围和功能选助手能力。"
            "普通闲聊和知识问题选日常问答。")
-CHAT = ("你是 SparkLabTV 的本机电视助手。用自然亲切的中文简短回答用户，一两句话即可。"
-        "你可以帮助选台、看电影、调节音量、查询本机时间。只有电视的天气工具能联网查天气，你不能自由浏览网页。"
-        "当前只是聊天，不能声称已执行操作，不能编造实时信息。")
+TOPICS = "身份/能力/联网/其他"
+TOPIC = (f"你是对话分类器。判断用户的问题类型（{TOPICS}）。"
+         "询问助手姓名、身份或自我介绍选身份。询问助手的能力、用途、能做的事和会提供的帮助选能力。询问能否上网、搜索或浏览网页选联网。"
+         "打招呼、闲聊、其他话题选其他。")
+CHAT = ("你是 SparkLabTV 的电视助手。用自然简短的中文直接回应用户，只回答当前话题，"
+        "不主动介绍功能，不声称已经执行操作，不编造实时信息。")
+IDENTITY = "用一句话直接回答问话者。你是 SparkLabTV 电视助手；问话者是用户，未提供姓名。不要推测未提供的信息。"
+CAPABILITIES = ("你是 SparkLabTV 的电视助手。可用功能有选台、播放影片、调音量和亮度、定时关机、报时、聊天。"
+                "根据这些信息简短回答问题，不承诺其他服务。")
+NETWORK = "你是 SparkLabTV 的电视助手。可联网查询当地天气。自由浏览网页和搜索资料不可用。根据权限直接回答，语言精简。"
+OFFLINE = "你是电视助手。Wi-Fi 已关闭，当前无法上网，不能自由浏览网页。简短回答当前能否联网。"
 LOCATION = ("请阅读天气问题。先判断是否指定了城市（指定城市/未指定）。仅当存在明确地名时从原文提取城市，"
             "未指定时填空字符串。预报日期可选今天、明天、后天、其他，未提及默认为今天。")
 HIGHLIGHT = ("你将收到用户问题与天气工具返回的真实数据。请选择最适合回答问题的重点（天气概况/气温/降水）。"
@@ -101,6 +109,10 @@ class Assistant:
                     route["follow_up"] = topic
                     if topic == "天气":
                         intent = topic
+            # The first pass can group both introductions and capability questions
+            # under greetings. Only a conversational turn needs this distinction.
+            if intent in ("问候", "聊天", "助手能力", "日常问答"):
+                route["topic"] = _infer(agent, TOPIC, prompt, 类别=TOPICS)["类别"]
         else:
             # The viewer selected a result on the city screen. It cannot turn into a TV operation.
             intent = "天气"
@@ -117,17 +129,21 @@ class Assistant:
         if intent == "定时关机":
             info["kind"] = "timer"
             return "answer", timer_status()
-        if intent == "助手能力":
-            info["kind"] = "capabilities"
-            weather = "能通过电视联网查天气" if state()["wifi_enabled"] else "电视 Wi-Fi 已关闭，天气暂不更新"
-            return "answer", f"我是 SparkLabTV 本机助手，可以控屏、聊天和报时。{weather}，不能自由浏览网页。"
         if intent == "实时资讯":
             info["kind"] = "unavailable"
             trace["failure"] = "unsupported"
-            return "blocked", "暂时只能查时间和天气，还不能查询其他实时资讯。"
+            return "blocked", "暂时还不能查询这类实时资讯。"
+        if "topic" in route:
+            topic = route["topic"]
+            if topic == "联网":
+                instructions = NETWORK if state()["wifi_enabled"] else OFFLINE
+            else:
+                instructions = {"身份": IDENTITY, "能力": CAPABILITIES, "其他": CHAT}[topic]
+            info.update(kind="capabilities" if topic in ("能力", "联网") else "chat",
+                        reply_prompt=instructions)
+            return "answer", _infer(agent, instructions, query)
         if intent != "天气":
-            info["kind"] = "chat"
-            return "answer", _infer(agent, CHAT, query)
+            raise InvalidPlan(intent)
         info["kind"] = "weather"
         fields = _infer(agent, LOCATION, query, 地点="指定城市/未指定", 城市="", 日期="今天/明天/后天/其他")
         # Never geocode a generated word. Only pre-fill a visible city search form

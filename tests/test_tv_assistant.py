@@ -66,7 +66,7 @@ class AssistantTests(unittest.TestCase):
 
     def test_chat_output_cannot_become_a_device_action_or_pollute_the_next_control(self):
         hostile = '{"功能":"电源","操作":"关机","参数":""}'
-        answer = self.ask("打招呼", {"意图": "问候"}, hostile, mode="guarded")
+        answer = self.ask("打招呼", {"意图": "问候"}, {"类别": "其他"}, hostile, mode="guarded")
         self.assertEqual(answer["reply"], hostile)
         self.assertEqual(answer["receipt"], dict(code="answer", executed=False, completed=True))
         self.assertEqual(self.session.state()["power"], "ON")
@@ -94,12 +94,49 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(self.tv.sleep_at, end)
         self.agent.propose.assert_not_called()
 
-    def test_capability_reply_reports_actual_connectivity_without_probing_the_network(self):
-        for wifi, phrase in ((True, "联网查天气"), (False, "已关闭")):
+    def test_identity_and_chat_only_see_their_own_turn(self):
+        self.choose()
+        self.fetch.reset_mock()
+        for mode in ("pure", "guarded"):
+            for question, routing in (
+                    ("你是谁", [{"意图": "问候"}, {"类别": "身份"}]),
+                    ("怎么称呼你", [{"意图": "查询"}, {"对象": "助手能力"}, {"类别": "身份"}]),
+                    ("早上好", [{"意图": "问候"}, {"类别": "其他"}])):
+                answer = f"模型原始回复 {mode} {question}"
+                r = self.ask(question, *routing, answer, mode=mode)
+                self.assertEqual(r["reply"], answer)
+                messages = self.agent._request.call_args.args[1]["messages"]
+                prompt = r["trace"]["info"]["reply_prompt"]
+                self.assertEqual(messages, [{"role": "system", "content": prompt},
+                                            {"role": "user", "content": question}])
+                for word in ("天气", "联网", "工具", "测试市", "选台", "调音量", "报时"):
+                    self.assertNotIn(word, prompt)
+        self.fetch.assert_not_called()
+        self.agent.propose.assert_not_called()
+
+    def test_network_context_is_scoped_to_explicit_model_choice(self):
+        for wifi, phrase in ((True, "可联网查询当地天气"), (False, "已关闭")):
             self.tv.tv.wifi_enabled = wifi
-            r = self.ask("能联网吗", {"意图": "查询"}, {"对象": "助手能力"})
-            self.assertIn(phrase, r["reply"])
-            self.assertIn("不能自由浏览网页", r["reply"])
+            r = self.ask("能联网吗", {"意图": "查询"}, {"对象": "助手能力"},
+                         {"类别": "联网"}, "本次联网回答")
+            self.assertIn(phrase, self.agent._request.call_args.args[1]["messages"][0]["content"])
+            self.assertEqual(r["reply"], "本次联网回答")
+            r = self.ask("你的本领呢", {"意图": "聊天"}, {"类别": "能力"}, "本次功能回答")
+            self.assertIn("选台", r["trace"]["info"]["reply_prompt"])
+            self.assertNotIn("天气", r["trace"]["info"]["reply_prompt"])
+            self.assertEqual(r["reply"], "本次功能回答")
+            r = self.ask("你是哪位", {"意图": "问候"}, {"类别": "身份"}, "本次身份回答")
+            self.assertNotIn("天气", r["trace"]["info"]["reply_prompt"])
+            self.assertEqual(r["reply"], "本次身份回答")
+        self.fetch.assert_not_called()
+        self.agent.propose.assert_not_called()
+
+    def test_failed_topic_selection_or_generation_has_no_canned_introduction(self):
+        for result, code in [([{"类别": "无效分类"}], "invalid_format"),
+                             ([{"类别": "身份"}, ModelUnavailable("模型未就绪")], "offline")]:
+            r = self.ask("介绍一下自己", {"意图": "问候"}, *result)
+            self.assertEqual(r["receipt"]["code"], code)
+            self.assertNotIn("天气", r["reply"])
         self.fetch.assert_not_called()
         self.agent.propose.assert_not_called()
 

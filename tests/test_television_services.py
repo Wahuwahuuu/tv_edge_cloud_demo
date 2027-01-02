@@ -72,7 +72,7 @@ class TVServices(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join(2)
-        self.assertEqual(self.tv.tv.power, "OFF")
+        self.assertEqual(self.tv.power, "OFF")
         restored = Television(self.catalog, self.tv.preferences)
         self.assertEqual(restored.resume["spring"], 60)
         self.assertIsNone(restored.sleep_at)

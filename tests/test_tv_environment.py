@@ -54,7 +54,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.env.events[0]["reply"], two["reply"])
         self.send("set_brightness", level=48)
         self.assertEqual(self.env.events[0]["source"], "remote")
-        self.assertEqual(self.tv.tv.volume, 35)
+        self.assertEqual(self.tv.volume, 35)
         self.assertEqual([e["source"] for e in self.env.events], ["remote", "model", "model", "remote"])
 
     def test_adapter_injection_is_local_and_uses_the_same_device(self):
@@ -66,16 +66,16 @@ class EnvironmentTests(unittest.TestCase):
         experiment.remote({"name": "set_brightness", "args": {"level": 70}})
         trace = experiment.converse({"text": "音量42"})["trace"]
         self.assertEqual(trace["initial"]["brightness"], 70)
-        self.assertEqual(self.tv.tv.volume, 42)
+        self.assertEqual(self.tv.volume, 42)
         self.assertIsNot(self.env.policy, custom)
         self.assertIs(experiment.policy, custom)
         blocked = experiment.converse({"text": "音量31"})["trace"]
         self.assertEqual((blocked["stage"], blocked["result"]), ("arguments", "blocked"))
-        self.assertEqual(self.tv.tv.volume, 42)
+        self.assertEqual(self.tv.volume, 42)
         self.assertEqual(custom.decide.call_count, 2)
         self.model._request.assert_not_called()
         self.say("音量20", choice("音量", "设为", "20"))
-        self.assertEqual(self.tv.tv.volume, 20)
+        self.assertEqual(self.tv.volume, 20)
         self.assertEqual(len(experiment.events), 3)
         with self.assertRaises(BadArguments):
             experiment.configure({"strategy": "guarded"})
@@ -120,7 +120,7 @@ class EnvironmentTests(unittest.TestCase):
         self.model.control.side_effect = lambda *args: (
             self.env.focus({"id": "sintel"}), choice("音量", "设为", "18"))[1]
         self.env.converse({"text": "音量18"})
-        self.assertEqual(self.tv.tv.volume, 18)
+        self.assertEqual(self.tv.volume, 18)
 
     def test_only_projected_messages_reach_the_model(self):
         self.env.agent = agent.LocalAgent(1)
@@ -265,12 +265,12 @@ class EnvironmentTests(unittest.TestCase):
         self.assertFalse(self.env.signal({"serial": serial, "id": "spring", "signal": "failed"})["ok"])
         self.assertEqual(self.env.observe()["sleep_remaining_seconds"], 108)
         self.assertEqual(self.env.observe()["playing"]["position"], 12)
-        self.assertEqual(self.tv.tv.volume, 12)
+        self.assertEqual(self.tv.volume, 12)
         self.assertEqual(self.env.profile.history, "user")
         self.assertEqual(self.env.user_history, ["把声音调到12"])
         self.env.reset()
         self.assertFalse(self.env.events)
-        self.assertEqual((self.env.state()["page"], self.tv.tv.volume), ("home", 25))
+        self.assertEqual((self.env.state()["page"], self.tv.volume), ("home", 25))
         self.assertIsNone(self.tv.sleep_at)
         self.assertEqual(self.prefs.read_bytes(), disk)
 
@@ -286,19 +286,19 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(len(self.env.user_history), 20)
         self.assertEqual(self.env.user_history[0], "音量 60")
         copy = self.env.snapshot().tv
-        self.assertEqual(len(copy.tv.mutation_log), 1)
+        self.assertEqual(copy.previous_channel, first.name)
         copy.apply(Command("return_channel", {}))
-        self.assertEqual(copy.tv.channel, first.name)
-        self.assertEqual(self.tv.tv.channel, second.name)
+        self.assertEqual(copy.channel_name, first.name)
+        self.assertEqual(self.tv.channel_name, second.name)
         self.send("return_channel")
-        self.assertEqual(self.tv.tv.channel, first.name)
+        self.assertEqual(self.tv.channel_name, first.name)
         self.send("play_live")
         for _ in range(2):
             old = self.env.state()["playing"]
             self.assertTrue(self.env.signal({"station": old["station"], "serial": old["serial"],
                                              "signal": "failed"})["ok"])
             self.assertNotEqual(old["station"], self.env.state()["playing"]["station"])
-            self.assertEqual(len(self.tv.tv.mutation_log), 1)
+            self.assertEqual(self.tv.previous_channel, self.tv.catalog.channel(old["station"]).name)
 
     def test_jsonl_replays_only_accepted_commands_signals_and_clock(self):
         stream = StringIO()

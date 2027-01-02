@@ -9,14 +9,9 @@ import subprocess
 from pathlib import Path
 from typing import Optional, Union
 
-from tv_demo.simulator.tv_state import OFFLINE_EPG
 from .artwork import IMAGES, query_for
 from .broadcasts import Station, compact
 from .media import Inspector, cover, layout, natural, token, walk_media
-
-
-EPG_LABELS = {compact(label): item["channel_name"] for item in OFFLINE_EPG
-              for label in (item["channel_name"], *item["aliases"])}
 
 
 # Alternate catalogue labels, shared by search, the remote and the model binder.
@@ -131,17 +126,28 @@ LINEUP = {
     "toons": ("wing", "glass", "coffee"),
     "blue": ("shore", "sharks", "sunny", "birds"),
 }
-LOCAL_CHANNELS = {"world": "环球旅行", "habitat": "动物世界", "taste": "风味厨房",
-                  "future": "科幻影院", "toons": "动画剧场", "blue": "蓝色星球"}
-NUMBERS = {"ch_01": "1", "ch_05": "5", "ch_06": "6", "ch_doc": "9",
-           "ch_14": "14", "ch_05p": "5+", "ch_hn": "21", "ch_zj": "22",
-           "world": "31", "habitat": "32", "taste": "33", "future": "34", "toons": "35", "blue": "36"}
+# When no network stations are configured, these eight playlists use the
+# original offline dial. Titles and times always come from actual local files.
+OFFLINE_DIAL = {
+    "ch_01": ("1", "CCTV-1 综合", "CCTV-1", "CCTV1", "央视一套", "一套", "综合频道"),
+    "ch_05": ("5", "CCTV-5 体育", "CCTV-5", "CCTV5", "央视体育", "五套", "体育频道"),
+    "ch_05p": ("5+", "CCTV-5+ 体育赛事", "CCTV-5+", "CCTV5+", "五加", "赛事频道"),
+    "ch_06": ("6", "CCTV-6 电影", "CCTV-6", "CCTV6", "电影频道", "六套"),
+    "ch_14": ("14", "CCTV-14 少儿", "CCTV-14", "CCTV14", "少儿频道", "儿童频道", "动画频道"),
+    "ch_hn": ("21", "湖南卫视", "芒果台", "湖南台"),
+    "ch_zj": ("22", "浙江卫视", "蓝台", "浙江台"),
+    "ch_doc": ("9", "探索纪实", "纪实频道", "纪录片频道", "CCTV-9", "CCTV9"),
+}
+DIAL_LABELS = {compact(label): name for _, name, *aliases in OFFLINE_DIAL.values()
+               for label in (name, *aliases)}
 PLAYLISTS = {
+    "world": ("31", "环球旅行"), "habitat": ("32", "动物世界"), "taste": ("33", "风味厨房"),
+    "future": ("34", "科幻影院"), "toons": ("35", "动画剧场"), "blue": ("36", "蓝色星球"),
     "ch_01": ("51", "城市漫游"), "ch_05": ("52", "运动时刻"), "ch_06": ("53", "动画电影"),
     "ch_doc": ("54", "探索自然"), "ch_14": ("55", "少儿乐园"), "ch_05p": ("56", "极限运动"),
     "ch_hn": ("57", "音乐现场"), "ch_zj": ("58", "山野旅行"),
 }
-PLAYLIST_KEYS = set(LINEUP) | set(LOCAL_CHANNELS.values()) | {label for _, label in PLAYLISTS.values()}
+PLAYLIST_KEYS = set(LINEUP) | {label for _, label in PLAYLISTS.values()}
 
 
 @dataclass(frozen=True)
@@ -347,8 +353,6 @@ class Catalog:
             self.add_file(path, slot, root, personal)
 
     def _channels(self):
-        epg = {c["channel_id"]: c["channel_name"] for c in OFFLINE_EPG}
-        epg.update(LOCAL_CHANNELS)
         for cid, keys in LINEUP.items():
             if cid in self.channels:
                 continue
@@ -356,9 +360,9 @@ class Catalog:
             if cid == "ch_01" and not valid:
                 valid = tuple(p.id for p in self.items.values() if not p.personal and p.seconds)
             if valid:
-                number, label = NUMBERS[cid], epg[cid]
-                if self.stations and cid in PLAYLISTS:
-                    number, label = PLAYLISTS[cid]
+                number, label = PLAYLISTS[cid]
+                if not self.stations and cid in OFFLINE_DIAL:
+                    number, label = OFFLINE_DIAL[cid][:2]
                 self.channels[cid] = Channel(cid, label, number, valid)
 
     def _aliases(self):
@@ -367,7 +371,7 @@ class Catalog:
         aliases = {ch.id: list(getattr(ch, "aliases", ())) for ch in channels}
         known = {compact(label).replace("-", "") for ch in channels
                  for label in (ch.name, *aliases[ch.id])}
-        for label in EPG_LABELS:
+        for label in DIAL_LABELS:
             if label.replace("-", "") not in known:
                 channel = self.channel(label)
                 if channel:
@@ -478,7 +482,7 @@ class Catalog:
         if dial.removesuffix("+").isdecimal():
             value = dial.lstrip("0") or "0"
         key = compact(value)
-        exact = EPG_LABELS.get(key, key)
+        exact = DIAL_LABELS.get(key, key)
         if self.stations:
             for station in self.stations:
                 if station.matches(value) or exact == station.name:

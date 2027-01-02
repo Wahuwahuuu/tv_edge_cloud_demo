@@ -10,7 +10,7 @@ import threading
 
 from .agent import LocalAgent, ModelClient
 from .observation import InputProfile, observe
-from .policies import BUILTINS, CatalogView, Request, Services, WeatherView, decide, factory
+from .policies import BUILTINS, CatalogView, Request, Services, WeatherView, bind_interaction, decide, factory
 from .receipt import receipt
 from .tools import BadArguments, Command, PICTURE, Unavailable, Unsupported, catalogue
 from .trajectory import Snapshot, replay
@@ -246,14 +246,12 @@ class TVEnvironment:
             self.pending.release()
 
     def _converse(self, body):
-        if set(body) - {"text", "playhead", "focus", "weather_id", "weather_followup"}:
-            raise BadArguments("未知助手参数，请在开发者模式选择策略")
-        if "weather_id" in body and type(body["weather_id"]) is not int:
-            raise BadArguments("未知天气城市")
         query = body.get("text", "")
         if not isinstance(query, str) or not 0 < len(query.strip()) <= 500:
             raise Unavailable("请输入 1 至 500 字的电视指令")
         with self.lock:
+            controls = {k: v for k, v in body.items() if k not in ("text", "playhead", "focus")}
+            policy = bind_interaction(self.policy, controls)
             if "playhead" in body:
                 self.checkpoint(body["playhead"], save=False)
             if "focus" in body:
@@ -264,14 +262,12 @@ class TVEnvironment:
             preferred = deepcopy(self.tv.weather_place)
             state = deepcopy(before)
             state["weather_city"] = deepcopy(preferred)
-            policy = self.policy
             weather = WeatherView(self._weather.select, self._weather.recent, self._weather.forecast)
             request = Request(
                 query=query, state=state, events=deepcopy(tuple(reversed(self.events))),
                 tools=self.tools(), catalog=CatalogView.from_catalog(self.tv.catalog),
                 services=Services(self.tv.clock, self._timer_status, weather),
-                agent=ModelClient(self.agent), profile=self.profile,
-                weather_id=body.get("weather_id"), weather_followup=body.get("weather_followup") is True)
+                agent=ModelClient(self.agent), profile=self.profile)
 
         # Do not hold the device lock during inference. Remote, timer and player
         # actions must be able to invalidate a pending proposal.

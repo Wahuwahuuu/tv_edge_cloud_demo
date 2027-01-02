@@ -1,4 +1,4 @@
-"""智能电视端侧语义理解与操作可靠性评测。"""
+"""SparkLabTV 交互电视与指令评测。"""
 
 from pathlib import Path
 

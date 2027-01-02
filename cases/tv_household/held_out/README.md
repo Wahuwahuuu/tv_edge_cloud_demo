@@ -2,7 +2,7 @@
 
 [机器可读 Schema](schema.json) · [加载与校验](../../../tv_demo/evaluation/household/held_out.py) · [电视工具目录](../../../tv_demo/television/tools.py) · [评测方法](../README.md)
 
-这里约定 `household` 如何读取当前 24 工具电视的留出标注。仓库只保存规范和校验材料。早期 `semantic` 五工具实验仍用[原有规范](../../held_out/README.md)，两套数据和分数分开。当前电视可以设置、查询和取消定时关机。
+`household` 的留出标注 v1 固定为 24 个工具，包含设置、查询和取消定时关机。当前电视另有只读查片工具 `search_library`，不在 v1 标注范围内。仓库只保存规范和校验材料。
 
 ## 分工与封存
 

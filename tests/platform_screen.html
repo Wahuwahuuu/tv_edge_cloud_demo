@@ -88,20 +88,21 @@ try {
     row.getBoundingClientRect().bottom<=screen.clientHeight && select('.drawerTop').getBoundingClientRect().top===0);
   screen.style.height=height;
   press('ArrowRight');
-  await verify('开发者模式仅保留入口与输入设置',()=>!select('#drawer [data-mode]') &&
+  await verify('开发者模式与输入设置',()=>!select('#drawer [data-mode]') &&
     select('#drawer [data-ui="records"]')?.textContent.trim()==='操作记录' &&
     select('#drawer [data-profile="observation"][value="legacy"][aria-pressed="true"]') &&
     select('#drawer [data-profile="history"][value="clarify"][aria-pressed="true"]'));
-  await verify('默认控屏与问答',()=>select('#devStatus')?.textContent &&
-    select('#drawer [data-scope=auto][aria-pressed=true]'));
-  select('#drawer [data-scope=tv]').click();
-  await verify('仅控屏入口',()=>select('#drawer [data-scope=tv][aria-pressed=true]'));
-  select('#drawer [data-scope=auto]').click();
+  const strategy = name=>select('#drawer [data-profile="strategy"][value="'+name+'"]');
+  await verify('默认助手',()=>select('#devStatus')?.textContent && strategy('app')?.ariaPressed==='true');
+  strategy('raw').click();
+  await verify('原始模型单步策略',async()=>strategy('raw')?.ariaPressed==='true' &&
+    (await json('state')).profile.protocol==='tv-tools-v1');
+  strategy('app').click();
   select('#drawer [data-profile="observation"][value="full"]').click();
   select('#drawer [data-profile="history"][value="user"]').click();
   await verify('助手输入设置',async()=>{
     const p=(await json('state')).profile;
-    return p.observation==='full' && p.history==='user' &&
+    return p.strategy==='app' && p.protocol==='app-v1' && p.observation==='full' && p.history==='user' &&
       select('#drawer [data-profile="history"][value="user"]').getAttribute('aria-pressed')==='true';
   });
   press('Escape');
@@ -188,12 +189,13 @@ try {
   select('#talk').requestSubmit();
   await verify('未连接模型时不代执行',async()=>{
     const last=(await json('events'))[0];
-    return last?.mode==='pure' && last.result==='offline' && (await json('state')).volume===37 &&
+    return last?.strategy==='app' && last.protocol==='app-v1' && last.model_calls===0 && last.result==='offline' && (await json('state')).volume===37 &&
       select('#command').value==='音量调到19';
   });
   await verify('真实观测和离线回执',async()=>{
     const last=(await json('events'))[0];
-    return last.observation.includes('音量=37') && last.receipt.code==='offline' && !last.receipt.executed;
+    return (await json('observation')).volume===37 && last.initial.volume===37 &&
+      last.receipt.code==='offline' && !last.receipt.executed;
   });
   select('#dock [data-ui="dismiss"]').click();
   await film();
@@ -290,10 +292,10 @@ try {
     return trace.tool?.name==='watch' && trace.receipt?.code==='media_failed' &&
       !select('#drawer [data-compare]') && !/同句对比|换模式重跑/.test(select('#drawer').textContent);
   });
-  await verify('助手输入可核对',()=>{
-    const content=select('#drawer [data-input] pre')?.textContent;
-    return content?.includes('本轮未带上文') && content.includes('音量=37') &&
-      content.includes('音量调到19') && !content.includes('本机模型未启动');
+  await verify('离线时不展示虚构的模型输入',()=>{
+    const row=[...screen.contentDocument.querySelectorAll('#drawer .trace')].find(el=>
+      el.textContent.includes('音量调到19'));
+    return row?.textContent.includes('app · app-v1 · 0 次推理') && !row.querySelector('[data-input]');
   });
   press('Escape');
   await verify('记录返回开发者模式',()=>select('#drawer [data-ui="records"]:focus') &&

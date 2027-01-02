@@ -126,6 +126,13 @@ class PolicyTests(unittest.TestCase):
         self.assertFalse(self.session.events)
         self.assertEqual(self.session.state(), before)
 
+    def test_a_stale_app_weather_card_does_not_run_the_raw_policy(self):
+        for action in ({"weather_id": 17}, {"weather_followup": True}):
+            with self.assertRaises(Unavailable):
+                self.run_turn("天气", **action)
+        self.request.assert_not_called()
+        self.assertFalse(self.session.events)
+
     def test_one_turn_has_one_plan_no_secondary_decision(self):
         self.request.return_value = response("power_control", action="off")
         tr = self.run_turn("半小时后关机")
@@ -176,6 +183,8 @@ class PolicyTests(unittest.TestCase):
                 self.session.remote({"name": "set_volume", "args": {"level": level}})
             trace = self.run_turn("最后", focus="bunny")
         req = example.seen
+        self.assertEqual(set(vars(req)), {"query", "state", "events", "tools", "catalog",
+                                         "services", "agent", "profile"})
         self.assertEqual((len(req.events), req.events[0]["query"], req.events[-1]["source"]), (24, "最初", "remote"))
         self.assertEqual((req.state["focus"], req.state["volume"]), ("bunny", 22))
         self.assertEqual(set(req.tools), set(TOOLS))

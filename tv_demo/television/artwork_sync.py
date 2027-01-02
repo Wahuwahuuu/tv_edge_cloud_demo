@@ -41,7 +41,7 @@ class ArtworkSync:
         self.previous = self.stable = None
 
     def _online(self):
-        device = self.session.tv.tv
+        device = self.session.tv
         return self.enabled and not self.closing.is_set() and device.wifi_enabled and device.power == "ON"
 
     def _record(self, query):
@@ -183,7 +183,7 @@ class ArtworkSync:
         """Discover new videos independently of slow network requests."""
         while not self.closing.is_set():
             try:
-                if self.session.tv.tv.power == "ON":
+                if self.session.tv.power == "ON":
                     self._watch()
             except OSError:
                 # A file may be renamed between discovery and stat.

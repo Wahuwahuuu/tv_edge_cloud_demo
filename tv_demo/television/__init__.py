@@ -1,1 +1,1 @@
-"""Local, interactive television. The legacy evaluation lab has its own entry point."""
+"""SparkLabTV device, assistant policies and interactive application."""

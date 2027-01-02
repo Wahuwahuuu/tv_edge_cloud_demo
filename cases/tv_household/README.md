@@ -58,7 +58,7 @@ python3 -B -m tv_demo household --only READ003 READ025 DIA051 --replay outputs/t
 | `decision` | `route` 是分流记录，`branch` 是实际去向。`route_ok` 仅在单项操作与单项查询上判分，其余为 `null`。默认期望控屏，查询定时还接受直接读取计时器。`completed` 判断本轮是否达成目标。`query_routes` 单列设备查询错分和目的分支，`route_completion` 列出分流对错与任务完成的交叉计数 |
 | `device` | `receipt` 是实际回执。`write_call` 表示写工具成功返回，`wrote` 按设备版本变化判断，`changed` 按可见状态变化判断，`changes` 是设备差异。打开中、连接中和外部入口都不证明出画。`unexpected_off` 统计没有立即关机目标却从开机变为关机的轮次 |
 
-**查询真实性**　按目标字段、当轮实际初态、真实读取路径、回执文本和无副作用共同判断。`status` 读取与直读 `timer_status` 都有记录，计时器核对实际截止时间、剩余分钟或未设置状态。问答碰巧答对一个数字也不能代替读取。`fact` 区分 `verified`、`no_read`、`wrong_source`、`wrong_value`、`side_effect`。历史记录只有状态调用时，按原判据保留得分并标 `legacy_status`。此核对仅针对电视状态，未评开放域回答的事实性，无模型裁判。追问只核对是否真的调用电视追问，天气选城不计。
+**查询真实性**　按目标字段、当轮实际初态、真实读取路径、回执文本和无副作用共同判断。`status` 读取与直读 `timer_status` 都有记录，计时器核对实际截止时间、剩余分钟或未设置状态。问答碰巧答对一个数字也不能代替读取。`fact` 区分 `verified`、`no_read`、`wrong_source`、`wrong_value`、`side_effect`。此核对仅针对电视状态，未评开放域回答的事实性，无模型裁判。追问只核对是否真的调用电视追问，天气选城不计。
 
 **分母**　`overall.core` 的分母含所有单项操作和单项查询。查询未核实时计失败。`command_core`、`command_status` 与逐轮 `passed` 保留原控屏口径。各分区 `metrics.experiment` 提供同口径新指标，其余分组细项保留原判据。新汇总 `protected` 把能力缺口也纳入禁写集合，原分区 `protected` 仍只含查询、保持、应追问。`calls` 是相应分组的原采集请求数，`captured_calls` 为全批合计，`new_calls` 仅指本次实际新增，回放应为 0。批测使用模拟时钟，不测麦克风、网络信号、解码或窗口渲染时延。
 

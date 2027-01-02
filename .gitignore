@@ -1,5 +1,6 @@
 # Runtime and generated results
 /media_sensitive/
+/cases/held_out/
 outputs/
 SparkLabTV-*.zip
 __pycache__/

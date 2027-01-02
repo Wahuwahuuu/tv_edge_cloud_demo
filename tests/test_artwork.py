@@ -113,13 +113,13 @@ class AutoArtworkTests(TestCase):
         sync.process_one()
         self.assertFalse(sync.enabled)
         sync.configure({"enabled": True})
-        self.env.tv.tv.wifi_enabled = False
+        self.env.tv.wifi_enabled = False
         sync.process_one()
-        self.env.tv.tv.wifi_enabled = True
-        self.env.tv.tv.power = "OFF"
+        self.env.tv.wifi_enabled = True
+        self.env.tv.power = "OFF"
         sync.process_one()
         self.lookup.assert_not_called()
-        self.env.tv.tv.power = "ON"
+        self.env.tv.power = "ON"
         sync.process_one()
         self.assertEqual(sync.status()["cached"], 1)
         self.assertEqual(self.download.call_count, 3)

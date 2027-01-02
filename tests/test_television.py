@@ -196,7 +196,7 @@ class LivingRoom(unittest.TestCase):
             worker.join(timeout=3)
         self.assertEqual(output[0]["trace"]["result"], "stale")
         self.assertEqual(self.playing()["id"], "charge")
-        self.assertEqual(self.device.tv.power, "ON")
+        self.assertEqual(self.device.power, "ON")
 
     def test_local_llm_request_carries_free_text_and_validates_response(self):
         agent = LocalAgent(10101)

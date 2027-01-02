@@ -158,7 +158,7 @@ class LibraryTests(LocalFiles):
         def load():
             return Television(catalog, combined, previous_preferences=(newer, older))
         tv = load()
-        self.assertEqual(tv.tv.volume, 19)
+        self.assertEqual(tv.volume, 19)
         self.assertEqual(tv.favorites, [first,'spring'])
         self.assertEqual(list(tv.resume), ['spring', second])
         tv.apply(Command('watch', {'series':'江南'}))

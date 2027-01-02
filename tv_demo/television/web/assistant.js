@@ -107,9 +107,10 @@ async function ask(text, weatherId) {
   wakeControls();
   message(text, weatherId ? '正在查询天气' : '正在理解', false, 0);
   try {
-    const data = await askAgent({
-      text, weather_id:weatherId, weather_followup:weatherFollowup
-    },()=>activeFilm()?.id || '');
+    const turn = {text};
+    if (weatherId !== undefined) turn.weather_id = weatherId;
+    else if (weatherFollowup) turn.weather_followup = true;
+    const data = await askAgent(turn,()=>activeFilm()?.id || '');
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
     if (['set_volume','set_brightness','mute'].includes(tr.tool?.name) && data.ok) meter(tr.tool.name);

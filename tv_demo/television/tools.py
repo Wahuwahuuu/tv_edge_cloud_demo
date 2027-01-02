@@ -11,7 +11,6 @@ PAGES = {"home": "首页", "guide": "直播节目单", "movies": "电影", "docu
          "library": "点播片库", "saved": "我的", "search": "搜索"}
 PICTURE = {"picture_mode": ("标准", "电影", "鲜艳", "柔和"),
            "picture_fit": ("原比例", "放大裁切", "拉伸铺满")}
-HARDWARE = {"set_volume", "set_brightness", "power_control", "toggle_wifi", "switch_channel"}
 
 
 class Unavailable(ValueError):

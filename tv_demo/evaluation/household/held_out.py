@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import json
 
-from tv_demo.television.catalog import LOCAL_CHANNELS, PLAYLISTS
+from tv_demo.television.catalog import PLAYLISTS
 from tv_demo.television.tools import Command, validate
 
 FIELDS = ("音量", "亮度", "静音", "WiFi", "电源", "频道", "节目", "电视", "定时关机",
           "剩余", "暂停", "下档", "页面")
-EPG = (*LOCAL_CHANNELS.values(), *(name for _, name in PLAYLISTS.values()))
+EPG = tuple(name for _, name in PLAYLISTS.values())
 
 
 def require(ok, message):

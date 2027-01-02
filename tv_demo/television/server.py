@@ -328,7 +328,7 @@ class TVServer(ThreadingHTTPServer):
 
     def service_actions(self):
         self.session.tick()
-        self.streams.reap(offline=not self.session.tv.tv.wifi_enabled)
+        self.streams.reap(offline=not self.session.tv.wifi_enabled)
         with self._window_lock:
             if self._exit_at and time.monotonic() >= self._exit_at:
                 self._exit_at = None

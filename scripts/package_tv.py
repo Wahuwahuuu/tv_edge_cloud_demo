@@ -24,7 +24,6 @@ LAUNCHERS = {
 # Keep local experiments, other launchers and untracked files out of a distribution.
 MODULES = {
     "tv_demo": "__init__ __main__",
-    "tv_demo/simulator": "__init__ tools tv_state",
     "tv_demo/television": "__init__ agent artwork artwork_sync assistant broadcasts catalog desktop device live_stream quick_hls "
                           "media model_tools observation policies receipt server session tools trajectory weather",
 }

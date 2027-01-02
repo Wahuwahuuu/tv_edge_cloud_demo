@@ -63,8 +63,6 @@ class Request:
     services: Services
     agent: ModelClient
     profile: InputProfile
-    weather_id: Optional[int] = None
-    weather_followup: bool = False
 
     def inputs(self):
         """Optional projection for policies that honor the TV's input settings."""
@@ -130,29 +128,33 @@ def decide(policy: Policy, request: Request) -> Decision:
     return decision
 
 
+@dataclass(frozen=True)
 class AppPolicy:
     """The shipped product's multi-step catalogue, information and control flow."""
     name = "app"
     protocol = "app-v1"
+    # A card click belongs to just this invocation, never to the shared request.
+    city_id: Optional[int] = None
+    followup: bool = False
 
     def decide(self, request):
         state, catalog, agent = request.state, request.catalog, request.agent
         observation, history = request.inputs()
         details = dict(query=request.query, observation=observation, input_history=history)
         proposal = None
-        if request.weather_id is None:
+        if self.city_id is None:
             titles = tuple(catalog.items[ids[0]].series for ids in catalog.series.values())
             proposal = plan_series(agent, request.query, titles, details)
         if proposal is None:
             previous = None
-            if request.weather_followup and request.events and request.profile.history != "none":
+            if self.followup and request.events and request.profile.history != "none":
                 last = request.events[-1]
                 if last.get("result") == "answer" and last.get("info", {}).get("forecast"):
                     previous = last["info"]
             services = request.services
             answer = Assistant(services.weather).respond(
                 agent, details, lambda: state, services.clock, services.timer_status,
-                state.get("weather_city"), request.weather_id, previous)
+                state.get("weather_city"), self.city_id, previous)
             if answer is not None:
                 return Decision(answer=answer[1], result=answer[0], details=details)
             proposal = model_tools.propose(agent, request.query, observation, history)
@@ -163,6 +165,24 @@ class AppPolicy:
             details.update(stage="arguments", failure="invalid_arguments")
             return Decision(answer="未执行 · " + str(error), result="blocked", details=details)
         return Decision(command, details=details)
+
+
+def bind_interaction(policy: Policy, options: dict) -> Policy:
+    """Bind explicit App card actions without changing the selected policy or its history."""
+    if not options:
+        return policy
+    if options.keys() - {"weather_id", "weather_followup"}:
+        raise BadArguments("未知助手参数，请在开发者模式选择策略")
+    if "weather_id" in options and type(options["weather_id"]) is not int:
+        raise BadArguments("未知天气城市")
+    followup = options.get("weather_followup", False)
+    if type(followup) is not bool or (followup and "weather_id" in options):
+        raise BadArguments("天气卡片操作无效")
+    if not followup and "weather_id" not in options:
+        return policy
+    if not isinstance(policy, AppPolicy):
+        raise BadArguments("请在默认助手中重新打开天气卡片")
+    return AppPolicy(city_id=options.get("weather_id"), followup=followup)
 
 
 def _raw_contract():

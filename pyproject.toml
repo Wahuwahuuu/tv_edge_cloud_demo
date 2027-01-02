@@ -6,10 +6,6 @@ readme = "README.md"
 requires-python = ">=3.9"
 dependencies = []
 
-[project.optional-dependencies]
-charts = ["matplotlib", "pillow"]
-web = ["fastapi", "uvicorn"]
-
 [tool.uv]
-# Keep standard-library commands independent of optional extras under uv --offline.
+# SparkLabTV uses the standard library without a managed environment.
 managed = false

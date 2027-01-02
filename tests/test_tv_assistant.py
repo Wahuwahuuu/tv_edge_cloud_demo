@@ -37,7 +37,7 @@ class AssistantTests(unittest.TestCase):
         self.now = datetime(2027, 1, 1, 17, 5, tzinfo=timezone.utc).timestamp()
         self.prefs = self.root / "profile.json"
         self.tv = Television(Catalog(self.root), self.prefs, lambda: self.now)
-        self.tv.tv.wifi_enabled = True
+        self.tv.wifi_enabled = True
         self.agent = Mock(model="test-local")
         self.fetch = Mock()
         self.weather = Weather(self.fetch, clock=lambda: self.now)
@@ -79,7 +79,7 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(self.ask("调声音", {"意图": "设置"}, volume)["state"]["volume"], 32)
 
     def test_read_real_clock_while_offline(self):
-        self.tv.tv.wifi_enabled = False
+        self.tv.wifi_enabled = False
         result = self.ask("几点", {"意图": "查询"}, {"对象": "日期时间"})
         self.assertIn(datetime.fromtimestamp(self.now).strftime("%H:%M"), result["reply"])
         self.assertEqual(result["trace"]["info"]["kind"], "clock")
@@ -119,7 +119,7 @@ class AssistantTests(unittest.TestCase):
 
     def test_network_context_is_scoped_to_explicit_model_choice(self):
         for wifi, phrase in ((True, "可联网查询当地天气"), (False, "已关闭")):
-            self.tv.tv.wifi_enabled = wifi
+            self.tv.wifi_enabled = wifi
             r = self.ask("能联网吗", {"意图": "查询"}, {"对象": "助手能力"},
                          {"类别": "联网"}, "本次联网回答")
             self.assertIn(phrase, self.agent._request.call_args.args[1]["messages"][0]["content"])
@@ -170,7 +170,7 @@ class AssistantTests(unittest.TestCase):
         for body in ({"city": "https://example.org"}, {"city": "123"}, {"default": 7}, {"lat": "1"}):
             with self.assertRaises(BadArguments):
                 self.session.weather(body)
-        self.tv.tv.wifi_enabled = False
+        self.tv.wifi_enabled = False
         with self.assertRaises(Offline):
             self.session.weather({"city": "南京"})
         self.fetch.assert_not_called()
@@ -249,13 +249,13 @@ class AssistantTests(unittest.TestCase):
         r = self.ask(*q, ModelUnavailable("已退出"))
         self.assertTrue(r["trace"]["info"]["display_only"])
         self.assertIn("4.7°C", r["reply"])
-        self.tv.tv.wifi_enabled = False
+        self.tv.wifi_enabled = False
         cached = self.ask(*q, {"重点": "天气概况"})["trace"]["info"]["forecast"]
         self.assertTrue(cached["cached"] and cached["offline"])
         self.now += 601
         self.assertEqual(self.ask(*q)["receipt"]["code"], "network_offline")
         self.assertEqual(self.fetch.call_count, 1)
-        self.tv.tv.wifi_enabled = True
+        self.tv.wifi_enabled = True
         self.fetch.side_effect = WeatherError("网络故障")
         r = self.ask(*q)
         self.assertEqual(r["receipt"]["code"], "weather_unavailable")

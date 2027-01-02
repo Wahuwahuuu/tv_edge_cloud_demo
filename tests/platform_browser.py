@@ -98,7 +98,7 @@ def check(root, serve=False):
     tv = Television(Catalog(root / "节目", stations=STATIONS, personal_directory=root / "media_sensitive",
                             artwork_dir=root / "runtime/artwork"),
                     root / "设置.json")
-    tv.tv.wifi_enabled = False  # No TV station traffic, including muted previews.
+    tv.wifi_enabled = False  # No TV station traffic, including muted previews.
     session = TVEnvironment(tv, LocalAgent(None))
     process = None
     with server.new_server(0, session) as http:

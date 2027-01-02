@@ -132,7 +132,7 @@ function renderBrowse(focusSearch = false) {
   const root = $('browse'), page = state.page;
   syncFocus();
   let title, detail, content;
-  stopPreview(!onPlayer() && state.power==='ON' && state.wifi_enabled);
+  stopPreview(page==='guide' && state.power==='ON' && state.wifi_enabled);
   markNavigation();
   if (page === 'player') return;
   if (root.dataset.page!==page) {

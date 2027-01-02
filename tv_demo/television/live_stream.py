@@ -6,10 +6,14 @@ import select
 import socket
 import subprocess
 import threading
+import time
 
 from .broadcasts import STATIONS
 from .desktop import child_options
-from .quick_hls import SegmentFeed
+from .quick_hls import SegmentFeed, StationBuffer
+
+
+WARM_SECONDS = 20
 
 
 def stream_command(binary, url, container, *, piped=False):
@@ -64,26 +68,49 @@ class LiveStreams:
             for station in stations for index, url in enumerate(station.streams)
             for fmt in ("mp4", "webm")
         } if binary else {}
-        self.fast_channels = [s.id for s in stations if binary and s.surfable and s in STATIONS]
+        # Only the built-in primary feeds are warmed. Manual tuning and random
+        # selection eligibility are independent of how a station is buffered.
+        self.fast_channels = [s.id for s in stations if binary and s in STATIONS]
+        self._primary = {}
         for station in stations:
             if station.id in self.fast_channels:
+                self._primary[f"/live/{station.id}/0.fmp4"] = station.streams[0]
                 for index, url in enumerate(station.streams):
                     self.sources[f"/live/{station.id}/{index}.fmp4"] = (url, "mp4")
         self._lock = threading.Lock()
         self._active = {}
         self._closed = False
+        self._buffers = {}
+        self._viewers = 0
+        self._expires = None
+
+    def _subscribe(self, path):
+        # The first real playback request starts all receivers, selected one
+        # first. Listing channels, HEAD and offline evaluation never reach here.
+        if not self._buffers:
+            self._buffers = {key: StationBuffer(url) for key, url in self._primary.items()}
+            self._buffers[path].start()
+            for key, channel in self._buffers.items():
+                if key != path:
+                    channel.start()
+        self._viewers += 1
+        self._expires = None
+        return self._buffers[path].reader()
 
     @contextmanager
     def connect(self, path, connection):
         url, fmt = self.sources[path]
-        feed = SegmentFeed(url) if path.endswith(".fmp4") else None
+        piped = path.endswith(".fmp4")
+        feed = None
         with self._lock:
             if self._closed or len(self._active) >= 4:
                 raise OSError("No available decoder")
-            child = subprocess.Popen(stream_command(self.binary, url, fmt, piped=bool(feed)),
-                                     stdin=subprocess.PIPE if feed else subprocess.DEVNULL,
+            child = subprocess.Popen(stream_command(self.binary, url, fmt, piped=piped),
+                                     stdin=subprocess.PIPE if piped else subprocess.DEVNULL,
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
                                      **child_options())
+            if piped:
+                feed = self._subscribe(path) if path in self._primary else SegmentFeed(url)
             self._active[child] = (connection, feed)
         try:
             if feed:
@@ -94,6 +121,10 @@ class LiveStreams:
                 feed.cancel()
             with self._lock:
                 self._active.pop(child, None)
+                if path in self._primary:
+                    self._viewers -= 1
+                    if not self._viewers and self._buffers:
+                        self._expires = time.monotonic() + WARM_SECONDS
             child.stdout.close()
             stop_process(child)
 
@@ -103,6 +134,12 @@ class LiveStreams:
         with self._lock:
             if close:
                 self._closed = True
+            expired = self._expires is not None and time.monotonic() >= self._expires
+            if offline or close or expired:
+                for channel in self._buffers.values():
+                    channel.stop()
+                self._buffers.clear()
+                self._expires = None
             active = list(self._active.items())
         for child, (connection, feed) in active:
             drop = offline or close

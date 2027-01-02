@@ -24,8 +24,7 @@ export function sources(stations, ids) {
   return ids.map(id=>stations.find(s=>s.channel_id===id)).filter(Boolean);
 }
 
-// The connection belongs to the element. Moving it between the guide,
-// full screen and standby must not restart either the fetch or the decoder.
+// Move the same element between preview and full screen without restarting the stream.
 const fragments = new WeakMap();
 function accelerated(station) {
   const platform = station.platform;
@@ -86,40 +85,6 @@ export function dropDecoder(node) {
   node.removeAttribute('src');
   node.load();
   node.remove();
-}
-
-// A short trip back to the guide or home must not negotiate the same stream
-// again. Keep one muted decoder, never a pool of tuned stations.
-let held, expiry;
-export function releaseBroadcast() {
-  clearTimeout(expiry);
-  dropDecoder(held);
-  held = null;
-}
-export function holdBroadcast(player, switching=false) {
-  const v = player?.video;
-  if (!v || v.error || v.ended || v.dataset.streamFailed) return;
-  if (switching && held?.readyState>=2 && v.readyState<2) return;
-  releaseBroadcast();
-  player.sound(true,0);
-  held = player.detach();
-  document.getElementById('standbyStream').append(held);
-  expiry = setTimeout(releaseBroadcast,20000);
-}
-export function heldStation() {
-  return held && !held.error && !held.ended && !held.dataset.streamFailed ? held.dataset.station : '';
-}
-export function resumeBroadcast(channel) {
-  const v = held;
-  if (!v) return;
-  if (v.error || v.ended || v.dataset.streamFailed) {
-    releaseBroadcast();
-    return;
-  }
-  if (v.dataset.station!==channel?.channel_id) return;
-  clearTimeout(expiry);
-  held = null;
-  return v;
 }
 
 export class BroadcastPlayer {

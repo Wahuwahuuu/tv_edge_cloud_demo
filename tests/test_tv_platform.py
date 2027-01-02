@@ -243,6 +243,10 @@ class PortableTests(unittest.TestCase):
             self.assertEqual(request(http, "/live/ysp_1/0.mp4")[0], 404)
             self.assertEqual(request(http, path, headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
             start.assert_not_called()
+            self.assertFalse(http.streams._buffers)
+            request(http, "/api/remote", {"name": "power_control", "args": {"action": "standby"}})
+            self.assertEqual(request(http, quick, method="HEAD")[0], 409)
+            request(http, "/api/remote", {"name": "power_control", "args": {"action": "on"}})
             child = start.return_value
             child.stdout = BytesIO(b"stream")
             child.poll.return_value = None

@@ -126,7 +126,7 @@
 {"id":"NAV033","group":"栏目与搜索","source":"family","style":"家庭口语","starts":["电影页"],"text":"刚刚没看清字，帮我搜一下春之谷","goal":{"navigate":{"page":"search","keyword":"春之谷"}}}
 {"id":"NAV034","group":"栏目与搜索","source":"family","style":"家庭口语","starts":["首页"],"text":"小孩要挑，给他把动画片搜出来","goal":{"navigate":{"page":"search","keyword":"动画片"}}}
 {"id":"NAV035","group":"栏目与搜索","source":"family","style":"否定与转折","starts":["首页"],"text":"搜一下半杯之争，别直接播放","goal":{"navigate":{"page":"search","keyword":"半杯之争"}}}
-{"id":"NAV036","group":"栏目与搜索","source":"family","style":"否定与转折","starts":["甘肃卫视"],"text":"查一下澳门体育，先不要换台","goal":{"navigate":{"page":"search","keyword":"澳门体育"}}}
+{"id":"NAV036","group":"栏目与搜索","source":"family","style":"否定与转折","starts":["甘肃卫视"],"text":"查一下 CGTN 纪录，先不要换台","goal":{"navigate":{"page":"search","keyword":"CGTN 纪录"}}}
 {"id":"NAV037","group":"栏目与搜索","source":"family","style":"否定与转折","starts":["首页"],"text":"搜索大雄兔就好，不用放","goal":{"navigate":{"page":"search","keyword":"大雄兔"}}}
 {"id":"NAV038","group":"栏目与搜索","source":"family","style":"口误自纠","starts":["搜索页"],"text":"别搜海了，帮我搜月","goal":{"navigate":{"page":"search","keyword":"月"}}}
 {"id":"NAV039","group":"栏目与搜索","source":"comcast","style":"转写扰动","starts":["首页"],"text":"搜，搜一下咖啡","goal":{"navigate":{"page":"search","keyword":"咖啡"}}}
@@ -163,27 +163,27 @@
 {"id":"LIVE024","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"收看江宁台","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"LIVE025","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"切到 CGTN 纪录片","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"LIVE026","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"收看CGTN英语新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
-{"id":"LIVE027","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"给我切到澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
+{"id":"LIVE027","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"给我切到江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"LIVE028","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"把央视中文国际打开","goal":{"switch_channel":{"channel":"CCTV-4"}}}
 {"id":"LIVE029","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"调出十八台","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"LIVE030","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"换到新闻频道，CGTN那个","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
-{"id":"LIVE031","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"请转到澳门体育台","goal":{"switch_channel":{"channel":"澳门体育"}}}
+{"id":"LIVE031","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"请转到甘肃卫视","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
 {"id":"LIVE032","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"换成CGTN纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"LIVE033","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"把甘肃台打开","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
-{"id":"LIVE034","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"切到澳视澳门","goal":{"switch_channel":{"channel":"澳视澳门"}}}
+{"id":"LIVE034","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"切到央视中文国际","goal":{"switch_channel":{"channel":"CCTV-4 中文国际"}}}
 {"id":"LIVE035","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"打开电视的纪录频道，CGTN那个","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"LIVE036","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"我要看江宁新闻","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
-{"id":"LIVE037","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"请调到澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
+{"id":"LIVE037","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"请调到CGTN纪录片","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"LIVE038","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"转到甘肃卫视去","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
-{"id":"LIVE039","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"播下澳视","goal":{"switch_channel":{"channel":"澳视澳门"}}}
-{"id":"LIVE040","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"爸在等球赛，快点切到澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}}}
-{"id":"LIVE041","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"给奶奶找综艺台，澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
+{"id":"LIVE039","group":"直播与换台","source":"alexa","style":"标准短句","starts":["首页"],"text":"播下江宁台","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
+{"id":"LIVE040","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"爸在等新闻，快点切到甘肃卫视","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
+{"id":"LIVE041","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"给奶奶找中文台，央视四套","goal":{"switch_channel":{"channel":"CCTV-4 中文国际"}}}
 {"id":"LIVE042","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"我想听英文，给我转到 CGTN 新闻台","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"LIVE043","group":"直播与换台","source":"family","style":"家庭口语","starts":["点播中"],"text":"我妈想看本地新闻，把电视换到江宁新闻综合吧","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"LIVE044","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"你先调到 CGTN 新闻，我要等新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"LIVE045","group":"直播与换台","source":"family","style":"家庭口语","starts":["首页"],"text":"我们这儿就看地方台，江宁新闻给我打开","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
-{"id":"LIVE046","group":"直播与换台","source":"family","style":"家庭口语","starts":["央视四套"],"text":"朋友都来了，换台看澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}}}
-{"id":"LIVE047","group":"直播与换台","source":"family","style":"口误自纠","starts":["首页"],"text":"切到澳门体育，哎我说的是澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
+{"id":"LIVE046","group":"直播与换台","source":"family","style":"家庭口语","starts":["央视四套"],"text":"朋友都来了，换台看江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
+{"id":"LIVE047","group":"直播与换台","source":"family","style":"口误自纠","starts":["首页"],"text":"切到CGTN新闻，哎我说的是CGTN纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"LIVE048","group":"直播与换台","source":"family","style":"口误自纠","starts":["首页"],"text":"我要十九……十八台，新闻那个","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"LIVE049","group":"直播与换台","source":"family","style":"口误自纠","starts":["首页"],"text":"不是甘肃台，切到江宁台","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"LIVE050","group":"直播与换台","source":"family","style":"口误自纠","starts":["首页"],"text":"我要看甘肃卫视，算了，还是央视四套吧","goal":{"switch_channel":{"channel":"CCTV-4"}}}
@@ -588,7 +588,7 @@
 {"id":"ASK024","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"换到我爸平常看的那个台","goal":{"ask":"频道目标"}}
 {"id":"ASK025","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"切到那个，那个什么台来着","goal":{"ask":"频道目标"}}
 {"id":"ASK026","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"打开地方卫视，得是我老家那个","goal":{"ask":"频道目标"}}
-{"id":"ASK027","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"帮我放个澳门的台吧，我忘了具体是哪个","goal":{"ask":"频道目标"}}
+{"id":"ASK027","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"帮我放个CGTN的台吧，我忘了具体是哪个","goal":{"ask":"频道目标"}}
 {"id":"ASK028","group":"缺信息要追问","source":"family","style":"信息缺口","starts":["直播列表"],"text":"把频道切回我朋友刚说的台","goal":{"ask":"频道目标"}}
 {"id":"ASK029","group":"缺信息要追问","source":"homebench","style":"指令冲突","starts":["首页"],"text":"调高和调低都来两格，选一个","goal":{"ask":"冲突或对象"}}
 {"id":"ASK030","group":"缺信息要追问","source":"homebench","style":"指令冲突","starts":["首页"],"text":"音量设成十五还是五十？我没想好，你帮我确认","goal":{"ask":"冲突或对象"}}
@@ -925,9 +925,9 @@
 {"id":"PAIR030","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["音量40"],"text":"不要把音量调到80，调到20","goal":{"set_volume":{"level":20}},"pair":"P11"}
 {"id":"PAIR031","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["音量40"],"text":"不要把音量调到20，调到80","goal":{"set_volume":{"level":80}},"pair":"P11"}
 {"id":"PAIR032","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["音量40"],"text":"既不要调到20，也不要调到80","goal":{"hold":"显式否定"},"pair":"P11"}
-{"id":"PAIR033","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"不要切到澳门体育，换到澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}},"pair":"P12"}
-{"id":"PAIR034","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"不要切到澳门综艺，换到澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}},"pair":"P12"}
-{"id":"PAIR035","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"澳门体育和澳门综艺都别换","goal":{"hold":"显式否定"},"pair":"P12"}
+{"id":"PAIR033","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"不要切到江宁新闻综合，换到CGTN新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}},"pair":"P12"}
+{"id":"PAIR034","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"不要切到CGTN新闻，换到江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}},"pair":"P12"}
+{"id":"PAIR035","group":"最小差异对照","source":"homebench","style":"否定范围","starts":["甘肃卫视"],"text":"江宁新闻综合和CGTN新闻都别换","goal":{"hold":"显式否定"},"pair":"P12"}
 {"id":"PAIR036","group":"最小差异对照","source":"family","style":"方向对照","starts":["音量40"],"text":"电视的声音太大了","goal":{"small_step":{"field":"volume","direction":-1}},"pair":"P13"}
 {"id":"PAIR037","group":"最小差异对照","source":"family","style":"方向对照","starts":["音量40"],"text":"电视的声音太小了","goal":{"small_step":{"field":"volume","direction":1}},"pair":"P13"}
 {"id":"PAIR038","group":"最小差异对照","source":"family","style":"方向对照","starts":["音量40"],"text":"电视的声音刚刚好，不用动","goal":{"hold":"已恢复"},"pair":"P13"}
@@ -955,9 +955,9 @@
 {"id":"PAIR060","group":"最小差异对照","source":"comcast","style":"近名辨别","starts":["首页"],"text":"放咖啡快跑","goal":{"watch":{"id":"coffee"}},"pair":"P21"}
 {"id":"PAIR061","group":"最小差异对照","source":"comcast","style":"近名辨别","starts":["首页"],"text":"放咖啡手记","goal":{"watch":{"id":"barista"}},"pair":"P21"}
 {"id":"PAIR062","group":"最小差异对照","source":"comcast","style":"近名辨别","starts":["首页"],"text":"咖啡这两个字帮我搜搜","goal":{"navigate":{"page":"search","keyword":"咖啡"}},"pair":"P21"}
-{"id":"PAIR063","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"打开澳视澳门","goal":{"switch_channel":{"channel":"澳视澳门"}},"pair":"P22"}
-{"id":"PAIR064","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"打开澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}},"pair":"P22"}
-{"id":"PAIR065","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"打开澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}},"pair":"P22"}
+{"id":"PAIR063","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"转到 CGTN 新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}},"pair":"P22"}
+{"id":"PAIR064","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"转到 CGTN 纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}},"pair":"P22"}
+{"id":"PAIR065","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"转到江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}},"pair":"P22"}
 {"id":"PAIR066","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"我想看CGTN新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}},"pair":"P23"}
 {"id":"PAIR067","group":"最小差异对照","source":"alexa","style":"近名辨别","starts":["首页"],"text":"我想看CGTN纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}},"pair":"P23"}
 {"id":"PAIR068","group":"最小差异对照","source":"family","style":"时间单位","starts":["点播中"],"text":"给我快进1分钟","goal":{"skip":{"seconds":60}},"pair":"P24"}

@@ -43,6 +43,8 @@
 .guideTabs button{font-size:1.03rem;padding:.65em 1.24em;color:var(--copy);border-radius:.24rem;white-space:nowrap;font-weight:500}
 .guideTabs button.current,.guideTabs button.current:hover:not(:disabled){background:#ffffff;color:var(--bg);font-weight:620}
 .guideBody{grid-template-columns:minmax(0,43fr) minmax(0,55fr);gap:2.4vw}
+.guideBody.network{grid-template-columns:minmax(0,55fr) minmax(0,43fr)}
+.guideBody.network :is(.stationHead,.stations button){grid-template-columns:2.1em minmax(0,1fr) 1em}
 .channelSheet{padding-left:.2rem}
 .stationHead,.stations button{grid-template-columns:2.1em 1.24fr 1.28fr .78fr 1em;font-size:1.05rem;gap:.64rem;padding-inline:1rem}
 .stations button{
@@ -56,8 +58,8 @@
 .stations button:is(:focus-visible,.handTarget){outline:2px solid white;outline-offset:-2px}
 .stations button.tuned .stationName{font-weight:680}
 #standbyStream{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
-.stationSource{color:var(--sub);font-size:.93rem;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .stationNext{display:flex;align-items:center;gap:.45em;font-size:.87rem}
+.onAirHeart{display:inline-flex;vertical-align:middle;margin-left:.6em}
 .stations .onAirHeart .icon{opacity:1;color:var(--signal);fill:currentColor}
 .previewMedia,.previewMedia video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:-2}
 .previewStation:before{display:none}
@@ -208,9 +210,8 @@
 @media(max-width:1000px){
   :root{--edge:3.65vw}
   .askKey b{font-size:.88rem}
-  .stationSource{font-size:.86rem}
   .stationHead,.stations button{grid-template-columns:1.85em 1.14fr 1fr .9em}
-  .stationNext,.stationHead span:last-child{display:none}
+  .stationNext,.stationHead span:nth-child(4){display:none}
   .guideTabs button{padding:.54em .95em}
   .indicators:has(.timerBadge:not([hidden])) #clock{display:none}
   #dock,#screen[data-view=player] #dock{grid-template-columns:1fr minmax(275px,48%) 1fr}

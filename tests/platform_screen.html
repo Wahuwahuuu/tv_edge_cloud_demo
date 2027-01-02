@@ -144,7 +144,10 @@ try {
   select('nav [data-page="guide"]').click();
   await verify('直播页',()=>select('#browse [data-ui="channels"]'));
   await verify('仅显示机内可播频道',()=>Array.from(select('.guideTabs').children, el=>el.textContent).join('/')===
-    '电视直播/收藏/最近/本地轮播' && select('.stations').querySelectorAll('button').length===8);
+    '电视直播/收藏/最近/本地轮播' && select('.stations').querySelectorAll('button').length===5);
+  await verify('网络台只显示台号和频道',()=>select('.stationHead').textContent==='台号频道' &&
+    Array.from(select('.stations').children).every(row=>
+      row.textContent.trim().replace(/\s+/g,' ')===row.querySelector('.stationNumber').textContent+' '+row.dataset.channel));
   const original=select('.stations .tuned');
   const otherStation=select('.stations button:not(.tuned)');
   otherStation.focus();

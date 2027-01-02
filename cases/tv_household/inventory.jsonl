@@ -57,17 +57,11 @@
 {"id":"TVN004","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CGTN 新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"TVN005","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CGTN 纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"TVN007","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
-{"id":"TVN008","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳视澳门","goal":{"switch_channel":{"channel":"澳视澳门"}}}
-{"id":"TVN009","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}}}
-{"id":"TVN010","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
 {"id":"TVND001","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到4号频道","goal":{"switch_channel":{"channel":"CCTV-4 中文国际"}}}
 {"id":"TVND002","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到25号频道","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
 {"id":"TVND004","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到18号频道","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"TVND005","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到19号频道","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
 {"id":"TVND007","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到27号频道","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
-{"id":"TVND008","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到41号频道","goal":{"switch_channel":{"channel":"澳视澳门"}}}
-{"id":"TVND009","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到43号频道","goal":{"switch_channel":{"channel":"澳门体育"}}}
-{"id":"TVND010","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到44号频道","goal":{"switch_channel":{"channel":"澳门综艺"}}}
 {"id":"ROT001","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到城市漫游","goal":{"switch_channel":{"channel":"城市漫游"}}}
 {"id":"ROT002","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到运动时刻","goal":{"switch_channel":{"channel":"运动时刻"}}}
 {"id":"ROT003","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到动画电影","goal":{"switch_channel":{"channel":"动画电影"}}}

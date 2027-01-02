@@ -406,7 +406,7 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 @media(max-width:935px){
   #dock{grid-template-columns:1fr minmax(280px,49%) 1fr}
   .stations button,.stationHead{font-size:.95rem;grid-template-columns:2em 1fr 1fr 1em}
-  .stationNext,.stationHead span:last-child{display:none}
+  .stationNext,.stationHead span:nth-child(4){display:none}
   .stationHead span{font-size:.94rem}
   .shortcuts button{font-size:.83rem}
 }

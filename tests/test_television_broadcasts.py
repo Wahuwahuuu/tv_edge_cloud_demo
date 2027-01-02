@@ -55,16 +55,18 @@ class BroadcastTests(unittest.TestCase):
             self.assertNotIn(row["number"], ids)
             self.assertNotIn(row["channel_id"], ids)
             self.assertNotIn("CCTV", row["name"])
-        self.assertEqual({ch.number for ch in STATIONS}, {"4", "18", "19", "25", "27", "41", "43", "44"})
+        self.assertEqual({ch.number for ch in STATIONS}, {"4", "18", "19", "25", "27"})
         self.assertEqual(self.catalog.channel("中央四套").id, "cctv4")
         for arg in ("CCTV-1", "CCTV13", "湖南卫视", "26", "42号频道", "西藏藏语卫视", "澳门资讯",
-                    "vtibet", "tdmnews", "ysp_1", "CCTV-18", "打开甘肃卫视", "切到25号频道", "25号频道吗",
+                    "41", "43号台", "44号频道", "澳视澳门", "澳门体育", "澳门综艺", "澳视", "澳門台",
+                    "tdm", "tdmsport", "tdmshow", "vtibet", "tdmnews", "ysp_1", "CCTV-18",
+                    "打开甘肃卫视", "切到25号频道", "25号频道吗",
                     "https://example.invalid/test.m3u8", None, {}):
             with self.assertRaises(Unavailable):
                 self.remote("switch_channel", channel=arg)
 
     def test_saved_and_recent_skip_delisted_stations(self):
-        old = ["vtibet", "ysp_1", "cctv4", "tdmnews", "gstv"]
+        old = ["vtibet", "ysp_1", "cctv4", "tdm", "tdmnews", "tdmsport", "tdmshow", "gstv"]
         self.prefs.write_text(json.dumps(dict(saved_stations=old, recent_stations=old)))
         state = Television(self.catalog, self.prefs).state()
         for key in ("saved_stations", "recent_stations"):

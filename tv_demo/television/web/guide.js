@@ -64,13 +64,11 @@ export function takePreview(channel) {
 }
 
 function line(ch) {
+  const saved = ch.provider && state.saved_stations.includes(ch.channel_id);
+  const badge = saved ? '<span class="onAirHeart">'+icon('heart')+'</span>' : '';
   const leading = `<span class="stationNumber">${esc(pad(ch.number))}</span>
-    <span class="stationName">${esc(ch.name)}</span>`;
-  if (ch.provider) {
-    const badge = state.saved_stations.includes(ch.channel_id) ? '<span class="onAirHeart">'+icon('heart')+'</span>' : '';
-    return leading + `<span class="stationSource">${esc(ch.provider)}</span>
-      <span class="stationNext">${badge}${esc(ch.group)}</span>${icon('play')}`;
-  }
+    <span class="stationName">${esc(ch.name)}${badge}</span>`;
+  if (ch.provider) return leading + icon('play');
   const item = library.get(ch.id), next = library.get(ch.next);
   return leading + `<span class="stationNow"><b>${esc(item.title)}</b>${airBar(ch,item)}</span>
     <span class="stationNext">${esc(next.title)}</span>${icon('play')}`;
@@ -186,8 +184,9 @@ function showList() {
       local:'请先添加本地影片'}[section] || '暂无频道';
     return;
   }
-  root.querySelector('.stationHead').innerHTML = `<span>台号</span><span>频道</span>
-      <span>${local?'正在播出':'信号来源'}</span><span>${local?'下一档':'类别'}</span>`;
+  root.querySelector('.guideBody').classList.toggle('network', !local);
+  root.querySelector('.stationHead').innerHTML = '<span>台号</span><span>频道</span>' +
+    (local ? '<span>正在播出</span><span>下一档</span>' : '');
   const ids = guides.map(c=>c.channel_id).join(' ');
   if (list.dataset.ids!==ids) {
     list.dataset.ids = ids;

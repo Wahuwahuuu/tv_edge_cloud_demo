@@ -41,7 +41,7 @@ class AnnotationsTests(unittest.TestCase):
         with patch("socket.socket", side_effect=AssertionError), patch.object(capture, "running_model", side_effect=AssertionError), \
                 redirect_stdout(out):
             cli.main(["--validate-only", "--cases", str(self.path)])
-        self.assertIn("1437 轮", out.getvalue())
+        self.assertIn("1431 轮", out.getvalue())
         self.assertNotIn(self.data["cases"][0]["text"], out.getvalue())
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 

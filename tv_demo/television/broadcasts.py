@@ -67,14 +67,6 @@ STATIONS = (
     Station("jiangning", "27", "江宁新闻综合", "地方台", "江苏广电 · 江宁融媒",
             ("https://jiangning-tv-playing-t.cm.jstv.com/jiangning-tv/jnxwzh.m3u8",),
             ("江宁台", "江宁新闻", "江宁综合"), manual_only=True),
-    # These live feeds can carry a station-supplied rights slate. Offer them
-    # for deliberate selection only, never as a random result or a fallback.
-    Station("tdm", "41", "澳视澳门", "分时播出", "澳门广播电视",
-            ("https://live5.tdm.com.mo/ch1/ch1.live/playlist.m3u8",), ("澳视", "澳門台", "澳視澳門"), limited=True),
-    Station("tdmsport", "43", "澳门体育", "分时播出", "澳门广播电视",
-            ("https://live5.tdm.com.mo/ch4/sport_ch4.live/playlist.m3u8",), ("澳門體育",), limited=True),
-    Station("tdmshow", "44", "澳门综艺", "分时播出", "澳门广播电视",
-            ("https://live5.tdm.com.mo/ch6/hd_ch6.live/playlist.m3u8",), ("澳門綜藝",), limited=True),
 )
 
 

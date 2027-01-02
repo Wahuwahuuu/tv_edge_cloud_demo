@@ -124,7 +124,7 @@ def watch_target(catalog, label):
     # An explicit file or full episode title can address one specific episode.
     matches = catalog.title_matches(label)
     files = [item for item in catalog.items.values() if label.casefold() == item.id.casefold()
-             or (item.show and label.casefold() == item.title.casefold())]
+             or (item.show and label.casefold() in (item.title.casefold(), item.display_title.casefold()))]
     matches.extend(item for item in files if item not in matches)
     if not matches:
         genre = catalog.genre(label)

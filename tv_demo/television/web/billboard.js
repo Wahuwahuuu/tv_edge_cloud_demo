@@ -13,11 +13,9 @@ function copy(item) {
     ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}`;
 }
 
-const playLabel = (item,state) => item.previous || state.resume[item.id] ? '接着看' : '播放';
 const still = item=>item.backdrop || item.cover || item.poster ? art(item,'hero') : '';
 
 export function billboard(item,state) {
-  const play = playLabel(item,state);
   return `<section class="hero" aria-label="精选影片">
     <div class="heroScene" data-art="${esc(item.id)}" aria-hidden="true">
       <div class="sceneLayer active">${still(item)}</div><div class="sceneLayer"></div>
@@ -25,7 +23,7 @@ export function billboard(item,state) {
     <div class="heroText">
       <div class="heroCopy">${copy(item)}</div>
       <div class="actions">
-        <button class="basic primary" ${filmTarget(item)} aria-label="${play}${esc(item.title)}">${icon('play')}<span>${play}</span></button>
+        <button class="basic primary" ${filmTarget(item)} aria-label="播放${esc(item.title)}">${icon('play')}<span>播放</span></button>
         <button class="basic info" data-detail="${esc(item.id)}" aria-label="${esc(item.title)}${item.show?'选集':'详情'}">${icon('info')}更多信息</button>
         ${heart(item,state)}
       </div>
@@ -67,8 +65,7 @@ export function updateBillboard(block,item,state) {
   play.dataset.film = item.id;
   if (item.previous) play.dataset.resumeId = item.previous.id;
   else delete play.dataset.resumeId;
-  play.setAttribute('aria-label',playLabel(item,state)+item.title);
-  play.querySelector('span').textContent = playLabel(item,state);
+  play.setAttribute('aria-label','播放'+item.title);
   const info = block.querySelector('.info');
   info.dataset.detail = item.id;
   info.setAttribute('aria-label',item.title+(item.show?'选集':'详情'));

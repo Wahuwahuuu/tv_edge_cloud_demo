@@ -108,6 +108,13 @@ PROGRAMMES = {
     "sunny": ("追着落日走", "旅行", "夏天 海边 海岛 沙滩 夕阳 日落", "从棕榈树下望向海面，看最后一线阳光慢慢消失。"),
 }
 
+# Group by known programme IDs, never by a trailing number in a film title.
+# Keep the file titles and IDs usable for exact playback and rotation schedules.
+STOCK_EPISODES = {
+    key: ("caminandes", "羊驼奇遇记", number)
+    for number, key in enumerate(("lama", "lama2", "lama3"), 1)
+}
+
 # Local rotations always use their own dial numbers and names, even offline.
 LINEUP = {
     "ch_01": ("night", "shanghai", "tokyo", "china"),
@@ -158,6 +165,15 @@ class Programme:
     art_label: str = ""
     art_year: str = ""
     season_name: str = ""
+    episode_name: str = ""
+    season_label: str = ""
+
+    @property
+    def display_title(self):
+        if not self.show:
+            return self.title
+        episode = " ".join(filter(None, (self.season_label, f"第{self.episode}集")))
+        return " · ".join(filter(None, (self.series, episode, self.episode_name)))
 
 
 @dataclass(frozen=True)
@@ -228,6 +244,12 @@ class Catalog:
                 groups[item.show].append(item)
         self.series = {k: tuple(i.id for i in sorted(items, key=lambda i: (i.season, i.episode)))
                        for k, items in groups.items()}
+        for episodes in groups.values():
+            numbered = any(ep.season != 1 for ep in episodes)
+            for ep in episodes:
+                label = ep.season_name or (f"第{ep.season}季" if numbered else "")
+                if ep.season_label != label:
+                    self.items[ep.id] = replace(ep, season_label=label)
         if not self.background:
             while self.pending:
                 self.apply_probe(*self.probe(self.pending.popleft()))
@@ -405,6 +427,7 @@ class Catalog:
         genre = slot.category or data["genre"]
         data["genre"] = GENRE_ALIASES.get(genre, genre)
         if slot.show:
+            data["episode_name"] = str(meta.get("title") or "")
             season = slot.season_name or f"第{slot.season}季"
             title = f"{slot.series} · {season} 第{slot.episode}集"
             data["title"] = title + (" · " + data["title"] if meta.get("title") else "")
@@ -416,6 +439,9 @@ class Catalog:
                                           season_name=slot.season_name, episode=slot.episode)
                 self.version += 1
                 return
+        elif not personal and path.parent == root and key in STOCK_EPISODES:
+            show, series, episode = STOCK_EPISODES[key]
+            slot = replace(slot, show=show, series=series, season=1, episode=episode)
         video = self._url(path)
         parent = root / slot.category / slot.series
         poster = (cover(parent / "cover") if slot.show else None) or cover(path.with_suffix(""))
@@ -531,8 +557,12 @@ class Catalog:
             if genre and item.genre != category:
                 continue
             title = item.series or item.title
-            if term and not any(term in compact(s) for s in (title, item.tags, item.synopsis)):
-                continue
+            if term and term not in compact(title):
+                ids = self.series[item.show] if item.show else (item.id,)
+                episodes = (self.items[key] for key in ids)
+                if not any(term in compact(field) for ep in episodes
+                           for field in (ep.title, ep.display_title, ep.tags, ep.synopsis)):
+                    continue
             row = {"id": item.id, "title": title, "genre": item.genre}
             if item.show:
                 row.update(show=item.show, episodes=len(self.series[item.show]))
@@ -563,4 +593,4 @@ class Catalog:
         return rows
 
     def public(self):
-        return [asdict(item) for item in self.items.values()]
+        return [dict(asdict(item), title=item.display_title) for item in self.items.values()]

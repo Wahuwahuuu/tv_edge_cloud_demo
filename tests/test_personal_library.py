@@ -15,6 +15,7 @@ from tv_demo.television import desktop, server
 from tv_demo.television.agent import LocalAgent
 from tv_demo.television.catalog import Catalog, PROGRAMMES
 from tv_demo.television.device import Television
+from tv_demo.television.model_tools import watch_target
 from tv_demo.television.session import TVEnvironment
 from tv_demo.television.tools import BadArguments, Command, Unavailable
 
@@ -45,6 +46,27 @@ class LocalFiles(unittest.TestCase):
 
 
 class LibraryTests(LocalFiles):
+    def test_stock_episodes_keep_file_ids_progress_search_and_favourites(self):
+        with catalog_for(None, True) as cat:
+            self.assertEqual((len(cat.items), len(list(cat.works()))), (54, 52))
+            row, = cat.search_library(keyword='羊驼奇遇记')
+            self.assertEqual((row['title'], row['episodes']), ('羊驼奇遇记', 3))
+            self.assertEqual(cat.search_library(keyword='Llamigos'), [row])
+            self.assertEqual([p['title'] for p in cat.public() if p['show']==row['show']],
+                             [f'羊驼奇遇记 · 第{n}集' for n in range(1,4)])
+            prefs = self.root/'progress.json'
+            prefs.write_text(json.dumps({'resume':{'lama':7, 'lama2':21}, 'favorites':['lama3','lama2']}))
+            tv = Television(cat, prefs)
+            self.assertEqual(tv.favorites, ['lama'])
+            tv.apply(watch_target(cat, '羊驼奇遇记'))
+            self.assertEqual((tv.movie, tv.offset), ('lama2', 21))
+            tv.apply(Command('watch', {'step':1}))
+            self.assertEqual(tv.movie, 'lama3')
+            tv.apply(Command('watch', {'series':'羊驼奇遇记', 'episode':1}))
+            self.assertEqual(tv.movie, 'lama')
+            for label in ('羊驼奇遇记 02', '羊驼奇遇记 · 第2集'):
+                self.assertEqual(watch_target(cat, label).args, {'id':'lama2'})
+
     def test_private_title_art_and_still_do_not_replace_the_cover_or_ship_with_stock(self):
         stock = self.home / 'media'
         stock.mkdir()
@@ -131,7 +153,7 @@ class LibraryTests(LocalFiles):
         self.assertEqual(catalog.discover(), len(solo.items))
         self.assertEqual(catalog.discover(), 0)
         self.assertEqual(list(catalog.items), list(solo.items)+stock_ids)
-        self.assertEqual(catalog.series, solo.series)
+        self.assertEqual(catalog.series, {**solo.series, 'caminandes': ('lama', 'lama2', 'lama3')})
         self.assertEqual(catalog.guide(100), clocks)
         self.assertNotEqual(catalog.items['spring'].title, 'spring')
         self.assertEqual(next(iter(catalog.items.values())).title, 'spring')
@@ -189,7 +211,7 @@ class LibraryTests(LocalFiles):
         self.add('个人/剧名/01.mp4')
         with catalog_for(self.media, True) as sample:
             self.assertEqual(set(sample.items), set(PROGRAMMES))
-            self.assertFalse(sample.series)
+            self.assertEqual(sample.series, {'caminandes': ('lama', 'lama2', 'lama3')})
             self.assertNotEqual(sample.directory, self.media)
         (self.home/'media').mkdir()
         for ext, data in [('mp4',b'1234ftypabcdefgh'),('jpg',b'\xff\xd8\xffabcd'),('json',b'{"seconds":10}')]:

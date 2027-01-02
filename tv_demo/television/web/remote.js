@@ -161,14 +161,14 @@ function move(key, fromHand=false) {
       else if (key==='ArrowLeft' && parent) focusTile(parent);
       else if (key==='ArrowRight') focusTile(close);
     } else if (here.closest('.episodeGrid')) {
-      if (key==='ArrowUp') focusTile(here.previousElementSibling || tab);
+      if (key==='ArrowUp') focusTile(here.previousElementSibling || tab || play);
       else if (key==='ArrowDown') focusTile(here.nextElementSibling);
     } else if (key==='ArrowLeft' || key==='ArrowRight') {
       focusTile(key==='ArrowLeft' ? here.previousElementSibling : here.nextElementSibling);
     } else if (here.closest('.seasonTabs')) {
       focusTile(key==='ArrowUp'?play:first);
     } else if (key==='ArrowUp') focusTile(close);
-    else if (tab) focusTile(tab);
+    else if (tab || first) focusTile(tab || first);
     return;
   }
   if (drawer==='settings' || drawer==='picture') {

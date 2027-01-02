@@ -23,7 +23,7 @@ def observe(catalog, state, view="full"):
 
     def film(key):
         item = catalog.items.get(key)
-        return {"id": item.id, "title": item.title, "genre": item.genre} if item else None
+        return {"id": item.id, "title": item.display_title, "genre": item.genre} if item else None
 
     focus = state["focus"]
     current = film(playing.get("id"))

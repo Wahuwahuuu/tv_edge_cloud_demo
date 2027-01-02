@@ -92,8 +92,15 @@ class Television:
             self.saved_stations = [k for k in saved.get("saved_stations", []) if k in valid]
             self.recent_stations = [k for k in saved.get("recent_stations", []) if k in valid]
             self.resume = {k: v for k, v in saved.get("resume", {}).items() if k in catalog.items}
-            self.last_episodes = {show: key for show, key in saved.get("last_episodes", {}).items()
-                                  if key in catalog.series.get(show, ())}
+            # Files first watched before they were grouped still have individual
+            # progress. Resume is in viewing order. Explicit episode picks win.
+            recorded = {show: key for show, key in saved.get("last_episodes", {}).items()
+                        if key in catalog.series.get(show, ())}
+            for key in self.resume:
+                show = catalog.items[key].show
+                if show and show not in recorded:
+                    self.last_episodes[show] = key
+            self.last_episodes.update(recorded)
             for attr in ("volume", "brightness", "wifi_enabled"):
                 if attr in saved:
                     setattr(self, attr, saved[attr])
@@ -257,7 +264,7 @@ class Television:
             return channel.name + " · " + SIGNALS[self.signal]
         self._start("live", "", self.clock())
         current = self.playback(self.clock())
-        return ("本地轮播 · " if self.catalog.stations else "") + channel.name + " · " + self.catalog.items[current["id"]].title
+        return ("本地轮播 · " if self.catalog.stations else "") + channel.name + " · " + self.catalog.items[current["id"]].display_title
 
     def receive(self, event):
         """Only the active decoder can confirm reception, never a tune command."""
@@ -374,7 +381,7 @@ class Television:
                 status = SIGNALS[self.signal] if self.mode == "broadcast" and ch == self.channel() else "网络直播"
                 return f"{ch.name} · {status} · {ch.provider}"
             air = ch.airing(self.clock(), self.catalog.items)
-            return f"{ch.name} 正在播放《{self.catalog.items[air['id']].title}》，接下来是《{self.catalog.items[air['next']].title}》"
+            return f"{ch.name} 正在播放《{self.catalog.items[air['id']].display_title}》，接下来是《{self.catalog.items[air['next']].display_title}》"
         current = self.playback(self.clock())
         if self.mode == "broadcast":
             program = self.channel_name + " · " + SIGNALS[self.signal]
@@ -382,7 +389,7 @@ class Television:
                 program += " · " + self.resolution
         elif self.mode:
             label = self.channel_name if self.mode == "live" else "点播"
-            title = self.catalog.items[current["id"]].title
+            title = self.catalog.items[current["id"]].display_title
             program = f"{label}《{title}》" + ("（已暂停）" if self.paused else "")
         else:
             program = PAGES[self.page]
@@ -398,7 +405,7 @@ class Television:
             return power + (" · " + self.timer_status() if self.sleep_at else "")
         if field in ("节目", "频道", "播放", "电视"):
             if self.mode == "live":
-                program += " · 下一档《" + self.catalog.items[current["next"]].title + "》"
+                program += " · 下一档《" + self.catalog.items[current["next"]].display_title + "》"
             if self.mode == "vod":
                 length = self.catalog.items[self.movie].seconds
                 if length:
@@ -479,7 +486,7 @@ class Television:
         if args.get("start_over"):
             self.resume.pop(key, None)
         self._start("vod", key, self.resume.get(key, 0.0))
-        return f"播放《{self.catalog.items[key].title}》"
+        return f"播放《{self.catalog.items[key].display_title}》"
 
     def apply(self, command: Command):
         validate(command)

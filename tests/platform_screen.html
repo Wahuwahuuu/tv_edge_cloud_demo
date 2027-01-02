@@ -374,7 +374,8 @@ try {
   select('#cinema [data-ui="back"]').click();
   await verify('剧集记忆',()=>select(seriesCard)?.textContent.includes('第1季 · 第2集'));
   select(seriesCard+' + [data-detail]').click();
-  await verify('接着看本剧',()=>select('.seriesDetail .primary')?.dataset.episode===following);
+  await verify('播放按钮保留上次集数',()=>select('.seriesDetail .primary')?.dataset.episode===following &&
+    select('.seriesDetail .primary').textContent.trim()==='播放第2集');
   select('#drawer [data-ui="close"]').click();
   select(seriesCard).click();
   await verify('续播出画',()=>watching(following));
@@ -387,7 +388,8 @@ try {
   select(longCard+' + [data-detail]').click();
   await verify('百集选集自然排序',()=>{
     const list=[...screen.contentDocument.querySelectorAll('.episodeGrid button')];
-    return list.length===100 && list.every((el,i)=>el.getAttribute('aria-label')==='播放第'+(i+1)+'集');
+    return !select('.seriesDetail [data-season]') && list.length===100 &&
+      list.every((el,i)=>el.getAttribute('aria-label')==='播放第'+(i+1)+'集');
   });
   const lastEpisode=episode(100);
   lastEpisode.scrollIntoView({block:'nearest'});
@@ -464,7 +466,7 @@ try {
   select('#browse [data-ui="import"]').click();
   await verify('重新打开配图设置',()=>select('#artworkToggle:enabled[aria-checked="false"]'));
   select('#drawer [data-ui="discover"]').click();
-  await verify('网格优先片名字图并保留无图标题',()=>select('#shade').hidden && select('#browse .grid .titleArt img.ready') &&
+  await verify('网格统一文字片名，字图留给宣传与详情',()=>select('#shade').hidden && !select('#browse .grid .titleArt') &&
     idsOn(grid).length===11 && [...screen.contentDocument.querySelectorAll(grid)].every(button=>
       button.querySelector('.tileTitle')?.textContent.trim() && button.getAttribute('aria-label')));
   for (const title of ['自用自然','自用动画']) {

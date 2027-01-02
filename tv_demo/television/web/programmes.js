@@ -29,10 +29,6 @@ export function bar(value) {
 export function airBar(ch, item) {
   return `<span class="bar"><i data-air="${ch.start}" data-len="${item.seconds}"></i></span>`;
 }
-export function seasonTitle(item) {
-  return item.season_name || '第'+item.season+'季';
-}
-
 export function filmTarget(item) {
   // Keep focus and favourites on the grouped work. Only playback follows progress.
   return `data-film="${esc(item.id)}"` + (item.previous ? ` data-resume-id="${esc(item.previous.id)}"` : '');
@@ -42,17 +38,18 @@ export function filmCard(item, resume, {visible=false, picker=false, selected}={
   const previous = item.previous || item;
   const progress = resume[previous.id];
   const episode = item.show && (!item.count || item.previous);
-  const caption = episode ? `上次看到 第${previous.season}季 · 第${previous.episode}集` :
-    progress ? '已看 '+timecode(progress) : [item.genre, item.count ? '共 '+item.count+' 集' :
-      duration(item.seconds)].filter(Boolean).join(' · ');
+  const badge = item.count ? '共 '+item.count+' 集' : item.show ? '第'+item.episode+'集' : '';
+  const caption = episode ? '上次看到 '+[previous.season_label,'第'+previous.episode+'集'].filter(Boolean).join(' · ') :
+    progress ? '已看 '+timecode(progress) : [genreLabel(item.genre), item.count ? '' : duration(item.seconds)].filter(Boolean).join(' · ');
   const title = item.series || screenTitle(item);
-  const play = picker && item.show ? '选集' : progress || item.previous ? '继续播放' : '播放';
+  const play = picker && item.show ? '选集' : '播放';
   const pick = selected===undefined ? '' : `data-pick="${esc(item.id)}" aria-pressed="${selected}"`;
   const still = item.cover || item.backdrop || item.poster ? art(item,visible?'visible':'still') : icon('reel');
   const tile = `<button class="tile" ${filmTarget(item)} ${pick}
       aria-label="${play}${esc(title)}${episode?' '+esc(caption):''}">
       <span class="filmStill">${still}</span>
-      <span class="tileTitle">${filmTitle(item.show ? {...item,title} : item)}</span>
+      ${badge ? `<span class="episodeBadge">${esc(badge)}</span>` : ''}
+      <span class="tileTitle">${esc(title)}</span>
       <span class="tileSub">${esc(caption)}</span>
       ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
     </button>`;

@@ -116,7 +116,7 @@ function renderSearch() {
   const normalize = s=>s.normalize('NFKC').replace(/\s+/g,'').toLowerCase();
   const q = normalize(search);
   const matches = library.filter(item=>item.genre===genreAliases[q] ||
-    normalize([item.title,item.genre,item.tags,item.synopsis].join(' ')).includes(q));
+    normalize([item.title,item.genre,item.searchTerms || item.tags,item.synopsis].join(' ')).includes(q));
   const network = stations.filter(ch=>matchesChannel(ch,q));
   const channels = state.guide.filter(ch=>matchesChannel(ch,q));
   const topics = ['动画','科幻','旅行','体育','美食','海洋','太空','音乐']

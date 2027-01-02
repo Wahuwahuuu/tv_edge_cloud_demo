@@ -2,8 +2,7 @@
 // event advances automatically, via the device's existing serial-checked path.
 import {state, films, series, remote} from './api.js';
 import {$, focusTile, surface, visible, reducedMotion} from './ui.js';
-import {art, seasonTitle} from './programmes.js';
-import {episodeName} from './series.js';
+import {art} from './programmes.js';
 import {watchFrames} from './frames.js';
 
 const box = $('upNext'), video = $('video'), fill = box.querySelector('i');
@@ -52,7 +51,7 @@ export function syncNext() {
   if (!visible(box) || box.dataset.next!==next.id) {
     box.dataset.next = next.id;
     $('nextShow').textContent = next.series;
-    $('nextEpisode').textContent = seasonTitle(next)+' · '+episodeName(next);
+    $('nextEpisode').textContent = [next.season_label,next.episode_name || '第'+next.episode+'集'].filter(Boolean).join(' · ');
     const still = $('nextStill');
     still.innerHTML = next.cover || next.backdrop ? art(next,'still') : '';
     still.dataset.frame = next.id;

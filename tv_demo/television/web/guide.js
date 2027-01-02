@@ -1,6 +1,6 @@
 import {icon} from './icons.js';
 import {airBar, art, clock, esc, pad} from './programmes.js';
-import {BroadcastPlayer, dropDecoder, reception, sources} from './broadcast.js';
+import {BroadcastPlayer, dropDecoder, heldStation, holdBroadcast, resumeBroadcast, reception, sources} from './broadcast.js';
 
 let chosen = '', frame = '', root, guides, library, groups, state;
 let section = 'direct', preview;
@@ -44,23 +44,8 @@ export function guideTarget(key, here) {
   }
 }
 
-// Only transfer a decoder within the same render. The server holds compressed
-// segments between channel changes, so no hidden video needs to keep playing.
-let handoff;
-export function passToGuide(player) {
-  const v = player?.video;
-  if (!v || v.error || v.ended || v.dataset.streamFailed) return;
-  player.sound(true,0);
-  handoff = player.detach();
-  queueMicrotask(()=>{
-    if (handoff===v) {
-      dropDecoder(v);
-      handoff = null;
-    }
-  });
-}
-
-function release() {
+function release(keep, switching=false) {
+  if (keep) holdBroadcast(preview,switching);
   preview?.close();
   preview = null;
   dropDecoder(root?.querySelector('video.preview'));
@@ -68,8 +53,7 @@ function release() {
 }
 
 export function stopPreview(keep=false) {
-  if (keep) passToGuide(preview);
-  release();
+  release(keep);
   root = null;
 }
 
@@ -173,9 +157,9 @@ function highlight(channel) {
     el.setAttribute('aria-pressed',String(el.dataset.channel===chosen));
   });
   if (frame===id) return;
-  const video = handoff?.dataset.station===row.channel_id ? handoff : null;
-  if (video) handoff = null;
-  release();
+  // Take the previous decoder before parking the current one on A → B → A.
+  const video = state.wifi_enabled && row.streams?.length ? resumeBroadcast(row) : null;
+  release(state.wifi_enabled,true);
   frame = id;
   const box = root.querySelector('.previewBox');
   box.dataset.channel = chosen;
@@ -195,7 +179,7 @@ function showList() {
   const empty = root.querySelector('.empty');
   empty.hidden = !!guides.length;
   if (!guides.length) {
-    release();
+    release(state.wifi_enabled);
     empty.textContent = {saved:'在播放画面点按爱心收藏频道',recent:'收看的电视频道会出现在这里',
       local:'请先添加本地影片'}[section] || '暂无频道';
     return;
@@ -217,8 +201,9 @@ function showList() {
       button.dataset.show = airing;
     }
   });
-  const returning = handoff && guides.find(ch=>ch.channel_id===handoff.dataset.station);
-  highlight(chosen || returning?.name || lastSelection.get(section) || state.channel);
+  const parked = heldStation();
+  const warm = parked && guides.find(ch=>ch.channel_id===parked);
+  highlight(chosen || warm?.name || lastSelection.get(section) || state.channel);
 }
 
 export function updateGuide(next, films, stations) {

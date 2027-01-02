@@ -8,8 +8,8 @@ import {finishEpisode, hideNext, nextAction, resetNext, syncNext} from './up_nex
 import {episodeControls} from './series.js';
 import {bar, clock, esc, genreLabel, timecode} from './programmes.js';
 import {icon} from './icons.js';
-import {BroadcastPlayer, drawBroadcast} from './broadcast.js';
-import {passToGuide, stopPreview, takePreview} from './guide.js';
+import {BroadcastPlayer, drawBroadcast, holdBroadcast, releaseBroadcast, resumeBroadcast} from './broadcast.js';
+import {stopPreview, takePreview} from './guide.js';
 
 const video = $('video'), input = $('command');
 let playbackRequest = 0, mutedByBrowser = false;
@@ -28,9 +28,14 @@ function saveProgress() {
 export function preparePlayer({prev,next,pageChanged,sourceChanged,refresh}) {
   const receiving = broadcast() && station()?.streams.length && !next.playing.paused;
   let preview;
-  if (next.wifi_enabled && next.power==='ON') {
-    if (next.page==='guide' && prev?.playing.mode==='broadcast') passToGuide(player);
-    if (receiving && (pageChanged || sourceChanged || refresh)) preview = takePreview(station());
+  if (!next.wifi_enabled || next.power!=='ON' || (onPlayer() && !receiving)) {
+    releaseBroadcast();
+  } else if (!onPlayer() && prev?.playing.mode==='broadcast') {
+    holdBroadcast(player);
+  } else if (receiving && (pageChanged || sourceChanged || refresh)) {
+    // Retrieve the requested decoder before parking the one we just left.
+    preview = takePreview(station()) || resumeBroadcast(station());
+    if (player.video && player.video.dataset.station!==next.playing.station) holdBroadcast(player,true);
   }
   screen.dataset.picture = next.picture_mode;
   screen.dataset.fit = next.picture_fit;
@@ -501,5 +506,6 @@ setInterval(saveProgress, 4500);
 window.addEventListener('pagehide',saveProgress);
 window.addEventListener('pagehide',()=>{
   stopPreview();
+  releaseBroadcast();
   player.close();
 });

@@ -39,7 +39,7 @@ The interface and assistant use Simplified Chinese. Press <kbd>/</kbd>, paste on
 
 Use the arrow keys to browse, <kbd>Enter</kbd> to select, <kbd>Space</kbd> to pause or resume, and <kbd>Esc</kbd> to go back.
 
-In the live TV guide, move the pointer or focus to browse. Click a channel once to preview it on the left. Click the preview or double-click the channel to watch full screen. With a remote, press OK on a different channel to preview it, then press OK again to watch. On supported devices, previewing or watching a built-in station buffers all five live feeds in memory. Only the selected channel is decoded. Buffering stops 20 seconds after you leave live TV, or immediately on standby or when TV Wi-Fi is disabled.
+In the live TV guide, move the pointer or focus to browse. Click a channel once to preview it on the left. Click the preview or double-click the channel to watch full screen. With a remote, press OK on a different channel to preview it, then press OK again to watch. The TV can keep one previous stream muted for up to 20 seconds for a quick return.
 
 Ask “你能播放什么动画片？” to look up actual titles. The read-only `search_library` tool groups episodes into shows. Playback accepts a partial title when it identifies one work. If several match, the TV offers names to choose from.
 

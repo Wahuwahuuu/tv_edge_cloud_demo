@@ -139,8 +139,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path not in streams.sources:
             return self.send_error(404)
-        state = self.session.state()
-        if not state["wifi_enabled"] or state["power"] != "ON":
+        if not self.session.state()["wifi_enabled"]:
             return self.send_error(409)
         fmt = streams.sources[self.path][1]
 
@@ -330,8 +329,7 @@ class TVServer(ThreadingHTTPServer):
 
     def service_actions(self):
         self.session.tick()
-        tv = self.session.tv
-        self.streams.reap(offline=not tv.wifi_enabled or tv.power != "ON")
+        self.streams.reap(offline=not self.session.tv.wifi_enabled)
         with self._window_lock:
             if self._exit_at and time.monotonic() >= self._exit_at:
                 self._exit_at = None

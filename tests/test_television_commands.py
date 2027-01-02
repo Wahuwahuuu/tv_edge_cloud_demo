@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from tv_demo.evaluation import tv_commands as commands
+from tv_demo.evaluation.library import catalog_for, catalog_id, check_standard
 from tv_demo.television import agent, model_tools
 from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog, PROGRAMMES
@@ -132,6 +133,23 @@ class TelevisionCommands(unittest.TestCase):
         self.assertEqual(summary["attempts"], 0)
         self.assertFalse(summary["failures"])
         self.assertEqual(len((self.path / "results.jsonl").read_text().splitlines()), len(cases))
+
+    def test_sample_catalog_and_replay_require_matching_metadata(self):
+        with redirect_stdout(StringIO()):
+            meta = commands.main(["--sample-catalog", "--device-only", "--only", "P03",
+                                  "--out-dir", str(self.path)])
+        with catalog_for(None, True) as sample:
+            self.assertEqual(meta["catalog_id"], catalog_id(sample))
+            row, = commands.replay_rows(self.path, sample)
+            self.assertTrue(row["modes"]["device"]["passed"])
+            with self.assertRaisesRegex(ValueError, "片库"):
+                commands.replay_rows(self.path, self.catalog)
+            row.pop("catalog_id")
+            (self.path / "results.jsonl").write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "片库"):
+                commands.replay_rows(self.path, sample)
+        with self.assertRaisesRegex(ValueError, "元数据"):
+            check_standard(self.catalog)
 
     def test_cli_default_raw_app_and_custom_policy_all_replay_offline(self):
         key = self.suite["cases"][0]["id"]

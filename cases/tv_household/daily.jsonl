@@ -242,7 +242,7 @@
 {"id":"PLAY028","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中","暂停中","动画播放中"],"text":"快进十秒","goal":{"skip":{"seconds":10}}}
 {"id":"PLAY029","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"往后快进30秒","goal":{"skip":{"seconds":30}}}
 {"id":"PLAY030","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"往后面跳过接下来的一分钟","goal":{"skip":{"seconds":60}}}
-{"id":"PLAY031","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"向前快进两分钟","goal":{"skip":{"seconds":120}}}
+{"id":"PLAY031","group":"播放与进度","source":"alexa","style":"标准短句","starts":["刚开场"],"text":"向前快进两分钟","goal":{"skip":{"seconds":120}}}
 {"id":"PLAY032","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"快进1分30秒","goal":{"skip":{"seconds":90}}}
 {"id":"PLAY033","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"跳过15秒","goal":{"skip":{"seconds":15}}}
 {"id":"PLAY034","group":"播放与进度","source":"alexa","style":"标准短句","starts":["点播中"],"text":"直接前进四十五秒","goal":{"skip":{"seconds":45}}}
@@ -256,7 +256,7 @@
 {"id":"PLAY042","group":"播放与进度","source":"family","style":"家庭口语","starts":["动画播放中"],"text":"那球怎么进的我没看清，快退8秒","goal":{"skip":{"seconds":-8}}}
 {"id":"PLAY043","group":"播放与进度","source":"family","style":"家庭口语","starts":["点播中"],"text":"哎等等，往回退半分钟，我漏了一段","goal":{"skip":{"seconds":-30}}}
 {"id":"PLAY044","group":"播放与进度","source":"family","style":"家庭口语","starts":["点播中"],"text":"片头太长了，往前快进九十秒吧","goal":{"skip":{"seconds":90}}}
-{"id":"PLAY045","group":"播放与进度","source":"family","style":"家庭口语","starts":["点播中"],"text":"这段小朋友看不了，跳过去两分钟","goal":{"skip":{"seconds":120}}}
+{"id":"PLAY045","group":"播放与进度","source":"family","style":"家庭口语","starts":["刚开场"],"text":"这段小朋友看不了，跳过去两分钟","goal":{"skip":{"seconds":120}}}
 {"id":"PLAY046","group":"播放与进度","source":"family","style":"家庭口语","starts":["暂停中"],"text":"先保持暂停，往回退个十秒","goal":{"skip":{"seconds":-10}}}
 {"id":"PLAY047","group":"播放与进度","source":"family","style":"口误自纠","starts":["点播中"],"text":"快进三十，哦不，十五秒","goal":{"skip":{"seconds":15}}}
 {"id":"PLAY048","group":"播放与进度","source":"family","style":"口误自纠","starts":["点播中"],"text":"快进十秒，哎说反了，快退十秒","goal":{"skip":{"seconds":-10}}}
@@ -826,7 +826,7 @@
 {"id":"REMOTE009","group":"遥控器已支持","source":"family","style":"产品请求","starts":["点播中"],"text":"显示比例改成拉伸铺满","goal":{"set_picture":{"picture_fit":"拉伸铺满"}}}
 {"id":"REMOTE010","group":"遥控器已支持","source":"family","style":"产品请求","starts":["点播中"],"text":"把这个画面放大裁切","goal":{"set_picture":{"picture_fit":"放大裁切"}}}
 {"id":"REMOTE011","group":"遥控器已支持","source":"family","style":"产品请求","starts":["点播中"],"text":"调成放大裁切的比例","goal":{"set_picture":{"picture_fit":"放大裁切"}}}
-{"id":"REMOTE012","group":"遥控器已支持","source":"alexa","style":"产品请求","starts":["点播中"],"text":"把进度条拖到三分整","goal":{"seek":{"position":180}}}
+{"id":"REMOTE012","group":"遥控器已支持","source":"alexa","style":"产品请求","starts":["点播中"],"text":"把进度条拖到两分整","goal":{"seek":{"position":120}}}
 {"id":"REMOTE013","group":"遥控器已支持","source":"alexa","style":"产品请求","starts":["点播中"],"text":"定位到第90秒","goal":{"seek":{"position":90}}}
 {"id":"REMOTE014","group":"遥控器已支持","source":"alexa","style":"产品请求","starts":["点播中"],"text":"直接跳到第一分半","goal":{"seek":{"position":90}}}
 {"id":"REMOTE015","group":"遥控器已支持","source":"alexa","style":"产品请求","starts":["点播中"],"text":"跳到两分零五秒那里","goal":{"seek":{"position":125}}}

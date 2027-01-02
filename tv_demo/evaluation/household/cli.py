@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 from copy import copy
-import json
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import time
 
-from tv_demo.evaluation.tv_commands import Catalog, HOME, MODEL, STATIONS
+from tv_demo.evaluation.library import catalog_for, catalog_id
+from tv_demo.television.server import HOME, MODEL
 from tv_demo.television.policies import add_policy_args
 from tv_demo.television.observation import HISTORY, VIEWS
 from .capture import collect
@@ -17,21 +15,7 @@ from .inference import endpoint
 from .metrics import summarize
 from .replay import prepare, recordings, score
 from .report import write_report
-from .scenarios import DATA, PARTS, load
-
-
-@contextmanager
-def catalog_for(media, sample):
-    if not sample:
-        yield Catalog(media, stations=STATIONS)
-        return
-    # Exercise the same catalogue discovery code on metadata only. No downloads.
-    durations = json.loads((DATA / "durations.json").read_text(encoding="utf-8"))
-    with TemporaryDirectory(prefix="sparklabtv-catalog-") as tmp:
-        for key, seconds in durations.items():
-            (Path(tmp) / (key + ".mp4")).touch()
-            (Path(tmp) / (key + ".json")).write_text(json.dumps({"seconds": seconds}), encoding="utf-8")
-        yield Catalog(Path(tmp), stations=STATIONS)
+from .scenarios import PARTS, load
 
 
 def run(args):
@@ -42,14 +26,14 @@ def run(args):
         episodes = load(args.part, args.only, massive=args.massive)
     base = args.replay or args.out_dir
     raw = recordings(episodes, base) if args.replay else {}
-    if raw and not args.media:
+    if raw and not args.media and not args.sample_catalog:
         args.sample_catalog = next(iter(raw.values()))["experiment"]["sample_catalog"]
-    with catalog_for(args.media or HOME / "media", args.sample_catalog) as catalog:
+    with catalog_for(args.media, args.sample_catalog) as catalog:
         refs = prepare(episodes, catalog)
         if args.validate_only:
             steps = sum(len(t["device"]) for scene in refs.values() for t in scene)
             print(f"校验通过，{len(refs)} 个场景，{sum(map(len, refs.values()))} 轮，"
-                  f"{steps} 个参考步骤，未调用模型。")
+                  f"{steps} 个参考步骤，片库 {catalog_id(catalog)}，未调用模型。")
             return
         added = 0
         if not args.replay and not args.device_only:
@@ -63,7 +47,7 @@ def run(args):
         output = (args.out_dir if args.replay else None) or base / "report"
         rows, model = score(episodes, catalog, refs, raw=raw, verify_device=args.verify_device)
         meta = summarize(rows, model, catalog)
-        meta.update(sample_catalog=args.sample_catalog, replay=bool(args.replay),
+        meta.update(catalog_id=rows[0]["catalog_id"], sample_catalog=args.sample_catalog, replay=bool(args.replay),
                     split="held_out" if args.cases else "development",
                     subset=bool(args.only), new_calls=added, strategy="device", protocol="device-v1")
         if raw:
@@ -92,7 +76,7 @@ def main(argv=None):
     p.add_argument("--observation", choices=VIEWS, default="legacy", help="采集时的助手观测方式")
     p.add_argument("--history", choices=HISTORY, default="clarify", help="采集时的助手历史设置")
     catalog = p.add_mutually_exclusive_group()
-    catalog.add_argument("--media", type=Path, help="本机媒体目录，默认使用应用片库")
+    catalog.add_argument("--media", type=Path, help="显式使用自定义片库，默认检查完整标准片库")
     catalog.add_argument("--sample-catalog", action="store_true", help="临时使用内置节目元数据，无需媒体文件")
     p.add_argument("--out-dir", type=Path, help="采集根目录。--replay 时为报告输出目录")
     backend = p.add_mutually_exclusive_group()

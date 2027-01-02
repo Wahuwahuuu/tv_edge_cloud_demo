@@ -68,8 +68,11 @@ The [household suite](cases/tv_household/README.md) covers everyday requests, ch
 
 ```bash
 python3 -m unittest discover -v
+python3 -m tv_demo commands --device-only --sample-catalog --only P03 P04
 python3 -m tv_demo household --device-only --sample-catalog
 ```
+
+Both evaluation commands accept `--sample-catalog` for the same 54 programmes, each up to three minutes long. Check `catalog_id` in each run’s `summary.json` before comparing results.
 
 With a local model installed, compare the single-call `raw` policy (evaluation default) with `app` (interactive default) on the same initial states.
 

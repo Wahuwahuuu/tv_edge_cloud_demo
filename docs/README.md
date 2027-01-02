@@ -1,6 +1,6 @@
 # SparkLabTV 目录指南
 
-[中文首页](../README.zh-CN.md) · [跨平台运行](跨平台运行.md) · [电视使用与开发](电视使用与开发.md) · [评测与回放](评测与回放.md) · [历史版本](评测与回放.md#历史版本)
+[中文首页](../README.zh-CN.md) · [跨平台运行](跨平台运行.md) · [电视使用与开发](电视使用与开发.md) · [评测与回放](评测与回放.md) · [标准片库](评测与回放.md#标准片库)
 
 ## 运行入口
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | 看电视、连接本机小模型 | [tv_demo/television/](../tv_demo/television/) | `python3 -m tv_demo tv --open` |
 | 复测电视机指令 | [使用说明](电视机指令.md) · [评测器](../tv_demo/evaluation/tv_commands.py) | `python3 -B -m tv_demo commands` |
-| 复测家庭场景和多轮交互 | [题集、出处及用法](../cases/tv_household/README.md) · [扩展实测](家庭电视指令实测.md) | `python3 -B -m tv_demo household` |
+| 复测家庭场景和多轮交互 | [题集、出处及用法](../cases/tv_household/README.md) | `python3 -B -m tv_demo household` |
 | 对比单次决策与 App 默认助手 | [分层统计](../cases/tv_household/README.md#策略与分层结果) · [实验模型接口](../cases/tv_household/README.md#接入模型和实验适配器) | `household --strategy raw` 和 `household --strategy app` 分别采集 |
 | 只校验独立电视标注 | [24 工具规范](../cases/tv_household/held_out/README.md) · [Schema](../cases/tv_household/held_out/schema.json) | `python3 -B -m tv_demo household --cases /path/to/sealed.json --validate-only` |
 

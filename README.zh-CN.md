@@ -62,8 +62,11 @@ python3 -m tv_demo tv --open
 
 ```bash
 python3 -m unittest discover -v
+python3 -m tv_demo commands --device-only --sample-catalog --only P03 P04
 python3 -m tv_demo household --device-only --sample-catalog
 ```
+
+两种评测都支持 `--sample-catalog`，使用同一份 [54 部标准节目元数据](docs/评测与回放.md#标准片库)，每部最长 3 分钟。对照结果前请核对各次 `summary.json` 中的 `catalog_id`。
 
 本机模型就绪后，可以让两组测试从相同的电视状态出发，对比「原始模型」与应用的「默认助手」。
 

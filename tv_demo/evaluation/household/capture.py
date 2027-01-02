@@ -6,6 +6,7 @@ from dataclasses import asdict
 import json
 import time
 
+from tv_demo.evaluation.library import catalog_id
 from tv_demo.television.policies import factory
 from tv_demo.television.server import running_model
 from tv_demo.television.observation import InputProfile
@@ -38,6 +39,7 @@ def collect(episodes, catalog, args):
     create = factory(args.strategy, args.adapter)
     first = create()
     config = inference.config(args, first)
+    config["catalog_id"] = catalog_id(catalog)
     path = args.out_dir / "raw.jsonl"
     known = set()
     if path.exists():
@@ -49,7 +51,7 @@ def collect(episodes, catalog, args):
             ep = by_key.get(key)
             if (prev.get("experiment") != config or prev.get("profile") != asdict(profile)
                     or (ep and any(ep[k] != prev[k] for k in ep)) or key in known):
-                raise ValueError(f"{key} 模型、策略、实验配置或场景不一致，请使用新目录")
+                raise ValueError(f"{key} 片库、模型、策略、实验配置或场景不一致，请使用新目录")
             known.add(key)
     todo = [ep for ep in episodes if episode_key(ep) not in known]
     if not todo:

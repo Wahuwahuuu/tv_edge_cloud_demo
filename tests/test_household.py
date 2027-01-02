@@ -1,5 +1,5 @@
 """No credentials, network, media, user preferences or model required."""
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext, redirect_stderr, redirect_stdout
 import csv
 from io import StringIO
 import json
@@ -13,6 +13,7 @@ from tv_demo.evaluation.household.judge import assess, reference
 from tv_demo.evaluation.household.metrics import part_report, summarize
 from tv_demo.evaluation.household.replay import prepare, score
 from tv_demo.evaluation.household.scenarios import DATA, PARTS, fixture, lines, load, turns
+from tv_demo.evaluation.library import catalog_id, check_standard, durations
 from tv_demo.evaluation.tv_commands import remote
 from tv_demo.television.agent import InvalidPlan
 from tv_demo.television.session import TVEnvironment
@@ -48,6 +49,17 @@ class HouseholdTests(unittest.TestCase):
 
     def check(self, goal, rec):
         return assess(goal, rec, self.catalog, rec["after"])
+
+    def test_clip_durations_keep_time_targets_inside_the_movie(self):
+        check_standard(self.catalog)
+        self.assertEqual(len(self.catalog.items), 54)
+        for cid, target in (("PLAY031", 126), ("PLAY045", 126), ("REMOTE012", 120)):
+            state = reference(self.episode(cid), self.catalog)[0]["target"]["playing"]
+            self.assertEqual(state["position"], target)
+            self.assertLess(target, self.catalog.items[state["id"]].seconds)
+        remaining = [reference(ep, self.catalog)[0]["device"][0] for ep in load(only=["READ039"])]
+        self.assertIn("还剩 2 分 0 秒", remaining[0])
+        self.assertIn("还剩 1 分 30 秒", remaining[1])
 
     def test_reference_and_coverage_all_without_model(self):
         with patch.object(TVEnvironment, "converse", side_effect=AssertionError):
@@ -179,6 +191,8 @@ class HouseholdTests(unittest.TestCase):
             cli.main(options + ["--replay", str(base), "--verify-device", "--out-dir", str(out)])
         self.assertEqual(initial, path.read_bytes())
         data = json.loads((out / "summary.json").read_text())
+        self.assertEqual(data["catalog_id"], catalog_id(self.catalog))
+        self.assertEqual(data["catalog_id"], next(lines(path))["experiment"]["catalog_id"])
         self.assertEqual(data["new_calls"], 0)
         self.assertEqual(data["verified_device_turns"], 5)
         self.assertEqual(data["parts"]["daily"]["metrics"]["multi_start"], {"passed": 1, "total": 1})
@@ -186,10 +200,21 @@ class HouseholdTests(unittest.TestCase):
         with (out / "逐题结果.csv").open(encoding="utf-8-sig") as f:
             table = list(csv.DictReader(f))
         self.assertEqual(len(table), 5)
+        self.assertEqual(table[0]["片库标识"], data["catalog_id"])
         self.assertFalse(any("规则" in col or "拦截" in col for col in table[0]))
         self.assertEqual(json.loads(table[0]["实际上文"]), [])
         self.assertEqual(json.loads(table[0]["工具回执"])["code"], "opening")
         self.assertNotIn("__REPORT_JSON__", (out / "家庭电视指令评测.html").read_text())
+        # A change to a film outside the selected scene must also invalidate this run.
+        changed = self.tmp / "durations.json"
+        changed.write_text(json.dumps(dict(durations(), earth=10.0)))
+        with patch("tv_demo.evaluation.library.DURATIONS", changed), \
+                patch.object(capture, "running_model", side_effect=AssertionError):
+            for action in (["--out-dir", str(base), "--resume"], ["--replay", str(base)]):
+                with redirect_stderr(StringIO()) as err, self.assertRaises(SystemExit):
+                    cli.main(options + action)
+                self.assertIn("片库", err.getvalue())
+        self.assertEqual(initial, path.read_bytes())
         path.write_bytes(initial.splitlines(keepends=True)[0])
         with self.assertRaisesRegex(ValueError, "缺少"):
             score(load(only=["GEN001"]), self.catalog, {}, base)

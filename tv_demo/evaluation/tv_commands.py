@@ -11,8 +11,7 @@ import time
 from tv_demo import PROJECT_ROOT
 from tv_demo.television.observation import HISTORY, VIEWS, InputProfile
 from tv_demo.television.policies import RawPolicy, add_policy_args, factory
-from tv_demo.television.broadcasts import STATIONS
-from tv_demo.television.catalog import Catalog
+from tv_demo.evaluation.library import catalog_for, catalog_id
 from tv_demo.television.device import Television, Unavailable
 from tv_demo.television.server import HOME, MODEL, running_model
 from tv_demo.television.session import TVEnvironment
@@ -108,11 +107,12 @@ def trial(case, scene, device, agent, policy=None, profile=InputProfile()):
 
 def evaluate(suite, catalog, agent, out, create=RawPolicy, profile=InputProfile()):
     rows = []
+    library = catalog_id(catalog)
     with (out / "results.jsonl").open("w", encoding="utf-8") as stream:
         for case in suite["cases"]:
             scene = suite["scenes"][case["start"]]
             policy = create() if agent else None
-            row = dict(case=case, scene=scene, modes={}, model=agent.model if agent else None,
+            row = dict(catalog_id=library, case=case, scene=scene, modes={}, model=agent.model if agent else None,
                        strategy=policy.name if policy else "device", model_calls=0,
                        protocol=policy.protocol if policy else "device-v1")
             modes = row["modes"]
@@ -169,7 +169,7 @@ def report(rows, catalog, out, *, replay=False):
     modes = list(MODES) if model else ["device"]
     result = summarize(rows, modes)
     calls = sum(r["model_calls"] for r in rows)
-    meta = {"model": model, "strategy": strategy, "protocol": protocol, "media": len(catalog.items),
+    meta = {"catalog_id": rows[0]["catalog_id"], "model": model, "strategy": strategy, "protocol": protocol, "media": len(catalog.items),
             "captured_calls": calls, "new_calls": 0 if replay else calls, "replay": replay,
             "cases": len(rows), "utterances": len({row["case"]["text"] for row in rows}),
             "unavailable": [row["case"]["id"] for row in rows if "unavailable" in row], "results": result}
@@ -182,11 +182,11 @@ def report(rows, catalog, out, *, replay=False):
         return "| " + " | ".join(str(s).replace("|", r"\|").replace("\n", " ") for s in cells) + " |"
 
     source = (f"{model} · {strategy} · {protocol}，共 {calls} 次推理，电视状态由模拟器执行。"
-              if model else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+              if model else "设备直调，仅核对模拟电视的参考动作，未调用模型。")
     if replay:
         source += " 本次离线设备回放，新增模型调用 0 次。"
     lines = ["# SparkLabTV 电视机指令评测", "", source, "",
-             f"公开开发回归集，{meta['utterances']} 种说法，{len(rows)} 个场景，片库 {meta['media']} 部。"
+             f"公开开发回归集，{meta['utterances']} 种说法，{len(rows)} 个场景，片库 {meta['media']} 部，标识 {meta['catalog_id']}。"
              "不代表盲测表现。设备直调只检查给定目标能否实现，禁写题无直调分数。", "",
              "点播核对实际片目、分类及播放状态。直播只查选台或官网入口。批测未连接电视台，也不证明播放器已经出画。", "",
              line("测试项", *(MODES[m] for m in modes)), line("---", *(["---:"] * len(modes)))]
@@ -239,8 +239,11 @@ def report(rows, catalog, out, *, replay=False):
 def replay_rows(path, catalog):
     """Replay bound device actions without resolving or importing any policy."""
     rows = []
+    library = catalog_id(catalog)
     for line in (path / "results.jsonl").read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
+        if row.get("catalog_id") != library:
+            raise ValueError("缺少片库标识或回放片库与采集时不一致，请重新采集")
         if not rows:
             first = row
         if any(row[field] != first[field] for field in ("model", "protocol", "strategy")):
@@ -267,20 +270,29 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="SparkLabTV 电视机指令开发回归，独立状态，不改用户配置")
     parser.add_argument("--cases", type=Path, default=CASES)
     parser.add_argument("--only", nargs="+", help="仅运行给定题号，如 G01 G02")
-    parser.add_argument("--media", type=Path, default=HOME / "media")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--media", type=Path, help="显式使用自定义片库，默认检查完整标准片库")
+    source.add_argument("--sample-catalog", action="store_true", help="使用标准节目元数据，无需媒体文件")
     parser.add_argument("--out-dir", type=Path, default=HOME / "commands" / time.strftime("%Y%m%d_%H%M%S"))
     add_policy_args(parser, "raw")
     parser.add_argument("--observation", choices=VIEWS, default="legacy")
     parser.add_argument("--history", choices=HISTORY, default="clarify")
-    run = parser.add_mutually_exclusive_group()
-    run.add_argument("--replay", type=Path, help="含新版 results.jsonl 的目录，离线核对设备与判分")
-    run.add_argument("--device-only", action="store_true", help="只检查设备直调，跳过模型与禁写场景")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--replay", type=Path, help="含新版 results.jsonl 的目录，离线核对设备与判分")
+    mode.add_argument("--device-only", action="store_true", help="只检查设备直调，跳过模型与禁写场景")
     parser.add_argument("--connect-port", type=int, help="复用本机 llama-server 端口")
     parser.add_argument("--weights", type=Path, default=HOME / "models" / (MODEL + ".gguf"))
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--engine", type=Path)
     args = parser.parse_args(argv)
-    catalog = Catalog(args.media, stations=STATIONS)
+    try:
+        with catalog_for(args.media, args.sample_catalog) as catalog:
+            return run(args, catalog, parser)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
+
+def run(args, catalog, parser):
     if args.replay:
         if args.only or args.adapter:
             parser.error("回放直接使用采集目录里的策略和题目")

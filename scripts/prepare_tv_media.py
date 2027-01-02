@@ -17,6 +17,7 @@ import wave
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tv_demo.television import desktop
+from tv_demo.evaluation.library import catalog_for, check_standard
 
 ROOT = desktop.data_home()
 COMMONS = "https://upload.wikimedia.org/wikipedia/commons/"
@@ -167,6 +168,17 @@ def duration(ffmpeg, file):
     return round(sum(float(t)*v for t, v in zip(match.groups(), (3600, 60, 1))), 2)
 
 
+def check_catalog(ffmpeg, media):
+    """Compare the finished files with both the TV's local metadata and the evaluation table."""
+    with catalog_for(media, False) as catalog:
+        check_standard(catalog)
+        for key, item in catalog.items.items():
+            actual = duration(ffmpeg, media / (key + ".mp4"))
+            if actual != round(item.seconds, 2):
+                raise ValueError(f"{key} 成片 {actual} 秒，与本机和评测元数据不一致")
+        print(f"已核对 {len(catalog.items)} 部成片、本机元数据和评测时长表。")
+
+
 def build(key, args, work, media):
     def run(*argv):
         subprocess.run([args.ffmpeg, "-nostdin", "-y", "-loglevel", "error", *map(str, argv)], check=True)
@@ -201,7 +213,7 @@ def build(key, args, work, media):
                               "-af", f"afade=t=out:st={max(0, length-1)}:d=1"]
         codec = ["-c:v", "h264_videotoolbox", "-b:v", "2900k"] if args.metal else [
             "-c:v", "libx264", "-preset", "fast", "-crf", "21"]
-        run(*inputs, *codec, "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", "128k",
+        run(*inputs, "-t", "180", *codec, "-g", "48", "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "2", "-b:a", "128k",
             "-movflags", "+faststart", out)
         out.replace(movie)
     seconds = duration(args.ffmpeg, movie)
@@ -224,6 +236,7 @@ def main():
     parser.add_argument("--rebuild", action="store_true")
     parser.add_argument("--covers", action="store_true", help="Refresh cover frames only")
     parser.add_argument("--only", nargs="+", choices=list(COVERS))
+    parser.add_argument("--check-catalog", action="store_true", help="只核对完整成片、同名 JSON 和评测时长表")
     args = parser.parse_args()
     args.ffmpeg = desktop.executable("ffmpeg", ROOT, args.ffmpeg)
     if not args.ffmpeg:
@@ -231,6 +244,13 @@ def main():
     if args.metal and sys.platform != "darwin":
         parser.error("--metal 仅适用于 macOS。其他平台请使用默认编码器。")
     work, media = args.work, ROOT / "media"
+    if args.check_catalog:
+        if args.fetch or args.rebuild or args.covers or args.only:
+            parser.error("--check-catalog 不能与下载、生成或选片参数合用")
+        try:
+            return check_catalog(args.ffmpeg, media)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
     for directory in (work, media):
         directory.mkdir(parents=True, exist_ok=True)
     for key in args.only or COVERS:

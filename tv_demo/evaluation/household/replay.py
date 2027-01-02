@@ -1,6 +1,7 @@
 """Re-score recorded turns without model access or a shared preference file."""
 from __future__ import annotations
 
+from tv_demo.evaluation.library import catalog_id
 from tv_demo.television.device import Unavailable
 from tv_demo.television.session import TVEnvironment
 from .evidence import extend
@@ -36,8 +37,8 @@ def recordings(episodes, root):
         raise ValueError(f"缺少 {len(wanted-found.keys())} 个场景，例如 {min(wanted-found.keys())}")
     first = next(iter(found.values()))
     for row in found.values():
-        if not isinstance(row.get("turns"), list) or "experiment" not in row:
-            raise ValueError("需要新版策略轨迹，请重新采集")
+        if not isinstance(row.get("turns"), list) or not row.get("experiment", {}).get("catalog_id"):
+            raise ValueError("缺少策略轨迹或片库标识，请重新采集")
         if any(row.get(k) != first.get(k) for k in ("experiment", "profile", "model", "strategy", "protocol")):
             raise ValueError("同一批次混入不同策略、协议或实验配置")
     return found
@@ -74,6 +75,9 @@ def check_capture(ep, record, catalog, *, verify_device=False):
 def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None):
     if raw is None:
         raw = recordings(episodes, root) if root else {}
+    library = catalog_id(catalog)
+    if any(r["experiment"].get("catalog_id") != library for r in raw.values()):
+        raise ValueError("回放片库与采集时不一致，请使用同一片库重新采集")
     rows = []
     for ep in episodes:
         case, key = ep["case"], episode_key(ep)
@@ -84,7 +88,7 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None):
         for i, (turn, ref) in enumerate(zip(script, refs[key])):
             goal = turn["goal"]
             row = {k: case[k] for k in ("id", "group", "source", "style")}
-            row.update(part=ep["part"], start=ep["start"], pair=case.get("pair", ""), turn=i+1,
+            row.update(catalog_id=library, part=ep["part"], start=ep["start"], pair=case.get("pair", ""), turn=i+1,
                        length=len(script), wait=turn.get("wait", 0), text=turn["text"], goal=goal,
                        kind=kind_of(case, goal), device=ref["device"], evaluation=None)
             if record:

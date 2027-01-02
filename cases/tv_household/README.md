@@ -1,6 +1,6 @@
 # 家庭电视指令 · SparkLabTV
 
-[历史实测](../../docs/家庭电视指令实测.md) · [运行代码](../../tv_demo/evaluation/household/) · [助手策略](#策略与分层结果) · [实验接入](#接入模型和实验适配器) · [24 工具留出标注](held_out/README.md) · [原 75 场景](../tv_commands_dev.json)
+[标准片库](../../docs/评测与回放.md#标准片库) · [运行代码](../../tv_demo/evaluation/household/) · [助手策略](#策略与分层结果) · [实验接入](#接入模型和实验适配器) · [24 工具留出标注](held_out/README.md) · [原 75 场景](../tv_commands_dev.json)
 
 这套公开开发回归针对电脑上的 SparkLabTV。策略拿到设备快照、完整会话和只读目录，自行构造模型输入。模型做出选择后，评测器读回电视状态和回答。没有把题号、预期工具或正确答案送给模型。
 
@@ -17,6 +17,8 @@
 
 在独立仓库根目录运行。只跑设备时，使用 Python 3.9+ 标准库，不需要推理引擎、网络或视频文件。`--sample-catalog` 在临时目录用内置节目和[时长](durations.json)构造目录，只验证状态机，结束时释放。默认使用[本机片库与本机模型](../../docs/电视使用与开发.md#首次运行)。
 
+标准片库含 54 部节目，最长 3 分钟。以《春之谷》为例，播放到 60 秒时还剩 2 分钟。`PLAY031` 和 `PLAY045` 从第 6 秒快进两分钟，目标为第 126 秒。`REMOTE012` 从第 60 秒定位到第 120 秒。这样可以核对准确落点，避免跳转被播放器限制在片尾。
+
 ```bash
 python3 -B -m tv_demo household --device-only --sample-catalog
 python3 -B -m tv_demo household --only GEN001 PAIR001 PAIR002 PAIR003 DIA051
@@ -30,7 +32,7 @@ python3 -B -m tv_demo household --replay outputs/television/my_run --verify-devi
 - `--engine`、`--weights`、`--model` 可指定已有本机引擎、权重及别名。`--connect-port` 复用用户已启动的本机服务。默认每个分区用独立进程，跑完释放。运行过程不改电视偏好，也不下载模型。
 - 采集根目录默认为 `outputs/television/household/<时间>/`。每个分区的 `raw.jsonl` 按完整场景落盘。恢复时指定同一目录，沿用同一模型、代码和媒体。`--resume` 只处理尚未采集的完整场景，报告中的调用数含已有记录。
 - `--replay` 根据原始计划、执行记录和前后状态重新判定。`--verify-device` 在当前环境重放已接受的工具，逐轮核对该策略的初态和终态。全程不调用模型，不拉取直播流，也不改写原始记录。检验新模型或新适配器时需要重新采集。
-- 新版回放只接受下述单策略记录。旧版 `raw.jsonl` 请配合原采集版本使用。对新策略或新权重做实验需要重新采集。
+- 每条记录在 `experiment.catalog_id` 标注片库。续采和回放拒绝缺失标识或片库不一致的记录。报告及逐轮结果中的 `catalog_id` 可用于核对两次实验的片库是否相同。
 - 结果在 `report/` 中。双击 `家庭电视指令评测.html` 可离线筛选，`逐题结果.csv` 和 `turns.jsonl` 提供分层证据，`summary.json` 和 Markdown 提供汇总。
 
 ## 策略与分层结果

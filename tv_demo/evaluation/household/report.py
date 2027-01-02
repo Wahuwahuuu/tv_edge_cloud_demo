@@ -72,14 +72,14 @@ def csv_table(path, rows, model):
         layers = {"model": "模型层", "decision": "决策层", "device": "设备层"}
         outcome = {"completed": "整轮完成", "branch": "实际去向", "route_ok": "分流正确", "fact": "查询依据"}
         header = ["分区", "题号", "初态", "轮次", "组别", "样式", "对照组", "参考来源", "等待秒",
-                  "原话", "考查项", "预期", "设备直调回执"]
+                  "原话", "考查项", "预期", "设备直调回执", "片库标识"]
         if model:
             columns = (*fields, *evidence.values(), *layers.values(), *outcome.values())
             header.extend(columns)
         writer.writerow(header)
         for r in rows:
             row = [PART_LABELS[r["part"]], r["id"], r["start"], r["turn"], r["group"], r["style"], r["pair"],
-                   r["source"], r["wait"], r["text"], KINDS[r["kind"]], r["expected"], " / ".join(r["device"])]
+                   r["source"], r["wait"], r["text"], KINDS[r["kind"]], r["expected"], " / ".join(r["device"]), r["catalog_id"]]
             if model:
                 v = r["evaluation"]
                 verdict = v["reason"] or ("未误操作" if r["kind"] in ("hold", "unsupported") else "通过")
@@ -168,13 +168,14 @@ def write_report(output, meta, rows, catalog):
     for r in rows:
         r["expected"] = describe(r["goal"], catalog)
     note = (f'{meta["strategy"]} · {meta["protocol"]} · {meta["model"]} 推理记录，电视为模拟器。'
-            if model else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+            if model else "设备直调，仅核对模拟电视的参考动作，未调用模型。")
     if model:
         profile = rows[0]["evaluation"]["profile"]
         note += f' 观测与上文设置为 {profile["observation"]} / {profile["history"]}。累计推理 {meta["captured_calls"]} 次。'
     adapter = (meta.get("experiment") or {}).get("adapter")
     if adapter:
         note += f" 本次启用了实验适配器 {adapter}。"
+    note += f' 片库标识 {meta["catalog_id"]}。'
     if meta["sample_catalog"]:
         note += " 使用节目元数据，未加载视频。"
     if meta["replay"]:

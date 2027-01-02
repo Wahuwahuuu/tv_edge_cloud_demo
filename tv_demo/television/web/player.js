@@ -8,7 +8,7 @@ import {finishEpisode, hideNext, nextAction, resetNext, syncNext} from './up_nex
 import {episodeControls} from './series.js';
 import {bar, clock, esc, genreLabel, timecode} from './programmes.js';
 import {icon} from './icons.js';
-import {BroadcastPlayer, drawBroadcast, holdBroadcast, releaseBroadcast, resumeBroadcast, visitProvider} from './broadcast.js';
+import {BroadcastPlayer, drawBroadcast, holdBroadcast, releaseBroadcast, resumeBroadcast} from './broadcast.js';
 import {stopPreview, takePreview} from './guide.js';
 
 const video = $('video'), input = $('command');
@@ -36,9 +36,6 @@ export function preparePlayer({prev,next,pageChanged,sourceChanged,refresh}) {
     // Retrieve the requested decoder before parking the one we just left.
     preview = takePreview(station()) || resumeBroadcast(station());
     if (player.video && player.video.dataset.station!==next.playing.station) holdBroadcast(player,true);
-  }
-  if (prev?.playing.signal==='portal' && (sourceChanged || !next.wifi_enabled)) {
-    bridge?.postMessage('closeProvider');
   }
   screen.dataset.picture = next.picture_mode;
   screen.dataset.fit = next.picture_fit;
@@ -425,9 +422,6 @@ function unlock() {
 export function transport(key) {
   const item = activeFilm();
   switch (key) {
-    case 'portal':
-      if (broadcast() && state.wifi_enabled) return visitProvider(station(),bridge);
-      break;
     case 'favorite':
       if (broadcast()) return remote('favorite',{enabled:!state.saved_stations.includes(state.playing.station)},true);
       if (item) return remote('favorite',{id:item.id,enabled:!state.favorites.includes(favoriteKey(item.id))},true);

@@ -11,13 +11,13 @@ export function matchesChannel(channel, text) {
   if (/^\d+\+?$/.test(q)) return channel.number===q.replace(/^0+(?=\d)/,'');
   const labels = [channel.name,...(channel.aliases || [])].map(key);
   if (/^cctv\d+\+?$/.test(q)) {
-    // CCTV-1 doesn't include 10–17. CCTV-5 and CCTV-5+ have different dials.
+    // A complete dial must not match a longer station number.
     return labels.some(label=>label.match(/^cctv\d+\+?/)?.[0]===q);
   }
   return labels.some(label=>label.includes(q));
 }
 
-const groups = {all:'全部',direct:'直连',portal:'央视频',local:'轮播',saved:'收藏'};
+const groups = {all:'全部',direct:'直连',local:'轮播',saved:'收藏'};
 
 export function mountChannelPicker(root, state, stations, films) {
   let group = 'all';
@@ -35,14 +35,14 @@ export function mountChannelPicker(root, state, stations, films) {
   const results = root.querySelector('.dialResults');
   const count = root.querySelector('.dialCount');
   const tabs = root.querySelector('.dialTabs');
-  const source = ch=>ch.portal ? 'portal' : ch.streams ? 'direct' : 'local';
+  const source = ch=>ch.streams ? 'direct' : 'local';
 
   function row(ch) {
     const local = source(ch)==='local';
     const saved = state.saved_stations.includes(ch.channel_id);
     const current = state.channel===ch.name && ['broadcast','live'].includes(state.playing.mode);
     const item = local && films.get(ch.id);
-    const info = item ? '轮播 · '+item.title : ch.portal ? '央视频 ↗' :
+    const info = item ? '轮播 · '+item.title :
       ch.limited ? '分时播出' : ch.provider;
     return `<button class="stationRow" data-channel="${esc(ch.name)}" aria-current="${current}">
       <small>${esc(pad(ch.number))}</small><span><b>${esc(ch.name)}</b><em>${esc(info)}</em>

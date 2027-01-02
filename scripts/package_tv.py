@@ -42,7 +42,7 @@ def software(targets):
         yield ROOT / "scripts/start-tv.sh"
     if "macos-arm64" in targets:
         yield ROOT / "scripts/启动电视.command"
-        for name in ("LocalSpeech.swift", "ProviderView.swift", "main.swift"):
+        for name in ("LocalSpeech.swift", "main.swift"):
             yield ROOT / "tv_demo/television/macos" / name
     for name in ("prepare_tv_runtime.py", "prepare_tv_media.py", "build_tv_app.py"):
         yield ROOT / "scripts" / name

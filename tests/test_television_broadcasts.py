@@ -44,7 +44,8 @@ class BroadcastTests(unittest.TestCase):
     def test_dials_and_providers_do_not_alias_local_movies(self):
         ids = set()
         for ch in STATIONS:
-            self.assertEqual(bool(ch.streams), not bool(ch.portal))
+            self.assertTrue(ch.streams)
+            self.assertNotIn("portal", ch.public())
             self.assertNotIn(ch.id, ids)
             self.assertNotIn(ch.number, ids)
             ids.update([ch.id, ch.number])
@@ -54,18 +55,24 @@ class BroadcastTests(unittest.TestCase):
             self.assertNotIn(row["number"], ids)
             self.assertNotIn(row["channel_id"], ids)
             self.assertNotIn("CCTV", row["name"])
-        self.assertEqual(self.catalog.channel("CCTV13").number, "13")
+        self.assertEqual({ch.number for ch in STATIONS}, {"4", "18", "19", "25", "27", "41", "43", "44"})
         self.assertEqual(self.catalog.channel("中央四套").id, "cctv4")
-        self.assertEqual(self.catalog.channel("CCTV-15").name, "CCTV-15 音乐")
-        for arg in ("CCTV-18", "打开甘肃卫视", "切到25号频道", "25号频道吗",
+        for arg in ("CCTV-1", "CCTV13", "湖南卫视", "26", "42号频道", "西藏藏语卫视", "澳门资讯",
+                    "vtibet", "tdmnews", "ysp_1", "CCTV-18", "打开甘肃卫视", "切到25号频道", "25号频道吗",
                     "https://example.invalid/test.m3u8", None, {}):
             with self.assertRaises(Unavailable):
                 self.remote("switch_channel", channel=arg)
 
-    def test_surf_skips_local_portal_and_conditional_stations(self):
+    def test_saved_and_recent_skip_delisted_stations(self):
+        old = ["vtibet", "ysp_1", "cctv4", "tdmnews", "gstv"]
+        self.prefs.write_text(json.dumps(dict(saved_stations=old, recent_stations=old)))
+        state = Television(self.catalog, self.prefs).state()
+        for key in ("saved_stations", "recent_stations"):
+            self.assertEqual(state[key], ["cctv4", "gstv"])
+
+    def test_surf_skips_local_and_conditional_stations(self):
         choices = {ch.id for ch in self.catalog.direct}
-        self.assertTrue({"cctv4", "gstv", "vtibet"} <= choices)
-        self.assertFalse(choices.intersection({"jiangning", "tdmsport", "tdmshow", "tdm", "ysp_1"}))
+        self.assertEqual(choices, {"cctv4", "gstv", "cgtn", "cgdoc"})
         previous = ""
         for _ in range(18):
             p = self.remote("play_live")
@@ -74,7 +81,7 @@ class BroadcastTests(unittest.TestCase):
             self.assertNotEqual(p["station"], previous)
             previous = p["station"]
         self.assertEqual(self.tv.recent_stations, [])
-        no_sources = Catalog(self.root, stations=[s for s in STATIONS if s.portal])
+        no_sources = Catalog(self.root, stations=[s for s in STATIONS if not s.surfable])
         with self.assertRaises(Unavailable):
             Television(no_sources).apply(Command("play_live", {}))
 
@@ -143,12 +150,12 @@ class BroadcastTests(unittest.TestCase):
             self.assertTrue(self.report(p, signal)["ok"])
             self.assertEqual(self.tv.channel().id, "cctv4")
             self.assertEqual(self.tv.signal, signal)
-        portal = self.remote("switch_channel", channel="CCTV-1")
-        self.assertEqual(portal["signal"], "portal")
-        self.assertFalse(self.report(portal)["ok"])
+        with self.assertRaises(Unavailable):
+            self.remote("switch_channel", channel="CCTV-1")
+        with self.assertRaises(Unavailable):
+            self.tv.describe(channel="1")
         self.assertEqual(self.tv.recent_stations, [])
-        self.assertNotIn("直播中", self.tv.describe(channel="1"))
-        self.assertEqual(self.remote("step_channel", step=1)["station"], self.catalog.direct[0].id)
+        self.assertEqual(self.remote("step_channel", step=1)["station"], self.catalog.direct[1].id)
 
     def test_network_pause_resume_and_sleep_reject_late_frames(self):
         first = self.remote("play_live")
@@ -177,7 +184,7 @@ class BroadcastTests(unittest.TestCase):
         self.remote("favorite", id="spring", enabled=True)
         self.report(self.remote("switch_channel", channel="甘肃台"))
         self.remote("favorite", enabled=True)
-        self.remote("switch_channel", channel="CCTV-1")
+        self.remote("switch_channel", channel="CGTN 新闻")
         self.report(self.remote("switch_channel", channel="4"))
         old = self.remote("return_channel")
         self.assertEqual(old["station"], "gstv")
@@ -213,7 +220,7 @@ class BroadcastTests(unittest.TestCase):
         file = self.root / "stations.json"
         url = "https://example.invalid/live.m3u8"
         custom = dict(name="校园频道", number=80, provider="校园电视台", url=url)
-        file.write_text(json.dumps([custom, dict(custom, name="浙江卫视")]))
+        file.write_text(json.dumps([custom, dict(custom, name="甘肃卫视")]))
         stations = with_local_stations(file)
         cat = Catalog(self.root, stations=stations)
         self.assertEqual(cat.channel("80").name, "校园频道")
@@ -221,9 +228,9 @@ class BroadcastTests(unittest.TestCase):
         self.assertEqual(resolve(plan, cat).args["channel"], "校园频道")
         with self.assertRaises(Unavailable):
             resolve(plan, self.catalog)
-        self.assertEqual(cat.channel("浙江卫视").id, self.catalog.channel("浙江卫视").id)
-        self.assertEqual(cat.channel("浙江卫视").portal, "")
-        self.assertIn(cat.channel("浙江卫视"), cat.direct)
+        self.assertEqual(cat.channel("甘肃卫视").id, self.catalog.channel("甘肃卫视").id)
+        self.assertEqual(cat.channel("甘肃卫视").streams, (url,))
+        self.assertIn(cat.channel("甘肃卫视"), cat.direct)
         self.assertNotIn(url, str(Television(cat).state()))
         self.assertIsNone(cat.channel(url))
         for change in ({"url": "file:///foo"}, {"url": "https://example.invalid/show.html"},

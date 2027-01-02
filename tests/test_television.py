@@ -45,7 +45,7 @@ class LivingRoom(unittest.TestCase):
         return self.session.state()["playing"]
 
     def test_airtime_follows_clock_and_buffer_is_independent(self):
-        ch = self.catalog.channel("CCTV-1")
+        ch = self.catalog.channel("城市漫游")
         self.key("switch_channel", channel=ch.name)
         first = self.playing()
         self.key("pause")
@@ -64,7 +64,7 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(self.playing()["behind"], 0)
 
     def test_timeshift_cannot_jump_into_a_future_broadcast(self):
-        self.key("switch_channel", channel="CCTV-6")
+        self.key("switch_channel", channel="动画电影")
         first = self.playing()
         self.key("skip", seconds=180)
         self.assertEqual(self.playing()["position"], first["position"])
@@ -126,8 +126,8 @@ class LivingRoom(unittest.TestCase):
     def test_channel_query_reads_live_guide_without_retuning(self):
         self.key("watch", id="spring")
         old = self.playing()
-        result = self.model("现在CCTV5播什么", "频道", "查询", "CCTV5")
-        self.assertIn("CCTV-5 体育", result["reply"])
+        result = self.model("现在运动时刻播什么", "频道", "查询", "运动时刻")
+        self.assertIn("运动时刻", result["reply"])
         self.assertIn("篮下时刻", result["reply"])
         self.assertEqual(self.playing(), old)
         self.assertEqual(result["trace"]["changes"], {})

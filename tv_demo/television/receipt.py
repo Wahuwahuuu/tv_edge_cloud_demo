@@ -2,7 +2,7 @@
 
 FAILURES = {"format": "invalid_format", "connection": "offline", "state": "stale",
             "arguments": "invalid_arguments", "review": "review_blocked", "device": "unavailable"}
-SIGNALS = {"tuning": "connecting", "waiting": "buffering", "portal": "external",
+SIGNALS = {"tuning": "connecting", "waiting": "buffering",
            "unlock": "needs_confirmation", "unsupported": "unsupported", "offline": "network_offline",
            "playing": "playing", "pending": "opening"}
 

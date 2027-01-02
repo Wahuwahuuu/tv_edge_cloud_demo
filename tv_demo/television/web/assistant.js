@@ -198,7 +198,7 @@ const receiptLabels = {
   success:'工具执行成功', ask:'等待回答', hold:'已保持原状', invalid_format:'模型输出格式错误',
   invalid_arguments:'工具参数错误', offline:'模型未连接', stale:'电视状态已变化',
   unavailable:'当前状态无法执行', unsupported:'设备不支持',
-  connecting:'等待直播信号', opening:'等待播放器出画', buffering:'缓冲中', external:'需要在央视频收看',
+  connecting:'等待直播信号', opening:'等待播放器出画', buffering:'缓冲中',
   needs_confirmation:'等待手动播放', network_offline:'电视网络已关闭', playing:'播放器已出画',
   signal_failed:'直播信号失败', media_failed:'影片播放失败'
 };

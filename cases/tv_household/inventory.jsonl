@@ -54,112 +54,20 @@
 {"id":"FIL054","group":"片名全查","source":"catalog","style":"目录模板","starts":["首页"],"text":"请播放《追着落日走》","goal":{"watch":{"id":"sunny"}}}
 {"id":"TVN001","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-4 中文国际","goal":{"switch_channel":{"channel":"CCTV-4 中文国际"}}}
 {"id":"TVN002","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到甘肃卫视","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
-{"id":"TVN003","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到西藏藏语卫视","goal":{"switch_channel":{"channel":"西藏藏语卫视"}}}
 {"id":"TVN004","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CGTN 新闻","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"TVN005","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CGTN 纪录","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
-{"id":"TVN006","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳门资讯","goal":{"switch_channel":{"channel":"澳门资讯"}}}
 {"id":"TVN007","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到江宁新闻综合","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"TVN008","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳视澳门","goal":{"switch_channel":{"channel":"澳视澳门"}}}
 {"id":"TVN009","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳门体育","goal":{"switch_channel":{"channel":"澳门体育"}}}
 {"id":"TVN010","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到澳门综艺","goal":{"switch_channel":{"channel":"澳门综艺"}}}
-{"id":"TVN011","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-1 综合","goal":{"switch_channel":{"channel":"CCTV-1 综合"}}}
-{"id":"TVN012","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-2 财经","goal":{"switch_channel":{"channel":"CCTV-2 财经"}}}
-{"id":"TVN013","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-3 综艺","goal":{"switch_channel":{"channel":"CCTV-3 综艺"}}}
-{"id":"TVN014","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-4 央视频","goal":{"switch_channel":{"channel":"CCTV-4 央视频"}}}
-{"id":"TVN015","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-5 体育","goal":{"switch_channel":{"channel":"CCTV-5 体育"}}}
-{"id":"TVN016","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-5+ 体育赛事","goal":{"switch_channel":{"channel":"CCTV-5+ 体育赛事"}}}
-{"id":"TVN017","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-6 电影","goal":{"switch_channel":{"channel":"CCTV-6 电影"}}}
-{"id":"TVN018","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-7 国防军事","goal":{"switch_channel":{"channel":"CCTV-7 国防军事"}}}
-{"id":"TVN019","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-8 电视剧","goal":{"switch_channel":{"channel":"CCTV-8 电视剧"}}}
-{"id":"TVN020","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-9 纪录","goal":{"switch_channel":{"channel":"CCTV-9 纪录"}}}
-{"id":"TVN021","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-10 科教","goal":{"switch_channel":{"channel":"CCTV-10 科教"}}}
-{"id":"TVN022","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-11 戏曲","goal":{"switch_channel":{"channel":"CCTV-11 戏曲"}}}
-{"id":"TVN023","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-12 社会与法","goal":{"switch_channel":{"channel":"CCTV-12 社会与法"}}}
-{"id":"TVN024","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-13 新闻","goal":{"switch_channel":{"channel":"CCTV-13 新闻"}}}
-{"id":"TVN025","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-14 少儿","goal":{"switch_channel":{"channel":"CCTV-14 少儿"}}}
-{"id":"TVN026","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-15 音乐","goal":{"switch_channel":{"channel":"CCTV-15 音乐"}}}
-{"id":"TVN027","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-16 奥林匹克","goal":{"switch_channel":{"channel":"CCTV-16 奥林匹克"}}}
-{"id":"TVN028","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到CCTV-17 农业农村","goal":{"switch_channel":{"channel":"CCTV-17 农业农村"}}}
-{"id":"TVN029","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到中国教育电视台1频道","goal":{"switch_channel":{"channel":"中国教育电视台1频道"}}}
-{"id":"TVN030","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到湖南卫视","goal":{"switch_channel":{"channel":"湖南卫视"}}}
-{"id":"TVN031","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到浙江卫视","goal":{"switch_channel":{"channel":"浙江卫视"}}}
-{"id":"TVN032","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到江苏卫视","goal":{"switch_channel":{"channel":"江苏卫视"}}}
-{"id":"TVN033","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到东方卫视","goal":{"switch_channel":{"channel":"东方卫视"}}}
-{"id":"TVN034","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到北京卫视","goal":{"switch_channel":{"channel":"北京卫视"}}}
-{"id":"TVN035","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到湖北卫视","goal":{"switch_channel":{"channel":"湖北卫视"}}}
-{"id":"TVN036","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到广东卫视","goal":{"switch_channel":{"channel":"广东卫视"}}}
-{"id":"TVN037","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到广西卫视","goal":{"switch_channel":{"channel":"广西卫视"}}}
-{"id":"TVN038","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到吉林卫视","goal":{"switch_channel":{"channel":"吉林卫视"}}}
-{"id":"TVN039","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到黑龙江卫视","goal":{"switch_channel":{"channel":"黑龙江卫视"}}}
-{"id":"TVN040","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到海南卫视","goal":{"switch_channel":{"channel":"海南卫视"}}}
-{"id":"TVN041","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到重庆卫视","goal":{"switch_channel":{"channel":"重庆卫视"}}}
-{"id":"TVN042","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到深圳卫视","goal":{"switch_channel":{"channel":"深圳卫视"}}}
-{"id":"TVN043","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到四川卫视","goal":{"switch_channel":{"channel":"四川卫视"}}}
-{"id":"TVN044","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到河南卫视","goal":{"switch_channel":{"channel":"河南卫视"}}}
-{"id":"TVN045","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到福建东南卫视","goal":{"switch_channel":{"channel":"福建东南卫视"}}}
-{"id":"TVN046","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到云南卫视","goal":{"switch_channel":{"channel":"云南卫视"}}}
-{"id":"TVN047","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到贵州卫视","goal":{"switch_channel":{"channel":"贵州卫视"}}}
-{"id":"TVN048","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到江西卫视","goal":{"switch_channel":{"channel":"江西卫视"}}}
-{"id":"TVN049","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到辽宁卫视","goal":{"switch_channel":{"channel":"辽宁卫视"}}}
-{"id":"TVN050","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到安徽卫视","goal":{"switch_channel":{"channel":"安徽卫视"}}}
-{"id":"TVN051","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到河北卫视","goal":{"switch_channel":{"channel":"河北卫视"}}}
-{"id":"TVN052","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到山东卫视","goal":{"switch_channel":{"channel":"山东卫视"}}}
-{"id":"TVN053","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到天津卫视","goal":{"switch_channel":{"channel":"天津卫视"}}}
-{"id":"TVN054","group":"电视台名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到新疆卫视","goal":{"switch_channel":{"channel":"新疆卫视"}}}
 {"id":"TVND001","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到4号频道","goal":{"switch_channel":{"channel":"CCTV-4 中文国际"}}}
 {"id":"TVND002","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到25号频道","goal":{"switch_channel":{"channel":"甘肃卫视"}}}
-{"id":"TVND003","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到26号频道","goal":{"switch_channel":{"channel":"西藏藏语卫视"}}}
 {"id":"TVND004","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到18号频道","goal":{"switch_channel":{"channel":"CGTN 新闻"}}}
 {"id":"TVND005","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到19号频道","goal":{"switch_channel":{"channel":"CGTN 纪录"}}}
-{"id":"TVND006","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到42号频道","goal":{"switch_channel":{"channel":"澳门资讯"}}}
 {"id":"TVND007","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到27号频道","goal":{"switch_channel":{"channel":"江宁新闻综合"}}}
 {"id":"TVND008","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到41号频道","goal":{"switch_channel":{"channel":"澳视澳门"}}}
 {"id":"TVND009","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到43号频道","goal":{"switch_channel":{"channel":"澳门体育"}}}
 {"id":"TVND010","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到44号频道","goal":{"switch_channel":{"channel":"澳门综艺"}}}
-{"id":"TVND011","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到1号频道","goal":{"switch_channel":{"channel":"CCTV-1 综合"}}}
-{"id":"TVND012","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到2号频道","goal":{"switch_channel":{"channel":"CCTV-2 财经"}}}
-{"id":"TVND013","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到3号频道","goal":{"switch_channel":{"channel":"CCTV-3 综艺"}}}
-{"id":"TVND014","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到20号频道","goal":{"switch_channel":{"channel":"CCTV-4 央视频"}}}
-{"id":"TVND015","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到5号频道","goal":{"switch_channel":{"channel":"CCTV-5 体育"}}}
-{"id":"TVND016","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到5+号频道","goal":{"switch_channel":{"channel":"CCTV-5+ 体育赛事"}}}
-{"id":"TVND017","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到6号频道","goal":{"switch_channel":{"channel":"CCTV-6 电影"}}}
-{"id":"TVND018","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到7号频道","goal":{"switch_channel":{"channel":"CCTV-7 国防军事"}}}
-{"id":"TVND019","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到8号频道","goal":{"switch_channel":{"channel":"CCTV-8 电视剧"}}}
-{"id":"TVND020","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到9号频道","goal":{"switch_channel":{"channel":"CCTV-9 纪录"}}}
-{"id":"TVND021","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到10号频道","goal":{"switch_channel":{"channel":"CCTV-10 科教"}}}
-{"id":"TVND022","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到11号频道","goal":{"switch_channel":{"channel":"CCTV-11 戏曲"}}}
-{"id":"TVND023","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到12号频道","goal":{"switch_channel":{"channel":"CCTV-12 社会与法"}}}
-{"id":"TVND024","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到13号频道","goal":{"switch_channel":{"channel":"CCTV-13 新闻"}}}
-{"id":"TVND025","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到14号频道","goal":{"switch_channel":{"channel":"CCTV-14 少儿"}}}
-{"id":"TVND026","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到15号频道","goal":{"switch_channel":{"channel":"CCTV-15 音乐"}}}
-{"id":"TVND027","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到16号频道","goal":{"switch_channel":{"channel":"CCTV-16 奥林匹克"}}}
-{"id":"TVND028","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到17号频道","goal":{"switch_channel":{"channel":"CCTV-17 农业农村"}}}
-{"id":"TVND029","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到79号频道","goal":{"switch_channel":{"channel":"中国教育电视台1频道"}}}
-{"id":"TVND030","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到21号频道","goal":{"switch_channel":{"channel":"湖南卫视"}}}
-{"id":"TVND031","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到22号频道","goal":{"switch_channel":{"channel":"浙江卫视"}}}
-{"id":"TVND032","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到23号频道","goal":{"switch_channel":{"channel":"江苏卫视"}}}
-{"id":"TVND033","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到24号频道","goal":{"switch_channel":{"channel":"东方卫视"}}}
-{"id":"TVND034","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到28号频道","goal":{"switch_channel":{"channel":"北京卫视"}}}
-{"id":"TVND035","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到29号频道","goal":{"switch_channel":{"channel":"湖北卫视"}}}
-{"id":"TVND036","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到60号频道","goal":{"switch_channel":{"channel":"广东卫视"}}}
-{"id":"TVND037","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到61号频道","goal":{"switch_channel":{"channel":"广西卫视"}}}
-{"id":"TVND038","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到62号频道","goal":{"switch_channel":{"channel":"吉林卫视"}}}
-{"id":"TVND039","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到63号频道","goal":{"switch_channel":{"channel":"黑龙江卫视"}}}
-{"id":"TVND040","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到64号频道","goal":{"switch_channel":{"channel":"海南卫视"}}}
-{"id":"TVND041","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到65号频道","goal":{"switch_channel":{"channel":"重庆卫视"}}}
-{"id":"TVND042","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到66号频道","goal":{"switch_channel":{"channel":"深圳卫视"}}}
-{"id":"TVND043","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到67号频道","goal":{"switch_channel":{"channel":"四川卫视"}}}
-{"id":"TVND044","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到68号频道","goal":{"switch_channel":{"channel":"河南卫视"}}}
-{"id":"TVND045","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到69号频道","goal":{"switch_channel":{"channel":"福建东南卫视"}}}
-{"id":"TVND046","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到70号频道","goal":{"switch_channel":{"channel":"云南卫视"}}}
-{"id":"TVND047","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到71号频道","goal":{"switch_channel":{"channel":"贵州卫视"}}}
-{"id":"TVND048","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到72号频道","goal":{"switch_channel":{"channel":"江西卫视"}}}
-{"id":"TVND049","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到73号频道","goal":{"switch_channel":{"channel":"辽宁卫视"}}}
-{"id":"TVND050","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到74号频道","goal":{"switch_channel":{"channel":"安徽卫视"}}}
-{"id":"TVND051","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到75号频道","goal":{"switch_channel":{"channel":"河北卫视"}}}
-{"id":"TVND052","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到76号频道","goal":{"switch_channel":{"channel":"山东卫视"}}}
-{"id":"TVND053","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到77号频道","goal":{"switch_channel":{"channel":"天津卫视"}}}
-{"id":"TVND054","group":"电视台台号","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到78号频道","goal":{"switch_channel":{"channel":"新疆卫视"}}}
 {"id":"ROT001","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到城市漫游","goal":{"switch_channel":{"channel":"城市漫游"}}}
 {"id":"ROT002","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到运动时刻","goal":{"switch_channel":{"channel":"运动时刻"}}}
 {"id":"ROT003","group":"本地轮播名称","source":"catalog","style":"目录模板","starts":["首页"],"text":"请切换到动画电影","goal":{"switch_channel":{"channel":"动画电影"}}}

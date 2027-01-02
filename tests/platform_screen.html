@@ -143,6 +143,8 @@ try {
   select('#drawer [data-ui=close]').click();
   select('nav [data-page="guide"]').click();
   await verify('直播页',()=>select('#browse [data-ui="channels"]'));
+  await verify('仅显示机内可播频道',()=>Array.from(select('.guideTabs').children, el=>el.textContent).join('/')===
+    '电视直播/收藏/最近/本地轮播' && select('.stations').querySelectorAll('button').length===8);
   const original=select('.stations .tuned');
   const otherStation=select('.stations button:not(.tuned)');
   otherStation.focus();
@@ -180,9 +182,9 @@ try {
   select('#cinema [data-ui="back"]').click();
   await verify('双击后退回直播页',()=>select('#cinema').hidden && select('#browse [data-ui="channels"]'));
   select('#browse [data-ui="channels"]').click();
-  setValue('#dialQuery','CCTV-5+','input');
+  setValue('#dialQuery','CCTV-4','input');
   await verify('选台',()=>select('.dialResults')?.childElementCount===1 &&
-    select('.stationRow')?.textContent.includes('CCTV-5+'));
+    select('.stationRow')?.textContent.includes('CCTV-4'));
   select('#drawer [data-ui="close"]').click();
   select('header [data-ui="assistant"]').click();
   setValue('#command','音量调到19','input');

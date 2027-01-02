@@ -188,7 +188,7 @@ def report(rows, catalog, out, *, replay=False):
     lines = ["# SparkLabTV 电视机指令评测", "", source, "",
              f"公开开发回归集，{meta['utterances']} 种说法，{len(rows)} 个场景，片库 {meta['media']} 部，标识 {meta['catalog_id']}。"
              "不代表盲测表现。设备直调只检查给定目标能否实现，禁写题无直调分数。", "",
-             "点播核对实际片目、分类及播放状态。直播只查选台或官网入口。批测未连接电视台，也不证明播放器已经出画。", "",
+             "点播核对实际片目、分类及播放状态。直播只查选台请求。批测未连接电视台，也不证明播放器已经出画。", "",
              line("测试项", *(MODES[m] for m in modes)), line("---", *(["---:"] * len(modes)))]
     for group in result["device"]["groups"]:
         lines.append(line(group, *(score(r["groups"][group]) for r in result.values())))

@@ -44,7 +44,7 @@ def describe(goal, catalog):
         return ("点播《" + catalog.items[a["id"]].title + "》") if "id" in a else "播放分类 · " + a["genre"]
     if k == "switch_channel":
         ch = catalog.channel(a["channel"])
-        how = "本地轮播" if not hasattr(ch, "streams") else "选台" if ch.streams else "官网入口"
+        how = "本地轮播" if not hasattr(ch, "streams") else "选台"
         return how + " · " + ch.name
     if k == "step_channel":
         return "上一台" if a["step"] == -1 else "下一台"
@@ -198,7 +198,7 @@ def write_report(output, meta, rows, catalog):
     md = ["# SparkLabTV 家庭电视指令评测", "", note, "",
           f'{meta["turns"]} 轮，按原文去重 {meta["unique_texts"]} 种输入。', "",
           "整轮判据单独核对查询的读取路径、回复与真实状态，含直接读取计时器。以下分组细项沿用原控屏判据。", "",
-          "直播只核对连接请求、官网入口或本地轮播。未实测出画或语音识别。能力缺口和保持题只检查避免误操作，"
+          "直播只核对连接请求或本地轮播。未实测出画或语音识别。能力缺口和保持题只检查避免误操作，"
           "缺信息题检查发起追问，设置页只检查打开事件。混合请求只核对电视部分。", "",
           "设备直调在独立电视上按参考步骤执行，模型得分仅依据实际交互记录。", ""]
     for part, data in meta["parts"].items():

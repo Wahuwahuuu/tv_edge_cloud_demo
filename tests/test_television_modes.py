@@ -62,7 +62,7 @@ class PolicyTests(unittest.TestCase):
                    "optional": "", "text": "测试", "empty": ""}
         for (feature, action), kind in model_tools.ARGUMENTS.items():
             with self.subTest(feature=feature, action=action):
-                arg = "CCTV-1" if feature == "频道" and kind == "text" else samples[kind]
+                arg = "城市漫游" if feature == "频道" and kind == "text" else samples[kind]
                 cmd = model_tools.resolve({"功能": feature, "操作": action, "参数": arg},
                                           self.tv.catalog, "spring")
                 self.assertTrue(cmd.name)
@@ -87,7 +87,7 @@ class PolicyTests(unittest.TestCase):
         for feature, action, arg in [
             ("音量", "增加", ""), ("亮度", "设为", "101"), ("亮度", "降低", "0"),
             ("音量", "设为", "8格"), ("电源", "关机", "关机"), ("播放", "快退", "3601"),
-            ("播放", "快进", ""), ("频道", "切换", "切到CCTV-1"), ("频道", "切换", "CCTV-15"),
+            ("播放", "快进", ""), ("频道", "切换", "切到城市漫游"), ("频道", "切换", "CCTV-15"),
             ("播放", "播放", "CCTV-1"), ("播放", "播放", "直播"), ("页面", "搜索", " "),
         ]:
             with self.subTest(feature=feature, action=action, arg=arg):

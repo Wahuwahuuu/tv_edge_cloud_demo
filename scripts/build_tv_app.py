@@ -69,7 +69,7 @@ def build_macos(app, arch, version="0.2.0", *, local_revision=None):
     minimum = "13.3" if local else "13.0"
     flags = ("-D", "SPARKLABTV_LOCAL") if local else ()
     run("xcrun", "swiftc", "-swift-version", "5", *flags, "-target", arch+"-apple-macosx"+minimum,
-        "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift", SOURCE / "macos/ProviderView.swift",
+        "-O", SOURCE / "macos/main.swift", SOURCE / "macos/LocalSpeech.swift",
         "-o", bin_dir / NAME)
     info = {
         "CFBundleName": NAME, "CFBundleDisplayName": NAME,

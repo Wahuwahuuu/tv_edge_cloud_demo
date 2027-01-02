@@ -97,12 +97,12 @@ function credits() {
   const os = {macos:'macOS',windows:'Windows',linux:'Linux'}[platform.os] || '本机';
   const format = liveFormat($('video'),platform);
   const decoder = {hls:'原生 HLS',mp4:'本机 FFmpeg · MP4',webm:'本机 FFmpeg · WebM'}[format];
-  return `<h3>SparkLabTV · ${os}</h3><p class="fine">${decoder?'直播播放方式为 '+decoder+'。':'当前窗口不支持 HLS，请检查本机 FFmpeg 和浏览器。'}可用性受网络、地区和节目版权影响。标有 ↗ 的频道由央视频官方页面提供。本地轮播只使用片库素材。</p>
+  return `<h3>SparkLabTV · ${os}</h3><p class="fine">${decoder?'直播播放方式为 '+decoder+'。':'当前窗口不支持 HLS，请检查本机 FFmpeg 和浏览器。'}可用性受网络、地区和节目版权影响。本地轮播只使用片库素材。</p>
     <p class="fine">文字指令交给这台电脑上的 ${esc(modelName)}。播放进度和收藏保存在本机。</p>
     ${platform.artwork?'<p class="fine">自用片库可选联网配图。片名和版本由 Cinemeta 与 Wikidata 核对，图片来自 MetaHub，版权归各自权利人。</p>':''}
     <p class="fine">天气预报由 Open-Meteo 提供，城市数据来自 GeoNames，采用 CC BY 4.0 许可。预报及当前天气均为气象模型数据。open-meteo.com</p>
     <div class="divider"></div><h3>网络频道</h3>
-    ${stations.filter(ch=>ch.streams.length).map(ch=>`<p class="fine">${esc(ch.name)}　·　${esc(ch.provider)}</p>`).join('')}
+    ${stations.map(ch=>`<p class="fine">${esc(ch.name)}　·　${esc(ch.provider)}</p>`).join('')}
     <div class="divider"></div><h3>影片与音乐</h3>` +
     [...new Set(library.map(i=>i.credit))].map(c=>`<p class="fine">${esc(c)}</p>`).join('') +
     `<p class="fine">开放电影保留原片及片尾署名，转码并截取封面。CC BY 2.5、3.0、4.0 和 CC BY-SA 3.0 详见 creativecommons.org/licenses/。实拍选辑选用 Mixkit 免费许可素材，重新剪辑配乐。月球影像来自 svs.gsfc.nasa.gov/3874/。</p>`;

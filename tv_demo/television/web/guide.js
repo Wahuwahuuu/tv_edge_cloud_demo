@@ -69,7 +69,7 @@ function line(ch) {
   if (ch.provider) {
     const badge = state.saved_stations.includes(ch.channel_id) ? '<span class="onAirHeart">'+icon('heart')+'</span>' : '';
     return leading + `<span class="stationSource">${esc(ch.provider)}</span>
-      <span class="stationNext">${badge}${ch.portal?'网站 ↗':esc(ch.group)}</span>${icon('play')}`;
+      <span class="stationNext">${badge}${esc(ch.group)}</span>${icon('play')}`;
   }
   const item = library.get(ch.id), next = library.get(ch.next);
   return leading + `<span class="stationNow"><b>${esc(item.title)}</b>${airBar(ch,item)}</span>
@@ -83,21 +83,19 @@ function previewStation(ch, key, box, video) {
   const show = (signal,w,h)=>{
     const playing = signal==='playing';
     box.dataset.signal = signal;
-    tag.textContent = playing ? (ch.limited?'分时播出':'LIVE') : ch.portal?'央视频':'电视直播';
+    tag.textContent = playing ? (ch.limited?'分时播出':'LIVE') : '电视直播';
     tag.classList.toggle('onAir',playing);
-    caption.textContent = ch.portal ? '官方节目单' : ch.provider+(playing?`　·　${h}p`:'');
-    note.textContent = playing ? '' : signal==='portal' ? ch.name :
+    caption.textContent = ch.provider+(playing?`　·　${h}p`:'');
+    note.textContent = playing ? '' :
       signal==='failed' ? '信号暂不可用，点频道重试' : reception[signal];
   };
-  box.querySelector('.previewTitle').textContent = ch.portal ? pad(ch.number)+'　'+ch.group : ch.name;
-  box.querySelector('.previewPlay').innerHTML = ch.portal ? '查看入口 ↗' : icon('play')+'全屏收看';
+  box.querySelector('.previewTitle').textContent = ch.name;
+  box.querySelector('.previewPlay').innerHTML = icon('play')+'全屏收看';
   root.querySelector('.upcoming').innerHTML = `<div class="previewInfo">
-    <strong>${ch.portal?'央视频官网':esc(ch.group)}</strong>
-    <span>${ch.portal?'选中频道后，点左侧查看官网入口。可用节目和地区以央视频为准。':
-      '选择频道预览，再按确认键全屏收看。'}</span>
+    <strong>${esc(ch.group)}</strong>
+    <span>选择频道预览，再按确认键全屏收看。</span>
     ${ch.limited?'<span>部分节目不提供网络直播。</span>':''}</div>`;
   if (!state.wifi_enabled) return show('offline');
-  if (ch.portal) return show('portal');
   if (video?.readyState>=2 && !video.paused) show('playing',video.videoWidth,video.videoHeight);
   else show('tuning');
   preview = new BroadcastPlayer(box.querySelector('.previewMedia'),(id,...args)=>{
@@ -167,8 +165,7 @@ function highlight(channel) {
   frame = id;
   const box = root.querySelector('.previewBox');
   box.dataset.channel = chosen;
-  box.classList.toggle('external',!!row.portal);
-  box.setAttribute('aria-label',(row.portal?'查看央视频入口 ':'收看当前预览 ')+row.name);
+  box.setAttribute('aria-label','收看当前预览 '+row.name);
   if (row.provider) previewStation(row,id,box,video);
   else previewLocal(row,id,box);
 }
@@ -195,7 +192,7 @@ function showList() {
   if (list.dataset.ids!==ids) {
     list.dataset.ids = ids;
     list.innerHTML = guides.map(ch=>`<button data-channel="${esc(ch.name)}" data-station
-      aria-label="${ch.portal?'选择官网频道':'预览'}${esc(ch.name)}"></button>`).join('');
+      aria-label="预览${esc(ch.name)}"></button>`).join('');
   }
   [...list.children].forEach((button,i)=>{
     const ch = guides[i];
@@ -215,9 +212,7 @@ export function updateGuide(next, films, stations) {
   state = next;
   library = films;
   groups = {
-    direct:['电视直播',stations.filter(s=>s.streams.length)],
-    web:['央视 ↗',stations.filter(s=>s.portal && s.group!=='卫视')],
-    satellite:['卫视 ↗',stations.filter(s=>s.portal && s.group==='卫视')],
+    direct:['电视直播',stations],
     saved:['收藏',sources(stations,state.saved_stations)],
     recent:['最近',sources(stations,state.recent_stations)],
     local:['本地轮播',state.guide]

@@ -25,7 +25,6 @@
   "两台历史": {"setup":[["switch_channel",{"channel":"CCTV-4"}],["signal"],["switch_channel",{"channel":"甘肃卫视"}],["signal"]]},
   "直播已暂停": {"setup":[["switch_channel",{"channel":"甘肃卫视"}],["signal"],["pause"]]},
   "已收藏电视台": {"setup":[["switch_channel",{"channel":"甘肃卫视"}],["signal"],["favorite",{"enabled":true}]]},
-  "需官网确认": {"setup":[["switch_channel",{"channel":"CCTV-1"}]]},
   "本地轮播": {"setup":[["switch_channel",{"channel":"城市漫游"}]]},
   "动画轮播": {"setup":[["switch_channel",{"channel":"动画剧场"}]]},
   "断网": {"setup":[["toggle_wifi",{"enabled":false}]],"focus":"charge"},

@@ -68,8 +68,8 @@ class HouseholdTests(unittest.TestCase):
         self.assertIsNone(model)
         s = summarize(rows, model, self.catalog)
         self.assertEqual([(s["parts"][p]["turns"], s["parts"][p]["device_steps"]) for p in PARTS],
-                         [(1150, 906), (190, 190), (189, 167)])
-        self.assertEqual(s["unique_texts"], 1371)
+                         [(1150, 906), (98, 98), (189, 167)])
+        self.assertEqual(s["unique_texts"], 1279)
         self.assertEqual(len({r["group"] for r in rows if r["part"] == "daily"}), 24)
         self.assertEqual(len({r["pair"] for r in rows if r["pair"]}), 46)
         for prefix, pool in [("TVN", self.catalog.stations), ("ROT", self.catalog.channels.values())]:
@@ -125,9 +125,9 @@ class HouseholdTests(unittest.TestCase):
         self.assertFalse(self.check({"set_sleep_timer": {"minutes": 15}}, off)["passed"])
 
     def test_live_modes_and_nonrepeat(self):
-        for name, signal in [("CCTV-1", "portal"), ("甘肃卫视", "tuning")]:
+        for name in ("澳门体育", "甘肃卫视"):
             rec = self.device_trial("switch_channel", {"channel": name})
-            self.assertEqual(rec["after"]["playing"]["signal"], signal)
+            self.assertEqual(rec["after"]["playing"]["signal"], "tuning")
             self.assertTrue(self.check({"switch_channel": {"channel": name}}, rec)["passed"])
             self.assertFalse(self.check({"play_live": {}}, rec)["passed"])
         local = self.device_trial("switch_channel", {"channel": "城市漫游"})

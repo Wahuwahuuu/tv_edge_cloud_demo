@@ -108,8 +108,7 @@ PROGRAMMES = {
     "sunny": ("追着落日走", "旅行", "夏天 海边 海岛 沙滩 夕阳 日落", "从棕榈树下望向海面，看最后一线阳光慢慢消失。"),
 }
 
-# The original offline fixture uses known station identifiers. In the app all
-# local playlists get their own names and channel numbers, including offline.
+# Local rotations always use their own dial numbers and names, even offline.
 LINEUP = {
     "ch_01": ("night", "shanghai", "tokyo", "china"),
     "ch_05": ("hoops", "tennis", "pitch"),
@@ -126,20 +125,6 @@ LINEUP = {
     "toons": ("wing", "glass", "coffee"),
     "blue": ("shore", "sharks", "sunny", "birds"),
 }
-# When no network stations are configured, these eight playlists use the
-# original offline dial. Titles and times always come from actual local files.
-OFFLINE_DIAL = {
-    "ch_01": ("1", "CCTV-1 综合", "CCTV-1", "CCTV1", "央视一套", "一套", "综合频道"),
-    "ch_05": ("5", "CCTV-5 体育", "CCTV-5", "CCTV5", "央视体育", "五套", "体育频道"),
-    "ch_05p": ("5+", "CCTV-5+ 体育赛事", "CCTV-5+", "CCTV5+", "五加", "赛事频道"),
-    "ch_06": ("6", "CCTV-6 电影", "CCTV-6", "CCTV6", "电影频道", "六套"),
-    "ch_14": ("14", "CCTV-14 少儿", "CCTV-14", "CCTV14", "少儿频道", "儿童频道", "动画频道"),
-    "ch_hn": ("21", "湖南卫视", "芒果台", "湖南台"),
-    "ch_zj": ("22", "浙江卫视", "蓝台", "浙江台"),
-    "ch_doc": ("9", "探索纪实", "纪实频道", "纪录片频道", "CCTV-9", "CCTV9"),
-}
-DIAL_LABELS = {compact(label): name for _, name, *aliases in OFFLINE_DIAL.values()
-               for label in (name, *aliases)}
 PLAYLISTS = {
     "world": ("31", "环球旅行"), "habitat": ("32", "动物世界"), "taste": ("33", "风味厨房"),
     "future": ("34", "科幻影院"), "toons": ("35", "动画剧场"), "blue": ("36", "蓝色星球"),
@@ -212,7 +197,7 @@ class Catalog:
         self.version = 0
         self.inspector = Inspector(ffmpeg, cache) if ffmpeg and cache else None
         self.background = background
-        self.stations = tuple(stations)
+        self.stations = tuple(s for s in stations if s.streams)
         self.direct = tuple(ch for ch in self.stations if ch.surfable)
         self.files = {}
         self.items = {}
@@ -385,23 +370,12 @@ class Catalog:
                 valid = tuple(p.id for p in self.items.values() if not p.personal and p.seconds)
             if valid:
                 number, label = PLAYLISTS[cid]
-                if not self.stations and cid in OFFLINE_DIAL:
-                    number, label = OFFLINE_DIAL[cid][:2]
                 self.channels[cid] = Channel(cid, label, number, valid)
 
     def _aliases(self):
         """Expose dial labels for the picker without interpreting an utterance."""
         channels = (*self.stations, *self.channels.values())
-        aliases = {ch.id: list(getattr(ch, "aliases", ())) for ch in channels}
-        known = {compact(label).replace("-", "") for ch in channels
-                 for label in (ch.name, *aliases[ch.id])}
-        for label in DIAL_LABELS:
-            if label.replace("-", "") not in known:
-                channel = self.channel(label)
-                if channel:
-                    aliases[channel.id].append(label)
-                    known.add(label.replace("-", ""))
-        return aliases
+        return {ch.id: list(getattr(ch, "aliases", ())) for ch in channels}
 
     def add_file(self, path, slot, root, personal):
         if not path.is_file() or path.is_symlink() or path.name.startswith("."):
@@ -515,14 +489,11 @@ class Catalog:
                 break
         if dial.removesuffix("+").isdecimal():
             value = dial.lstrip("0") or "0"
-        key = compact(value)
-        exact = DIAL_LABELS.get(key, key)
-        if self.stations:
-            for station in self.stations:
-                if station.matches(value) or exact == station.name:
-                    return station
+        for station in self.stations:
+            if station.matches(value):
+                return station
         for ch in self.channels.values():
-            if value in (ch.id, ch.number, ch.name) or (not self.stations and exact == ch.name):
+            if value in (ch.id, ch.number, ch.name):
                 return ch
         return None
 

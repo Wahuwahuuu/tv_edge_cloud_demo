@@ -54,9 +54,9 @@
   color:white;opacity:.7;transition:opacity var(--quick) var(--ease-cinema)}
 .rowTitle h2 .icon{height:1.1em;width:1.1em}
 .shelf:has(:hover,:focus-visible,.handTarget) h2{opacity:1}
-.rowTitle>.more,.rowTitle>.stationGroup{font-size:.91rem;color:var(--copy);opacity:.72;gap:.12em}
+.rowTitle>.more{font-size:.91rem;color:var(--copy);opacity:.72;gap:.12em}
 .rowTitle>.more .icon{width:1.15em;height:1.15em}
-.rowTitle>.more:is(:hover,:focus-visible),.rowTitle>.stationGroup:is(:hover,:focus-visible){opacity:1}
+.rowTitle>.more:is(:hover,:focus-visible){opacity:1}
 .rowTitle>span{margin-left:auto;font-size:.94rem;white-space:nowrap}
 .railBand{display:flow-root;position:relative}
 .rail{
@@ -142,10 +142,10 @@
 .stationCard .stationWord{font-size:1.17rem;font-weight:650;line-height:1.32;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .stationCard .stationWord small{font-size:.78em;font-weight:550}
 .stationCard.longName .stationWord{font-size:1rem;white-space:normal}
-.stationCard .saved,.externalTag,.liveMark{position:absolute;top:.66rem;right:.76rem;color:var(--copy)}
+.stationCard .saved,.scheduleTag,.liveMark{position:absolute;top:.66rem;right:.76rem;color:var(--copy)}
 .stationCard .saved{left:.76rem;right:auto}
 .stationCard .saved .icon{width:1rem;height:1rem}
-.externalTag{font-size:.79rem}
+.scheduleTag{font-size:.79rem}
 .liveMark{font:650 .68rem/1.2 system-ui;letter-spacing:.12em;display:flex;gap:.38em;align-items:center;color:white}
 .liveMark::before{content:"";width:.58em;height:.58em;background:var(--signal);border-radius:50%}
 .liveMark::before,.previewStation.onAir::before,#signalBadge.onAir::before{animation:onAir 1.9s ease-in-out infinite}

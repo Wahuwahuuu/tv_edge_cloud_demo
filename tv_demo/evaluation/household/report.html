@@ -88,7 +88,7 @@ $("model").textContent=meta.model||"仅设备直调";
 document.querySelector(".tag").textContent=meta.split==="held_out"?"独立留出输入":"公开开发回归";
 $("deck").textContent=`${meta.strategy} · ${number(meta.unique_texts)} 种输入 · ${number(meta.turns)} 轮 · ${number(Object.values(meta.parts).reduce((s,d)=>s+d.device_steps,0))} 步设备直调通过`;
 $("note").textContent=meta.note;
-$("limits").textContent=`评测时片库 ${meta.media} 部，网络频道 ${meta.stations} 个。${meta.streams} 个频道有直播源，其中 ${meta.direct} 个可随机选台。${meta.stations-meta.streams} 个官网入口需用户确认。另有 ${meta.local} 个本地轮播频道。批测只核对模拟器中的选台、入口和播放状态，不连接电视台、不验证视频出画。输入变化为文字模拟，不测语音识别。`;
+$("limits").textContent=`评测时片库 ${meta.media} 部，网络频道 ${meta.stations} 个。其中 ${meta.direct} 个可随机选台。另有 ${meta.local} 个本地轮播频道。批测只核对模拟器中的选台和播放状态，不连接电视台、不验证视频出画。输入变化为文字模拟，不测语音识别。`;
 $("how").onclick=()=>$("notes").open=true;
 $("parts").innerHTML=sections.map(k=>`<button type="button" data-part="${E(k)}">${E(parts[k])}<span>${number(meta.parts[k].turns)} 轮</span></button>`).join("");
 $("parts").onclick=e=>{let b=e.target.closest("button");if(b)selectPart(b.dataset.part)};
@@ -115,7 +115,7 @@ function drawOverview(){
       metric("同题多初态全过","同一题的所有起始状态均达标",m=>m.multi_start));
   }else if(active==="inventory"){
     charts.push(metric("按片名点播","核对片目和播放状态",m=>m.groups["片名全查"]),
-      metric("按电视台名选台","含直播连接及官网入口",m=>m.groups["电视台名称"]),
+      metric("按电视台名选台","按台名核对直播连接请求",m=>m.groups["电视台名称"]),
       metric("按电视台号选台","校验最终选中的频道",m=>m.groups["电视台台号"]));
   }else if(active==="massive"){
     charts.push(metric("明确调节完成","按电视场景复核音量和静音",m=>m.core),

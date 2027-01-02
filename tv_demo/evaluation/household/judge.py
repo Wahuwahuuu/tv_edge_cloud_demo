@@ -92,8 +92,7 @@ def tuning(key, args, before, after, catalog, target):
     if not channel or after["channel"] != channel.name:
         return "频道不符"
     if isinstance(channel, Station):
-        expected = "tuning" if channel.streams else "portal"
-        if p["mode"] != "broadcast" or p.get("station") != channel.id or p.get("signal") != expected:
+        if p["mode"] != "broadcast" or p.get("station") != channel.id or p.get("signal") != "tuning":
             return "网络频道入口不符"
     elif p["mode"] != "live" or p.get("id") != channel.airing(after["time"], catalog.items)["id"]:
         return "本地轮播不符"

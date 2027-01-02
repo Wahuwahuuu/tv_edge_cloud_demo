@@ -17,7 +17,7 @@ from .weather import city_record
 SIGNALS = {"tuning": "正在连接", "playing": "直播中", "waiting": "正在缓冲",
            "unlock": "请按确认键继续播放",
            "failed": "暂时无法播放", "unsupported": "需要支持直播的播放器",
-           "paused": "已暂停", "offline": "电视 Wi-Fi 已关闭", "portal": "需要前往央视频收看"}
+           "paused": "已暂停", "offline": "电视 Wi-Fi 已关闭"}
 
 
 def bounded_int(value, low, high):
@@ -150,7 +150,6 @@ class Television:
         restored.signal = restored.resolution = restored.signal_id = ""
         if restored.mode == "broadcast":
             restored.signal = ("offline" if not restored.wifi_enabled else
-                               "portal" if not restored.channel().streams else
                                "paused" if restored.paused else "tuning")
         self.__dict__.update(vars(restored))
 
@@ -218,8 +217,6 @@ class Television:
         self.resolution = ""
         if self.mode == "broadcast":
             self.signal = "paused" if paused else "tuning"
-            if not self.channel().streams:
-                self.signal = "portal"
             if not self.wifi_enabled:
                 self.signal = "offline"
             self.tune_serial = self.media_serial
@@ -268,7 +265,7 @@ class Television:
             return False
         network = self.mode == "broadcast"
         if network:
-            if not self.wifi_enabled or event.get("station") != self.channel().id or not self.channel().streams:
+            if not self.wifi_enabled or event.get("station") != self.channel().id:
                 return False
         elif self.mode not in ("vod", "live") or event.get("id") != self.playback(self.clock())["id"]:
             return False
@@ -340,7 +337,7 @@ class Television:
         if not self.mode:
             raise Unavailable("请先选择一部影片或一个频道")
         if self.mode == "broadcast":
-            if not self.channel().streams or not self.wifi_enabled:
+            if not self.wifi_enabled:
                 raise Unavailable(SIGNALS[self.signal])
             if name not in ("pause", "resume"):
                 raise Unsupported("网络直播不提供回看或快进")
@@ -374,8 +371,7 @@ class Television:
             if not ch:
                 raise Unavailable("没有找到这个频道")
             if isinstance(ch, Station):
-                status = SIGNALS[self.signal] if self.mode == "broadcast" and ch == self.channel() else (
-                    "网络直播" if ch.streams else "请前往央视频收看")
+                status = SIGNALS[self.signal] if self.mode == "broadcast" and ch == self.channel() else "网络直播"
                 return f"{ch.name} · {status} · {ch.provider}"
             air = ch.airing(self.clock(), self.catalog.items)
             return f"{ch.name} 正在播放《{self.catalog.items[air['id']].title}》，接下来是《{self.catalog.items[air['next']].title}》"

@@ -346,10 +346,6 @@ export function browseButton(el, clicks) {
     if (keyboard) document.querySelector('.subjects [aria-pressed=true]')?.focus();
     return;
   }
-  if (d.section) {
-    guideSection(d.section);
-    return navigate('guide');
-  }
   if (d.category || d.history) {
     nextGenre = d.category || '';
     nextTab = d.history ? 'history' : '';

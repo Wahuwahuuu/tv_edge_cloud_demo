@@ -232,7 +232,8 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.send("toggle_wifi", enabled=False)["receipt"]["code"], "success")
         self.assertEqual(self.env.observe()["playing"]["signal"], "offline")
         self.send("toggle_wifi", enabled=True)
-        self.assertEqual(self.send("switch_channel", channel="CCTV-1")["receipt"]["code"], "external")
+        with self.assertRaises(Unavailable):
+            self.send("switch_channel", channel="CCTV-1")
 
     def test_buffering_and_failure_do_not_advance_the_playhead(self):
         self.send("watch", id="spring")

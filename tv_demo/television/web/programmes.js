@@ -62,18 +62,18 @@ export function filmCard(item, resume, {visible=false, picker=false, selected}={
   </div>`;
 }
 export function stationTile(station, saved=false) {
-  const {name,channel_id:id,number,portal} = station;
+  const {name,channel_id:id,number} = station;
   const label = name.split(' ');
   const primary = label[0], secondary = label.slice(1).join(' ');
   // Mark the source type, without connecting to any station while browsing.
-  const tag = portal ? '央视频 ↗' : station.limited ? '分时播出' : '';
+  const tag = station.limited ? '分时播出' : '';
   const direct = !tag && station.surfable && station.streams?.length;
   return `<button class="tile stationCard${primary.length>8?' longName':''}" data-service="${esc(id)}" data-channel="${esc(name)}"
-    aria-label="${portal?'央视频入口 ':'收看'}${esc(name)}${id==='cctv4'?'美洲版':''}">
+    aria-label="收看${esc(name)}${id==='cctv4'?'美洲版':''}">
     <span class="dial">${esc(pad(number))}${id==='cctv4'?' · 美洲版':''}</span>
     <span class="stationWord">${esc(primary)}${secondary?` <small>${esc(secondary)}</small>`:''}</span>
     ${saved?`<span class="saved">${icon('heart')}</span>`:''}
-    ${tag?`<span class="externalTag">${tag}</span>`:''}
+    ${tag?`<span class="scheduleTag">${tag}</span>`:''}
     ${direct?'<span class="liveMark" aria-hidden="true">LIVE</span>':''}
   </button>`;
 }
@@ -144,10 +144,8 @@ export function shelves(state, library, films, stations) {
   });
   const all = (field,label)=>`<button class="more" ${field}>${label}${icon('right')}</button>`;
   const direct = stations.filter(s=>s.surfable);
-  const portalLinks = stations.some(s=>s.portal) ?
-    '<button class="stationGroup" data-section="web">央视 ↗</button><button class="stationGroup" data-section="satellite">卫视 ↗</button>' : '';
   const live = shelf('电视直播','liveRail',direct.map(ch=>stationTile(ch,state.saved_stations.includes(ch.channel_id))).join(''),
-    portalLinks+all('data-page="guide"','全部频道'),'live');
+    all('data-page="guide"','全部频道'),'live');
   const rotation = shelf('本地轮播','rotationRail',state.guide.map(ch=>liveCard(ch,films)).join(''),
     all('data-ui="rotations"','节目单'),'tv');
   // Fold short histories into the first shelf. Only watched titles have progress.

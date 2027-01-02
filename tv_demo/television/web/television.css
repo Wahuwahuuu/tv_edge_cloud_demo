@@ -66,10 +66,6 @@
 .previewNote{color:var(--copy)}
 .previewBox:is([data-signal=tuning],[data-signal=waiting]) .previewNote{display:inline-flex;align-items:center;gap:.65em}
 .previewBox:is([data-signal=tuning],[data-signal=waiting]) .previewNote:before{content:"";width:1em;height:1em;border-radius:50%;border:.12em solid #ffffff42;border-top-color:white;animation:tuneSpin .85s linear infinite}
-.previewBox.external{background:var(--card)}
-.previewBox.external .previewNote{font:700 clamp(16px,2.1vw,40px)/1.15 system-ui;color:var(--accent);letter-spacing:-.02em}
-.previewBox.external .previewStation{background:#ffffff18;color:var(--copy)}
-.previewBox.external .previewTitle{font-size:.99rem;color:var(--copy);font-weight:550}
 .previewInfo{margin-top:1rem;display:grid;gap:.58rem;line-height:1.6}
 .previewInfo strong{font-size:1.12rem;font-weight:600}
 .previewInfo span{color:var(--sub);font-size:.98rem}
@@ -228,7 +224,6 @@
   .shortcuts .timerKey{font-size:0!important}
 }
 @media(max-width:680px){
-  .rowTitle .stationGroup{display:none}
   .askKey b,#net,.movieTop [data-ui=remote]{display:none}
   .indicators .timerBadge:not([hidden])~[data-ui=fullscreen]{display:none}
   .guideHead{gap:.6em;overflow:auto}

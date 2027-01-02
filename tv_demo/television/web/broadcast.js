@@ -16,7 +16,7 @@ export function liveFormat(video, {ffmpeg,live_format:mode='auto'}={}, native=tr
 
 export const reception = {
   tuning:'正在连接', waiting:'正在缓冲', playing:'直播中', paused:'已暂停',
-  failed:'信号暂不可用', offline:'电视 Wi-Fi 已关闭', portal:'前往央视频收看',
+  failed:'信号暂不可用', offline:'电视 Wi-Fi 已关闭',
   unsupported:'当前浏览器不支持此直播格式', unlock:'按确认键继续播放'
 };
 
@@ -297,11 +297,10 @@ export function drawBroadcast(channel, signal, quality='') {
   const notice = $('tunerNotice');
   const pending = signal==='tuning' || signal==='waiting';
   const actions = {
-    portal:['portal','打开央视频','将打开央视频官方频道页，播放条件以平台为准。'],
     offline:['wifi','开启电视 Wi-Fi','连接网络后即可收看，电脑网络设置不受影响。'],
     failed:['goLive','重试','当前信号不可用，频道可能有地域或时段限制。'],
     unsupported:['channelList','选择频道',channel.platform?.ffmpeg ? '此浏览器缺少指定格式的解码支持，请换用新版浏览器或调整直播格式。' :
-      '此浏览器不能直接播放 HLS。请配置本机 FFmpeg 后重启电视，或选择央视频与本地轮播。'],
+      '此浏览器不能直接播放 HLS。请配置本机 FFmpeg 后重启电视，或选择本地轮播。'],
     paused:['toggle','回到直播','继续时将收看当前正在播出的节目。'],
     unlock:['unlock','继续播放','']
   };
@@ -319,12 +318,4 @@ export function drawBroadcast(channel, signal, quality='') {
     <div class="actions"><button data-ui="${action}" class="basic primary">${esc(title)}</button>
     ${signal==='unsupported'?'':`<button data-ui="channelList" class="basic">${icon('list')}选台</button>`}
     <button data-ui="back" class="basic">返回</button></div>`;
-}
-
-export function visitProvider(station, bridge) {
-  if (!station?.portal) return;
-  const url = new URL(station.portal);
-  if (url.origin!=='https://www.yangshipin.cn' || url.pathname!=='/tv/home') return;
-  if (bridge) bridge.postMessage({yangshipin:url.searchParams.get('pid')});
-  else window.open(url.href,'_blank','noopener,noreferrer');
 }

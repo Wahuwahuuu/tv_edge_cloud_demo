@@ -24,7 +24,6 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
 #endif
     private var window: NSWindow!
     private var screen: WKWebView!
-    private var provider: ProviderView?
     private var process: Process?
     private let speech = LocalSpeech()
     private let label = NSTextField(labelWithString: "正在打开 \(appName)…")
@@ -191,7 +190,6 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
 #endif
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        closeProvider()
         label.isHidden = true
         screen.isHidden = false
         window.makeFirstResponder(screen)
@@ -202,35 +200,10 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
         decisionHandler(navigationAction.request.url == home ? .allow : .cancel)
     }
 
-    private func closeProvider() {
-        guard let provider = provider else { return }
-        provider.stop()
-        self.provider = nil
-        window.makeFirstResponder(screen)
-    }
-
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url == home else { return }
-        // Web-only channels have an explicit link, separate from tuning. The
-        // local page sends just the public channel ID, never an arbitrary URL.
-        if let payload = message.body as? [String: String], let pid = payload["yangshipin"],
-           pid.utf8.count == 9, pid.utf8.allSatisfy({ (48...57).contains($0) }),
-           let url = URL(string: "https://www.yangshipin.cn/tv/home?pid=" + pid) {
-            speech.cancel()
-            closeProvider()
-            let site = ProviderView(frame: screen.frame, url: url) { [weak self] destination in
-                self?.closeProvider()
-                self?.screen.callAsyncJavaScript("window.tvProviderClosed?.(destination)",
-                    arguments: ["destination": destination], in: nil, in: .page, completionHandler: nil)
-            }
-            provider = site
-            window.contentView?.addSubview(site)
-            site.start()
-            return
-        }
         switch message.body as? String {
-        case "closeProvider": closeProvider()
         case "fullscreen": window.toggleFullScreen(nil)
         case "folder":
 #if SPARKLABTV_LOCAL
@@ -250,7 +223,6 @@ final class Television: NSObject, NSApplicationDelegate, WKScriptMessageHandler,
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
-        closeProvider()
         speech.cancel()
         if let job = process, job.isRunning {
 #if SPARKLABTV_LOCAL

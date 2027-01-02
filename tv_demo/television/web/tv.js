@@ -1,5 +1,5 @@
 // SparkLabTV entry point. Route page transitions and shared controls here.
-import {state, connect, refresh, subscribe, broadcast, onPlayer} from './api.js';
+import {state, connect, refresh, subscribe, onPlayer} from './api.js';
 import {$, $$, now, screen, paint, message, problem, surface, visible} from './ui.js';
 import {drawer, installDrawers, hasPanel, openPanel, backDrawer, showDrawer, closeDrawer} from './drawer.js';
 import {leaveSidebar} from './navigation.js';
@@ -71,13 +71,6 @@ function back() {
   if (onPlayer()) return returnToBrowse();
   if (state.page!=='home') navigate('home');
 }
-window.tvProviderClosed = destination=>{
-  if (!broadcast() || state.playing.signal!=='portal') return;
-  if (destination==='channels') showDrawer('channels');
-  else if (destination==='assistant') assistant(true);
-  else back();
-};
-
 function choose(key) {
   if (hasPanel(key)) return openPanel(key);
   if (Object.hasOwn(settingsActions,key)) return settingsActions[key]();

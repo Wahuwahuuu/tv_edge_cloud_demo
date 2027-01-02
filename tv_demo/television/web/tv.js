@@ -13,12 +13,14 @@ import {settingsPanels, settingsButton, settingsActions, updateSettings} from '.
 import {clock} from './programmes.js';
 import {guideSection, stopPreview} from './guide.js';
 import {updateTimer} from './timer.js';
+import {pickerPanel} from './library_picker.js';
 
 $$('[data-icon]').forEach(el => paint(el, el.dataset.icon));
 installRemote(choose);
 installDrawers({
   ...settingsPanels,
   detail:{title:'影片详情', mount:mountDetails},
+  picker:pickerPanel,
   channels:{title:'选台', mount:mountChannels},
   weather:{title:trace=>trace?.info.forecast?'天气预报':'天气城市', mount:mountWeatherPanel},
   records:{title:'助手与操作记录', mount:mountRecords},

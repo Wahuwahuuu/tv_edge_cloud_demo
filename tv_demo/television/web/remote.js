@@ -132,6 +132,24 @@ function move(key, fromHand=false) {
   const root = fromHand ? $('display') : panel ? $('drawer') : screen;
   const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
   const here = document.activeElement;
+  if (drawer==='picker') {
+    const grid = root.querySelector('.libraryChoices');
+    const cards = [...grid.children], index = cards.indexOf(here);
+    if (index<0) {
+      if (key==='ArrowDown' && cards.length) focusTile(cards[0]);
+      return;
+    }
+    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    const col = index%columns, row = index-col;
+    const target = {
+      ArrowLeft:col ? cards[index-1] : null,
+      ArrowRight:col+1<columns ? cards[index+1] : null,
+      ArrowUp:row ? cards[index-columns] : root.querySelector('[data-ui=close]'),
+      ArrowDown:row+columns<cards.length ? cards[Math.min(index+columns,cards.length-1)] : null
+    }[key];
+    if (target) focusTile(target);
+    return;
+  }
   if (panel && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
   if (drawer==='detail' && !root.querySelector('.seriesDetail')) {
     const play = root.querySelector('.primary');

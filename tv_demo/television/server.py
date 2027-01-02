@@ -34,7 +34,7 @@ WEB = Path(__file__).with_name("web")
 WEB_ASSETS = (
     "index.html", "logo.svg", "tv.css", "television.css", "collections.css", "series.css", "series.js",
     "tv.js", "api.js", "ui.js", "artwork.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
-    "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "collections.js",
+    "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "library_picker.js", "collections.js",
     "guide.js", "icons.js", "programmes.js", "timer.js", "weather.js",
 )
 WEB_PATHS = {"/" + name for name in WEB_ASSETS}

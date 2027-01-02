@@ -65,7 +65,7 @@ def main():
     with TemporaryDirectory(dir=dst.parent, prefix=".Spark-build-") as work:
         app = Path(work) / "SparkLabTV.app"
         populate(app / "Contents/Resources/TV", args.assets.resolve(), args.python.resolve())
-        build_macos(app, "arm64", "1.6.0", local_revision=revision)
+        build_macos(app, "arm64", "1.6.1", local_revision=revision)
         app.rename(dst)
     print(dst)
 

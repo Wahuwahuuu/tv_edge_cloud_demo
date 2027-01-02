@@ -1,7 +1,7 @@
 // Catalogue pages, channel list, and focus restoration across player transitions.
 import {state, stations, library, films, series, genreAliases, onPlayer, requestFocus, remote, scanLibrary, subscribe} from './api.js';
 import {$, $$, now, focusTile, message, problem} from './ui.js';
-import {drawer, lastFocus, setReturnFocus, closeDrawer, showDrawer} from './drawer.js';
+import {drawer, lastFocus, setReturnFocus, closeDrawer, showDrawer, openPanel} from './drawer.js';
 import {icon} from './icons.js';
 import {seriesDetails} from './series.js';
 import {details, esc, filmCard, genreLabel, hero, highlights, liveCard,
@@ -341,7 +341,9 @@ export function browseButton(el, clicks) {
     return;
   }
   if (d.detail || (d.film && films.get(d.film)?.show)) {
-    selectedFilm=detailId=d.detail || d.film;
+    detailId = d.detail || d.film;
+    if (drawer==='picker') return openPanel('detail',el);
+    selectedFilm = detailId;
     return showDrawer('detail');
   }
   if (d.favorite) {

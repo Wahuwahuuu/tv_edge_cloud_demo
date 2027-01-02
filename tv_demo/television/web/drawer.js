@@ -3,7 +3,7 @@ import {$, focusTile} from './ui.js';
 
 export let drawer = '', lastFocus;
 const trail = [];
-let panels, prepare, changed;
+let panels, prepare, changed, panelData;
 
 export function installDrawers(routes, hooks) {
   panels = routes;
@@ -17,10 +17,12 @@ export function hasPanel(key) {
   return Object.hasOwn(panels,key);
 }
 
-export function openPanel(key) {
+export function openPanel(key, trigger) {
   if (trail.at(-1)?.panel===key) return backDrawer();
-  if (['settings','developer','remote'].includes(drawer) && key!==drawer) {
-    trail.push({panel:drawer, item:key, scroll:$('drawerContent').scrollTop});
+  if ((['settings','developer','remote'].includes(drawer) && key!==drawer) ||
+      (drawer==='picker' && key==='detail')) {
+    trail.push({panel:drawer, data:panelData, item:key, film:trigger?.dataset.film,
+      scroll:$('drawerContent').scrollTop});
   }
   return showDrawer(key);
 }
@@ -35,6 +37,7 @@ export function closeDrawer() {
   if (!drawer) return;
   const previous = drawer;
   drawer = '';
+  panelData = undefined;
   trail.length = 0;
   $('shade').hidden = true;
   $('shade').removeAttribute('data-panel');
@@ -43,30 +46,35 @@ export function closeDrawer() {
   changed(previous);
 }
 
-export function showDrawer(key, {restore, weatherTrace} = {}) {
+export function showDrawer(key, {restore, data=restore?.data} = {}) {
   prepare();
   const content = $('drawerContent');
   const previous = drawer;
   const same = previous === key;
   if (!drawer) lastFocus = document.activeElement;
   drawer = key;
+  panelData = data;
   changed(previous);
   $('display').inert = $('dock').inert = true;
   $('shade').hidden = false;
   $('shade').dataset.panel = key;
   const {title, mount} = panels[key];
-  $('drawerName').textContent = typeof title==='function' ? title(weatherTrace) : title;
+  $('drawerName').textContent = typeof title==='function' ? title(data) : title;
   const up = $('drawerBack');
   up.hidden = !trail.length;
-  if (!up.hidden) up.setAttribute('aria-label','返回' + panels[trail.at(-1).panel].title);
+  if (!up.hidden) {
+    const parent = panels[trail.at(-1).panel];
+    up.setAttribute('aria-label','返回' + (parent.backTitle || parent.title));
+  }
   if (!same) {
     content.scrollTop = 0;
     (up.hidden ? $('drawer').querySelector('[data-ui=close]') : up).focus({preventScroll:true});
   }
-  const result = mount(content,{same,weatherTrace});
+  const result = mount(content,{same,data});
   if (restore) {
     content.scrollTop = restore.scroll;
-    const trigger = content.querySelector(`[data-ui="${restore.item}"],[data-hand="${restore.item}"]`);
+    const trigger = restore.film ? content.querySelector(`[data-film="${CSS.escape(restore.film)}"]`)
+      : content.querySelector(`[data-ui="${restore.item}"],[data-hand="${restore.item}"]`);
     if (trigger) focusTile(trigger);
   }
   return result;

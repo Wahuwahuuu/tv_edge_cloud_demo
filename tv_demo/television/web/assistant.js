@@ -9,6 +9,7 @@ import {cancelDigits} from './remote.js';
 import {icon} from './icons.js';
 import {esc, clock} from './programmes.js';
 import {mountWeather} from './weather.js';
+import {libraryChoices} from './library_picker.js';
 
 const input = $('command');
 export let modelName = '', processing = false;
@@ -121,10 +122,18 @@ async function ask(text, weatherId) {
       refreshModel();
     }
     const reply = assistantReply(tr);
+    if (data.ok && tr.tool?.name==='search_library' && tr.matches?.length && !drawer && state.power==='ON') {
+      const choices = libraryChoices(tr);
+      if (choices.ids.length) {
+        message('');
+        assistant(false);
+        return showDrawer('picker',{data:choices});
+      }
+    }
     if (tr.info?.kind==='weather' && (tr.info.choose_city || tr.info.forecast) && data.ok && !drawer) {
       message('');
       assistant(false);
-      return showDrawer('weather',{weatherTrace:tr});
+      return showDrawer('weather',{data:tr});
     }
     const fact = tr.info?.kind==='chat' && tr.route?.intent==='知识' && tr.route?.topic==='其他';
     const detail = fact ? '仅供参考，未联网核实' : tr.info?.kind==='chat' ? '' : text;
@@ -155,7 +164,7 @@ export function assistantButton(el) {
   }
 }
 
-export function mountWeatherPanel(content,{weatherTrace}) {
+export function mountWeatherPanel(content,{data:weatherTrace}) {
   let choosing = false;
   mountWeather(content,weatherTrace,state.weather_city,findCities,async (id,save)=>{
     if (choosing || processing) return;

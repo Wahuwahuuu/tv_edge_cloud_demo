@@ -19,7 +19,7 @@ function duration(seconds) {
 }
 
 export function art(item, mode='cover') {
-  const url = ((['hero','still'].includes(mode) || item.poster) && item.backdrop)
+  const url = ((['hero','still','visible'].includes(mode) || item.poster) && item.backdrop)
     || item.cover || item.backdrop || item.poster;
   const loading = mode==='hero' ? 'fetchpriority="high"' : mode==='visible' ? 'loading="eager"' : 'loading="lazy"';
   return url ? `<img ${loading} src="${esc(url)}" alt="" draggable="false">` :
@@ -31,26 +31,35 @@ export function bar(value) {
 export function airBar(ch, item) {
   return `<span class="bar"><i data-air="${ch.start}" data-len="${item.seconds}"></i></span>`;
 }
-export function filmCard(item, resume, poster=false, visible=false) {
+export function seasonTitle(item) {
+  return item.season_name || '第'+item.season+'季';
+}
+
+export function filmTarget(item) {
+  // Keep focus and favourites on the grouped work. Only playback follows progress.
+  return `data-film="${esc(item.id)}"` + (item.previous ? ` data-resume-id="${esc(item.previous.id)}"` : '');
+}
+
+export function filmCard(item, resume, visible=false) {
   const previous = item.previous || item;
   const progress = resume[previous.id];
-  const caption = item.previous ? '上次看到 第'+previous.season+'季 第'+previous.episode+'集' :
-    progress ? '已看 ' + timecode(progress) : genreLabel(item.genre);
-  // Use the printed poster on the opening shelf. A clean still leaves room
-  // for separate lettering, progress and episode numbers in the grid.
-  const printed = poster && item.cover && !item.poster && !item.auto_title && item.backdrop && (!item.show || item.count);
-  const image = visible ? 'visible' : poster ? 'cover' : 'still';
-  const title = printed ? '' : poster || item.title_art ? filmTitle(item,!visible) : esc(screenTitle(item));
+  const episode = item.show && (!item.count || item.previous);
+  const caption = episode ? `${seasonTitle(previous)} · 第${previous.episode}集` :
+    progress ? '已看 '+timecode(progress) : '';
   const length = item.count ? `共 ${item.count} 集` : item.seconds > 0 ? timecode(item.seconds) : '';
-  const inline = image==='still' && item.backdrop && length;
+  const title = item.series || screenTitle(item);
   return `<div class="cardFrame">
-    <button class="tile${printed?' printed':''}" data-film="${esc(item.id)}" aria-label="${item.show?'选集':'播放'}${esc(item.title)}">
-    ${art(item,image)}<span class="tileInner">${length && !inline ? `<span class="timeTag">${length}</span>` : ''}
-      ${title ? `<span class="tileTitle">${title}</span>` : ''}<span class="tileSub">${esc(caption)}${inline?' · '+length:''}</span>
-      ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
-    </span></button>
-    <button class="cardInfo" data-detail="${esc(item.id)}"
-      aria-label="${esc(item.title)}详情">${icon('info')}</button>
+    <button class="tile" ${filmTarget(item)} aria-label="${progress || item.previous?'继续播放':'播放'}${esc(title)}${episode?' '+esc(caption):''}">
+      <span class="filmStill">
+        ${art(item,visible?'visible':'still')}
+        ${length ? `<span class="timeTag">${length}</span>` : ''}
+        ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
+      </span>
+      <span class="tileTitle">${esc(title)}</span>
+      ${caption?`<span class="tileSub">${esc(caption)}</span>`:''}
+    </button>
+    <button class="cardInfo${item.show?' chooseEpisode':''}" data-detail="${esc(item.id)}"
+      aria-label="${esc(title)}${item.show?'选集':'详情'}">${item.show?'选集':icon('info')}</button>
     </div>`;
 }
 export function stationTile(station, saved=false) {
@@ -80,59 +89,35 @@ export function liveCard(ch, films) {
 }
 
 // Editorial groupings use catalogue IDs only. Without optional media they shrink or disappear.
-const spotlight = {
-  charge: ['CHARGE','科幻','动作'], spring: ['SPRING','奇幻','冒险'],
-  shanghai: ['SHANGHAI','旅行','城市'], sintel: ['SINTEL','奇幻','冒险'],
-  wing: ['WING IT!','喜剧','动画'], iceland: ['ICELAND','旅行','自然'],
-  earth: ['UNDER THE STARS','自然','星空'], bunny: ['BIG BUCK BUNNY','喜剧','动画'],
-  alps: ['THE ALPS','山地','旅行'], steel: ['TEARS OF STEEL','科幻','动作'],
-  cosmos: ['COSMOS LAUNDROMAT','奇幻','动画'], dream: ['ELEPHANTS DREAM','科幻','冒险'],
-  glass: ['GLASS HALF','动画','喜剧'], coffee: ['COFFEE RUN','动画','爱情']
-};
+const spotlight = ['charge','spring','shanghai','sintel','wing','iceland','earth',
+  'bunny','alps','steel','cosmos','dream','glass','coffee'];
 // Keep grouped shows as single cards in both the billboard and the opening
 // shelf. The editorial order is still used for the built-in titles.
 function personalFirst(library, picks) {
   return [...new Set([...library.filter(p=>p.personal), ...picks])];
 }
 export function highlights(library, films) {
-  const picks = Object.keys(spotlight).map(id=>films.get(id)).filter(Boolean);
+  const picks = spotlight.map(id=>films.get(id)).filter(Boolean);
   return personalFirst(library, [...picks,...library]).slice(0,5);
 }
 
 export function metadata(item) {
   const year = item.art_year || item.tags.match(/\b(19|20)\d\d\b/)?.[0];
-  const tags = spotlight[item.id]?.slice(1) || [genreLabel(item.genre)];
-  return [year,...tags,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
+  return [year,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
 }
-
-// Display lettering belongs to the artwork. Keep the catalogue title as text
-// so the same cards work for screen readers, imports and translated titles.
-const chargeWord = `<svg class="chargeWord" viewBox="0 0 412 72" aria-hidden="true" fill="currentColor" fill-rule="evenodd">
-  <path d="M13 0h47v16H20v40h40v16H13L0 59V13Z"/>
-  <path d="M69 0h20v27h22V0h20v72h-20V44H89v28H69Z"/>
-  <path d="M158 0h30l21 72h-21l-3.4-12h-23.2L158 72h-21Zm7.5 45h15L173 17Z"/>
-  <path d="M215 0h50l13 13v22l-12 11 15 26h-23l-19-36h19V16h-23v56h-20Z"/>
-  <path d="M298 0h49v16h-42v40h23V44h-13V30h32v42h-49l-13-13V13Z"/>
-  <path d="M356 0h56v16h-36v12h33v15h-33v13h36v16h-56Z"/>
-</svg>`;
 
 export function screenTitle(item) {
   return item.show && item.title!==item.series ? item.title : item.art_label || item.title;
 }
 
-export function filmTitle(item, lazy=false) {
-  // Individual history rows still need their explicit season and episode.
+export function filmTitle(item) {
   const label = screenTitle(item);
-  if (item.title_art && (!item.show || item.title===item.series)) {
+  if (item.personal && item.title_art && (!item.show || item.title===item.series)) {
     const local = item.auto_title && /[\u3400-\u9fff]/u.test(label);
-    return `<span class="titleArt${local?' bilingual':''}"><img ${lazy?'loading="lazy"':'fetchpriority="high"'} src="${esc(item.title_art)}"
+    return `<span class="titleArt${local?' bilingual':''}"><img fetchpriority="high" src="${esc(item.title_art)}"
       draggable="false" alt=""><span>${esc(label)}</span></span>`;
   }
-  const word = spotlight[item.id]?.[0];
-  const translated = item.id==='charge' ? chargeWord :
-    word ? `<small aria-hidden="true">${esc(word)}</small>` : '';
-  const style = item.personal ? ` data-genre="${esc(item.genre)}"` : '';
-  return `<span class="lettering" data-title="${esc(item.id)}"${style}><span>${esc(label)}</span>${translated}</span>`;
+  return esc(label);
 }
 
 export function detailPoster(item) {
@@ -141,10 +126,11 @@ export function detailPoster(item) {
 
 export function featureActions(item,state,detail=false) {
   const id = esc(item.id), saved = state.favorites.includes(item.id);
-  const play = item.show?'选集':state.resume[item.id]?'继续播放':'播放';
+  const play = item.previous || state.resume[item.id] ? '继续播放' : '播放';
+  const more = item.show ? '选集' : '更多信息';
   return `<div class="actions">
-    <button class="basic primary" data-film="${id}" aria-label="${play}${esc(item.title)}">${icon('play')}${play}</button>
-    ${detail?'':`<button class="basic info" data-detail="${id}" aria-label="${esc(item.title)}详情">${icon('info')}更多信息</button>`}
+    <button class="basic primary" ${filmTarget(item)} aria-label="${play}${esc(item.title)}">${icon('play')}${play}</button>
+    ${detail?'':`<button class="basic info" data-detail="${id}" aria-label="${esc(item.title)}${item.show?'选集':'详情'}">${icon(item.show?'list':'info')}${more}</button>`}
     <button class="circle" aria-label="${saved?'取消收藏':'收藏'}${esc(item.title)}" aria-pressed="${saved}" data-favorite="${id}">${icon('heart')}</button>
   </div>`;
 }
@@ -159,7 +145,7 @@ export function hero(featured, item, state) {
       <div class="meta">${metadata(item)}</div>
       ${featureActions(item,state)}
     </div>
-    ${featured.length>1?`<div class="steps" aria-label="切换推荐">${choices}</div>`:''}
+    ${featured.length>1 && featured.includes(item)?`<div class="steps" aria-label="切换推荐">${choices}</div>`:''}
   </section>`;
 }
 
@@ -207,12 +193,12 @@ export function shelves(state, library, films, stations) {
     }
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
-      return shelf('继续观看与精选电影','collection0',picks.map((item,k)=>filmCard(item,state.resume,true,k<6)).join(''),
+      return shelf('继续观看与精选电影','collection0',picks.map((item,k)=>filmCard(item,state.resume,k<6)).join(''),
         all('data-history="true"','观看记录')+all('data-page="library"','浏览片库'));
     }
     const destination = {'电影':'library','纪实':'documentaries'}[genres[0]];
     const link = destination ? `data-page="${destination}"` : `data-category="${genres[0]}"`;
-    return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,i===0,i===0 && k<6)).join(''),
+    return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,i===0 && k<6)).join(''),
       all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));

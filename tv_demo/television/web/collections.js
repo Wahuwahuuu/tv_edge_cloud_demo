@@ -1,5 +1,5 @@
 import {icon} from './icons.js';
-import {art, bar, esc, featureActions, filmTitle, metadata, screenTitle, timecode} from './programmes.js';
+import {art, bar, esc, featureActions, filmTarget, filmTitle, metadata, screenTitle, timecode} from './programmes.js';
 
 // A programme may appear here and in the library. Neither section writes
 // the library filter. Changing a selection never starts playback.
@@ -15,7 +15,7 @@ function feature(item, state, title) {
   return `<div class="collectionArt">${art(item,'hero')}</div>
     <div class="collectionInfo">
       ${title?`<h1>${title}</h1>`:''}
-      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${title || item.personal || item.title_art ? filmTitle(item) : esc(item.title)}</h2>
+      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${filmTitle(item)}</h2>
       <div class="meta">${metadata(item)}</div>
       ${featureActions(item,state)}
     </div>`;
@@ -25,9 +25,9 @@ function option(item, state, theatre) {
   const previous = item.previous || item;
   const progress = state.resume[previous.id];
   const elapsed = progress && previous.seconds ? bar(100*progress/previous.seconds) : '';
-  return `<button class="collectionItem" data-pick="${esc(item.id)}" data-film="${esc(item.id)}"
-      aria-label="${item.show?'选集':'播放'}${esc(item.title)}" aria-pressed="${selected[state.page]===item.id}">
-    <span class="collectionThumb">${art(item)}${elapsed}
+  return `<button class="collectionItem" data-pick="${esc(item.id)}" ${filmTarget(item)}
+      aria-label="${progress?'继续播放':'播放'}${esc(item.title)}" aria-pressed="${selected[state.page]===item.id}">
+    <span class="collectionThumb">${art(item,'still')}${elapsed}
       ${item.show?`<time>共 ${item.count} 集</time>`:item.seconds?`<time>${timecode(item.seconds)}</time>`:''}
     </span>
     <span class="itemLine"><b>${esc(screenTitle(item))}</b>

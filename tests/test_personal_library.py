@@ -56,7 +56,7 @@ class LibraryTests(LocalFiles):
         show, episodes = next(iter(cat.series.items()))
         title = self.add('.titles/' + show + '.png')
         wide = self.add('.titles/' + show + '.backdrop.jpg')
-        extra = self.add('.titles/spring.webp')
+        self.add('.titles/spring.webp')
         self.assertEqual(cat.discover(), 0)
         self.assertEqual(len(cat.items), 3)
         for k in episodes:
@@ -65,8 +65,25 @@ class LibraryTests(LocalFiles):
             self.assertEqual(cat.files[ep.title_art], title)
             self.assertEqual(cat.files[ep.backdrop], wide)
             self.assertNotIn('media_sensitive', ep.title_art)
-        self.assertEqual(cat.files[cat.items['spring'].title_art], extra)
+        self.assertFalse(cat.items['spring'].title_art)
         self.assertFalse(Catalog(stock).items['spring'].title_art)
+        fanart = self.add('动画/片名/fanart.jpg')
+        cat.discover()
+        self.assertTrue(all(cat.files[cat.items[k].backdrop] == fanart for k in episodes))
+
+    def test_named_seasons_and_flat_episode_labels(self):
+        for path in ('海岛/E02', '海岛/E01', '第一季 · 序章/01', '远行/01', 'Season 4 - 回家/01'):
+            self.add('动画/旅程/' + path + '.mp4')
+        self.add('动画/平原/01.mp4')
+        cat = Catalog(self.media)
+        flat = next(ep for ep in cat.items.values() if ep.series == '平原')
+        self.add('动画/平原/seasons.json', '{"1":"风起"}'.encode())
+        self.assertEqual(cat.discover(), 0)
+        self.assertEqual(cat.items[flat.id].title, '平原 · 风起 第1集')
+        ids = next(ids for ids in cat.series.values() if cat.items[ids[0]].series == '旅程')
+        episodes = [cat.items[key] for key in ids]
+        self.assertEqual([(e.season, e.season_name, e.episode) for e in episodes], [
+            (1, '序章', 1), (2, '海岛', 1), (2, '海岛', 2), (3, '远行', 1), (4, '回家', 1)])
 
     def test_default_roots_and_explicit_directory(self):
         with patch.object(desktop, 'PROJECT_ROOT', self.root), patch.object(server, 'HOME', self.home):

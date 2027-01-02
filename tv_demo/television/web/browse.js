@@ -287,19 +287,47 @@ export function moveSelection(key,here) {
   return moveContent(key,here,featureId,pickFeature);
 }
 
+const previewCards = '.hero + .shelf .cardFrame, #collection0 .cardFrame, [data-pick]';
+let previewTimer, firstTap;
+
 function trackSelection(el) {
   const d = el.dataset;
-  if (el.closest('.hero + .shelf .cardFrame') && !$('display').inert) {
+  if (el.closest('.cardFrame') && el.closest(previewCards) && !$('display').inert) {
     showFeature(browseItem(d.film || d.detail));
   }
   selectedFilm = d.channel ? null : d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
   syncFocus();
 }
-$('browse').addEventListener('focusin',e=>trackSelection(e.target));
+$('browse').addEventListener('focusin',e=>{
+  clearTimeout(previewTimer);
+  trackSelection(e.target);
+});
 $('browse').addEventListener('pointerover',e=>{
-  // Only non-billboard grids follow a pointer. Never change the home or movie selection.
+  if (e.pointerType!=='mouse') return;
+  const card = e.target.closest(previewCards);
+  if (card && !card.contains(e.relatedTarget)) {
+    // A deliberate pause previews a still using the same focus path as the remote.
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(()=>{
+      if (!card.isConnected || drawer || $('display').inert || !$('dock').hidden) return;
+      const button = card.matches('[data-pick]') ? card : card.querySelector('[data-film]');
+      button.focus({preventScroll:true});
+    },220);
+    return;
+  }
   const el = e.target.closest('.grid [data-film],.grid [data-detail],.grid [data-channel]');
-  if (el && e.pointerType==='mouse' && !el.contains(e.relatedTarget)) trackSelection(el);
+  if (el && !el.contains(e.relatedTarget)) trackSelection(el);
+});
+$('browse').addEventListener('pointerout',e=>{
+  const card = e.target.closest(previewCards);
+  if (card && !card.contains(e.relatedTarget)) clearTimeout(previewTimer);
+});
+$('browse').addEventListener('pointerdown',e=>{
+  clearTimeout(previewTimer);
+  // Remember the visible feature before the browser focuses a tapped card.
+  const button = e.target.closest('[data-film]');
+  const current = selectedProgramme(state.page) || currentFeature()?.id;
+  firstTap = button?.closest(previewCards) && button.dataset.film!==current ? button : null;
 });
 
 export function browseButton(el, clicks) {
@@ -309,7 +337,13 @@ export function browseButton(el, clicks) {
     const rail = el.closest('.shelf').querySelector('.rail');
     return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:'smooth'});
   }
-  if (el.closest('.hero + .shelf .cardFrame')) trackSelection(el);
+  if (d.film && el.closest(previewCards)) {
+    const previewOnly = (clicks && firstTap===el) ||
+      (d.pick===undefined && d.film!==currentFeature()?.id);
+    firstTap = null;
+    trackSelection(el);
+    if (previewOnly) return;
+  }
   if (d.subject!==undefined) {
     const keyboard = el.matches(':focus-visible');
     selectSubject(d.subject);
@@ -340,7 +374,7 @@ export function browseButton(el, clicks) {
     tab.scrollIntoView({block:'nearest',inline:'nearest'});
     return;
   }
-  if (d.detail || (d.film && films.get(d.film)?.show)) {
+  if (d.detail || (drawer==='picker' && d.film && films.get(d.film)?.show)) {
     detailId = d.detail || d.film;
     if (drawer==='picker') return openPanel('detail',el);
     selectedFilm = detailId;
@@ -374,7 +408,7 @@ export function browseButton(el, clicks) {
       if (enter && !drawer && state.page===d.page && inSidebar(document.activeElement)) enterContent(false);
     });
   }
-  if (d.film) return remote('watch',{id:d.film});
+  if (d.film) return remote('watch',{id:el.dataset.resumeId || d.film});
   if (d.channel) return tune(d.channel);
   if (d.hero!==undefined) return pickFeature(+d.hero, el.matches(':focus-visible'));
   if (d.genre!==undefined || d.tab) {
@@ -400,7 +434,7 @@ export async function discover() {
       message('已添加 ' + added + ' 个视频');
     } else {
       if (changed && state.page==='library') renderBrowse();
-      message(changed ? '已更新影片图片' : '片库已是最新');
+      message(changed ? '已更新影片信息' : '片库已是最新');
     }
   } catch (e) { problem(e); }
 }

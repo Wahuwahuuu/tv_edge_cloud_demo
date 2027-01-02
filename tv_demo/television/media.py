@@ -81,6 +81,7 @@ class Layout:
     series: str = ""
     season: int = 0
     episode: int = 0
+    season_name: str = ""
 
 
 def layout(relative, *, personal=False):
@@ -92,20 +93,35 @@ def layout(relative, *, personal=False):
         return Layout(key)
     if len(parts) == 2:
         return Layout(key, parts[0])
-    season = 1
-    folder = SEASON.match(unicodedata.normalize("NFKC", parts[2])) if len(parts) > 3 else None
-    if folder:
-        season = number(folder[1] or folder[2]) or 1
+    directory = unicodedata.normalize("NFKC", parts[2]) if len(parts) > 3 else ""
+    folder = SEASON.match(directory)
+    # Named folders without numbers get a free season in catalogue order.
+    season = (number(folder[1] or folder[2]) or 1) if folder else (0 if directory else 1)
+    name = directory[folder.end():].strip(" ._-:·—") if folder else directory
     label = unicodedata.normalize("NFKC", relative.stem)
     pair = SEASON_EP.search(label)
     if pair:
-        if not folder:
+        if not directory:
             season = number(pair[1]) or 1
         episode = number(pair[2])
     else:
         match = EPISODE.search(label)
         episode = number(next(filter(None, match.groups()))) if match else 0
-    return Layout(key, parts[0], "series-" + token("/".join(parts[:2])), parts[1], season, episode)
+    return Layout(key, parts[0], "series-" + token("/".join(parts[:2])), parts[1], season, episode, name)
+
+
+def season_names(directory):
+    """Optional display names for flat or numbered libraries; never rename episode files."""
+    path = directory / "seasons.json"
+    if not path.is_file() or path.is_symlink():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {key: name.strip() for key, name in data.items() if isinstance(name, str) and name.strip()}
 
 
 class Inspector:

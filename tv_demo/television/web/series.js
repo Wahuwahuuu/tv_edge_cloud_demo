@@ -1,5 +1,5 @@
 // Device IDs always refer to individual files. Only the browsing views group them.
-import {art, bar, detailPoster, esc, filmTitle, genreLabel, timecode} from './programmes.js';
+import {art, bar, detailPoster, esc, filmTitle, genreLabel, seasonTitle, timecode} from './programmes.js';
 import {icon} from './icons.js';
 
 export function groupLibrary(films, series, last) {
@@ -10,7 +10,8 @@ export function groupLibrary(films, series, last) {
     if (ids[0]!==item.id) continue;
     const previous = films.get(last?.[item.show]);
     const seasons = new Set(ids.map(id=>films.get(id).season));
-    const summary = (seasons.size>1 ? seasons.size+' 季 · ' : '') + '共 '+ids.length+' 集';
+    const section = seasons.size>1 ? seasons.size+' 季' : item.season_name;
+    const summary = (section ? section+' · ' : '') + '共 '+ids.length+' 集';
     cards.push({...item, title:item.series, count:ids.length, summary, previous});
   }
   return cards;
@@ -27,19 +28,19 @@ export function episodeControls(state, films, series) {
 
 export function seriesDetails(item, films, ids, state, season) {
   const episodes = ids.map(id=>films.get(id));
-  const seasons = [...new Set(episodes.map(ep=>ep.season))];
+  const seasons = new Map(episodes.map(ep=>[ep.season,seasonTitle(ep)]));
   const recent = films.get(state.last_episodes?.[item.show]);
   const selected = season || recent?.season || episodes[0].season;
   const list = episodes.filter(ep=>ep.season===selected);
   const current = recent?.season===selected ? recent : list[0];
-  const label = ep=>(seasons.length>1?'第'+ep.season+'季 ':'')+'第'+ep.episode+'集';
-  const start = current===recent ? '接着看 · '+label(current) : '播放'+label(current);
+  const label = ep=>(seasons.size>1 || ep.season_name ? esc(seasonTitle(ep))+' ' : '')+'第'+ep.episode+'集';
+  const start = (current===recent ? '接着看 · ' : '播放')+'第'+current.episode+'集';
   const progress = state.resume[current.id];
   const saved = state.favorites.includes(ids[0]);
   return `<div class="filmDetail seriesDetail">
     <div class="detailArt">
       ${art(item,'hero')}${detailPoster(item)}
-      <div class="seriesMeta">${esc(genreLabel(item.genre))}　·　${seasons.length} 季　·　${ids.length} 集</div>
+      <div class="seriesMeta">${esc(genreLabel(item.genre))}　·　${seasons.size} 季　·　${ids.length} 集</div>
       <h2 class="${!item.title_art && item.series.length>10?'long':''}">${filmTitle({...item,title:item.series})}</h2>
       <div class="actions">
         <button class="basic primary" data-episode="${esc(current.id)}">${icon('play')}${start}</button>
@@ -50,7 +51,7 @@ export function seriesDetails(item, films, ids, state, season) {
     ${item.synopsis?`<p class="seriesSynopsis">${esc(item.synopsis)}</p>`:''}
     <div class="seasonBar"><h3>选集</h3>
       <div class="seasonTabs" role="group" aria-label="季">
-        ${seasons.map(n=>`<button data-season="${n}" aria-pressed="${selected===n}">第${n}季</button>`).join('')}
+        ${[...seasons].map(([n,name])=>`<button data-season="${n}" aria-pressed="${selected===n}">${esc(name)}</button>`).join('')}
       </div><span>共 ${list.length} 集</span>
     </div>
     <div class="episodeGrid">${list.map(ep=>{

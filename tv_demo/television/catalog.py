@@ -11,7 +11,7 @@ from typing import Optional, Union
 
 from .artwork import IMAGES, query_for
 from .broadcasts import Station, compact
-from .media import Inspector, cover, layout, natural, token, walk_media
+from .media import Inspector, cover, layout, natural, season_names, token, walk_media
 
 
 # Alternate catalogue labels, shared by search, the remote and the model binder.
@@ -172,6 +172,7 @@ class Programme:
     auto_title: bool = False
     art_label: str = ""
     art_year: str = ""
+    season_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -279,7 +280,7 @@ class Catalog:
         for ids in batches:
             item = self.items[ids[0]]
             name = item.show or item.id
-            art = {"title_art": cover(folder / name) if available else None,
+            art = {"title_art": cover(folder / name) if available and item.personal else None,
                    "backdrop": cover(folder / (name + ".backdrop")) if available else None,
                    "poster": None}
             fields = {}
@@ -293,8 +294,8 @@ class Catalog:
                 art["poster"] = cover(base / (prefix + "poster"))
                 art["title_art"] = (art["title_art"] or cover(base / (prefix + "clearlogo"))
                                     or cover(base / (prefix + "logo")))
-                art["backdrop"] = (art["backdrop"] or cover(base / (prefix + "fanart"))
-                                   or cover(base / (prefix + "backdrop")))
+                art["backdrop"] = (cover(base / (prefix + "fanart")) or cover(base / (prefix + "backdrop"))
+                                   or art["backdrop"])
                 query = query_for(item) if self.artwork_dir and video.is_file() else None
                 if query:
                     if only is None:
@@ -332,7 +333,8 @@ class Catalog:
             priority.get(p.stem, 999) if p.parent == root else 1000,
             natural(p.relative_to(root).as_posix())))
         entries = []
-        occupied = defaultdict(set)
+        reserved = defaultdict(set)
+        names = {}
         for path in paths:
             slot = layout(path.relative_to(root), personal=personal)
             # Preserve personal IDs and the built-in channel keys. An identical
@@ -341,6 +343,28 @@ class Catalog:
                 slot = replace(slot, key="media-" + slot.key,
                                show="media-" + slot.show if slot.show else "")
             entries.append((path, slot))
+            if slot.show:
+                if slot.season:
+                    reserved[slot.show].add(slot.season)
+                if slot.show not in names:
+                    names[slot.show] = season_names(root / slot.category / slot.series)
+        # Explicit Sxx/第n季 numbers take priority even if their folders sort last.
+        named = defaultdict(dict)
+        occupied = defaultdict(set)
+        for index, (path, slot) in enumerate(entries):
+            if not slot.show:
+                continue
+            if not slot.season:
+                numbers = named[slot.show]
+                if slot.season_name not in numbers:
+                    n = 1
+                    while n in reserved[slot.show]:
+                        n += 1
+                    reserved[slot.show].add(n)
+                    numbers[slot.season_name] = n
+                slot = replace(slot, season=numbers[slot.season_name])
+            name = slot.season_name or names[slot.show].get(str(slot.season), "")
+            entries[index] = path, replace(slot, season_name=name)
             if slot.episode:
                 occupied[slot.show, slot.season].add(slot.episode)
         # Untitled extras get free numbers after explicit episode labels.
@@ -383,7 +407,9 @@ class Catalog:
         if not path.is_file() or path.is_symlink() or path.name.startswith("."):
             return
         key = slot.key
-        if key in self.items:
+        existing = self.items.get(key)
+        if existing and (not slot.show or (existing.season, existing.season_name, existing.episode)
+                         == (slot.season, slot.season_name, slot.episode)):
             return
         info = path.with_suffix(".json")
         try:
@@ -405,16 +431,24 @@ class Catalog:
         genre = slot.category or data["genre"]
         data["genre"] = GENRE_ALIASES.get(genre, genre)
         if slot.show:
-            title = f"{slot.series} · 第{slot.season}季 第{slot.episode}集"
+            season = slot.season_name or f"第{slot.season}季"
+            title = f"{slot.series} · {season} 第{slot.episode}集"
             data["title"] = title + (" · " + data["title"] if meta.get("title") else "")
             data["tags"] += " " + path.stem
+            if existing:
+                # A new folder or changed season label can reorder the set on rescan.
+                # Preserve stable file IDs, cached frames, durations and progress.
+                self.items[key] = replace(existing, title=data["title"], season=slot.season,
+                                          season_name=slot.season_name, episode=slot.episode)
+                self.version += 1
+                return
         video = self._url(path)
         parent = root / slot.category / slot.series
         poster = (cover(parent / "cover") if slot.show else None) or cover(path.with_suffix(""))
         self.items[key] = Programme(key, seconds=seconds, video=video,
                                     cover=self._url(poster) if poster else "",
                                     show=slot.show, series=slot.series, season=slot.season,
-                                    episode=slot.episode, personal=personal, **data)
+                                    episode=slot.episode, season_name=slot.season_name, personal=personal, **data)
         if self.inspector and (not seconds or not poster) and path.stat().st_size:
             self.pending.append(key)
         genre = data["genre"]

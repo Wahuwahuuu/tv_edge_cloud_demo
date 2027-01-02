@@ -44,7 +44,7 @@ def software(targets):
         yield ROOT / "scripts/启动电视.command"
         for name in ("LocalSpeech.swift", "main.swift"):
             yield ROOT / "tv_demo/television/macos" / name
-    for name in ("prepare_tv_runtime.py", "prepare_tv_media.py", "build_tv_app.py"):
+    for name in ("prepare_tv_runtime.py", "compress_media.py", "build_tv_app.py"):
         yield ROOT / "scripts" / name
     for name in ("跨平台运行.md", "电视使用与开发.md", "电视直播.md", "助手联网.md", "节目来源.md"):
         yield ROOT / "docs" / name
@@ -130,15 +130,20 @@ def checked(path, root):
     return path
 
 
-def app_files(targets, description):
+def app_files(targets, description, *, revision="main"):
     files = {p.relative_to(ROOT).as_posix(): checked(p, ROOT) for p in software(targets)}
-    # The checkout's build and evaluation sections link to files we do not ship.
+    # Keep guides usable offline. Link source-only scripts and evaluations to the matching checkout.
+    source = f"https://github.com/Wahuwahuuu/tv-agent-lab/blob/{revision}/"
     for name, stop in (("跨平台运行.md", "## 从源码准备与验证"),
-                       ("电视使用与开发.md", "## 接入新的电视业务"), ("电视直播.md", None)):
+                       ("电视使用与开发.md", "## 接入新的电视业务"),
+                       ("电视直播.md", None), ("节目来源.md", None)):
         key = "docs/" + name
         text = files[key].read_text(encoding="utf-8")
         if stop:
             text = text.partition("\n" + stop)[0]
+        for local in ("评测与回放.md", "../scripts/prepare_tv_media.py", "../cases/tv_household/README.md"):
+            link = local[3:] if local.startswith("../") else "docs/" + local
+            text = text.replace("](" + local, "](" + source + link)
         files[key] = text.replace("(../README.md)", "(跨平台运行.md)").encode("utf-8")
     lines = ["SparkLabTV", "", description, "", "请先完整解压到可写目录。不要直接在压缩包里启动。"]
     for target in targets:

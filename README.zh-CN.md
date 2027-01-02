@@ -12,19 +12,19 @@ SparkLabTV 是一台运行在电脑上的模拟电视，用来开发和测试本
 
 ## 快速开始
 
-**[下载 v0.2.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.2.0)** · [发布说明](docs/releases/v0.2.0.md) · [下载旧版](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0)
+**[下载 v0.3.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.3.0)** · [发布说明](docs/releases/v0.3.0.md) · [下载旧版](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.2.0)
 
-每个平台包都包含 **Qwen3-0.6B**、llama.cpp、29 部节目和 14 个本地轮播频道。离线时也能看影片、用助手。收看网络直播和更新天气预报时需要联网。
+每个平台包都包含 **Qwen3-0.6B**、llama.cpp、完整演示片库和 14 个本地轮播频道。离线时也能看影片、用助手。收看网络直播和更新天气预报时需要联网。
 
-| 平台 | v0.2.0 压缩包 | 启动方式 |
+| 平台 | v0.3.0 压缩包 | 启动方式 |
 |---|---|---|
-| Windows 10/11 x64 | [SparkLabTV-v0.2.0-windows-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-windows-x64.zip) · 1.95 GiB | 双击 `Windows.cmd` |
-| macOS 13.3+，Apple 芯片 | [SparkLabTV-v0.2.0-macos-arm64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-macos-arm64.zip) · 1.91 GiB | 双击 `macOS.command` |
-| Linux x64，推荐 Ubuntu 24.04 | [SparkLabTV-v0.2.0-linux-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-linux-x64.zip) · 1.93 GiB | 执行 `sh Linux.sh` |
+| Windows 10/11 x64 | [SparkLabTV-v0.3.0-windows-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-windows-x64.zip) · 1.27 GiB | 双击 `Windows.cmd` |
+| macOS 13.3+，Apple 芯片 | [SparkLabTV-v0.3.0-macos-arm64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-macos-arm64.zip) · 1.23 GiB | 双击 `macOS.command` |
+| Linux x64，推荐 Ubuntu 24.04 | [SparkLabTV-v0.3.0-linux-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-linux-x64.zip) · 1.24 GiB | 执行 `sh Linux.sh` |
 
 解压后进入 `SparkLabTV` 文件夹，按上表启动。Windows 包已自带 Python，macOS 和 Linux 需要 Python 3.9 或更高版本。
 
-想把片库扩充到 54 部节目，可以下载三端通用的 [SparkLabTV-v0.2.0-media-extra.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-media-extra.zip)（1.54 GiB）。先退出电视，把解压出的 MP4、JPG 和 JSON 文件复制到 `outputs/television/media/`，再打开电视即可。
+**只下载上表中的一个 ZIP 即可。** 包内有 54 个视频，每个最长 3 分钟。《羊驼奇遇记》三集合并展示，片库共 52 张卡片。请解压到新目录，不要用旧版扩展包覆盖。做实验可[直接使用随包片库](docs/评测与回放.md#标准片库)。[校验下载](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SHA256SUMS.txt)
 
 ## 试试电视助手
 

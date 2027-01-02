@@ -12,19 +12,19 @@ SparkLabTV is a desktop TV simulator for building and testing local AI assistant
 
 ## Quick start
 
-**[Download v0.2.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.2.0)** · [Release notes](docs/releases/v0.2.0.md) · [Previous release](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.1.0)
+**[Download v0.3.0](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.3.0)** · [Release notes](docs/releases/v0.3.0.md) · [Previous release](https://github.com/Wahuwahuuu/tv-agent-lab/releases/tag/v0.2.0)
 
-Each desktop package includes **Qwen3-0.6B**, llama.cpp, 29 videos and 14 channels programmed from the local library. The assistant and local playback work offline. Live streams and weather updates need an internet connection.
+Each desktop package includes **Qwen3-0.6B**, llama.cpp, the full demo library and 14 channels programmed from the local library. The assistant and local playback work offline. Live streams and weather updates need an internet connection.
 
-| Platform | v0.2.0 ZIP | Launch |
+| Platform | v0.3.0 ZIP | Launch |
 |---|---|---|
-| Windows 10/11 x64 | [SparkLabTV-v0.2.0-windows-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-windows-x64.zip) · 1.95 GiB | Double-click `Windows.cmd` |
-| macOS 13.3+ on Apple silicon | [SparkLabTV-v0.2.0-macos-arm64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-macos-arm64.zip) · 1.91 GiB | Double-click `macOS.command` |
-| Linux x64 (Ubuntu 24.04) | [SparkLabTV-v0.2.0-linux-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-linux-x64.zip) · 1.93 GiB | Run `sh Linux.sh` |
+| Windows 10/11 x64 | [SparkLabTV-v0.3.0-windows-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-windows-x64.zip) · 1.27 GiB | Double-click `Windows.cmd` |
+| macOS 13.3+ on Apple silicon | [SparkLabTV-v0.3.0-macos-arm64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-macos-arm64.zip) · 1.23 GiB | Double-click `macOS.command` |
+| Linux x64 (Ubuntu 24.04) | [SparkLabTV-v0.3.0-linux-x64.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SparkLabTV-v0.3.0-linux-x64.zip) · 1.24 GiB | Run `sh Linux.sh` |
 
 Extract the ZIP, open the `SparkLabTV` folder and run the launcher for your platform. The Windows package includes Python. On macOS and Linux, you’ll need Python 3.9 or later.
 
-The optional [SparkLabTV-v0.2.0-media-extra.zip](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.2.0/SparkLabTV-v0.2.0-media-extra.zip) (1.54 GiB) adds 25 videos on any platform. Close the app, copy the extracted MP4, JPG and JSON files into `outputs/television/media/`, then reopen it.
+**Download just one ZIP.** It contains 54 videos of up to three minutes each. The three Caminandes episodes share a single card, giving 52 titles in the library. Extract into a new folder and keep the included media intact. [Use this library for evaluations](docs/评测与回放.md#标准片库) · [SHA-256 checksums](https://github.com/Wahuwahuuu/tv-agent-lab/releases/download/v0.3.0/SHA256SUMS.txt)
 
 ## Try the assistant
 

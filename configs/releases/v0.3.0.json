@@ -1,0 +1,8 @@
+{
+  "version": "v0.3.0",
+  "sha256": {
+    "windows-x64": "b261708b4d68813079a6e525eb7065668f69a5bc357314b0994360c33905ebae",
+    "linux-x64": "413815ec2ce78bb5fc5233982edc8f4d08a511895adcf561c1841fd3bd01d8f2",
+    "macos-arm64": "300de1ec2b6c5e0a6fdd74383469c8059310a45612b4464aabde60ca8d3bef3d"
+  }
+}

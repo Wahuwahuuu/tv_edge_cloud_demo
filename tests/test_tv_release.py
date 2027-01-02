@@ -14,11 +14,12 @@ from zipfile import ZipFile
 
 from scripts import build_live_tools, package_tv as package, prepare_tv_media, release_tv as release
 from tests import release_candidate
+from tv_demo.evaluation.library import catalog_for, catalog_id, durations
 from tv_demo.television.catalog import Catalog, LINEUP, PROGRAMMES
 from tv_demo.television.server import WEB_ASSETS
 
 
-VERSION = "v0.2.0-rc.1"
+VERSION = "v0.3.0-rc.1"
 DATA = "SparkLabTV/outputs/television/"
 
 
@@ -36,16 +37,19 @@ class ReleaseTests(unittest.TestCase):
         self.out = self.root / "releases"
         self.model = self.home / "models" / (release.MODEL + ".gguf")
         write(self.model)
-        sample = {".json": b'{"seconds": 15.0, "title":"private"}',
-                  ".mp4": b"0000ftypisom", ".jpg": b"\xff\xd8\xff"}
+        lengths = durations()
+        sample = {".mp4": b"0000ftypisom", ".jpg": b"\xff\xd8\xff"}
         for file, _ in package.media_files(self.home, PROGRAMMES):
-            write(file, sample[file.suffix])
+            if file.suffix == ".json":
+                write(file, json.dumps({"seconds": lengths[file.stem], "title": "private"}).encode())
+            else:
+                write(file, sample[file.suffix])
         for target in package.LAUNCHERS:
             for file, _ in package.runtime_files(self.home, target):
                 write(file)
         def native_build(app, arch, version):
             self.assertEqual(arch, "arm64")
-            self.assertEqual(version, "0.2.0")
+            self.assertEqual(version, "0.3.0")
             for rel in package.APP_FILES:
                 write(app / "Contents" / rel)
 
@@ -58,7 +62,7 @@ class ReleaseTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             return release.build(self.home, self.out, version, targets)
 
-    def test_assets_are_platform_specific_and_add_up_to_the_full_catalogue(self):
+    def test_every_platform_includes_the_complete_standard_catalogue(self):
         for extra in ("runtime/stations.json", "runtime/preferences.json", "logs/llama.log",
                       "media/personal.mp4", "models/personal.gguf", "bin/llama/personal.dylib",
                       "bin/windows-x64/python/personal.zip", "bin/windows-x64/python/personal.exe",
@@ -68,24 +72,21 @@ class ReleaseTests(unittest.TestCase):
         manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["version"], VERSION)
         digest_lines = (dest / "SHA256SUMS.txt").read_text().splitlines()
-        self.assertEqual(len(digest_lines), 6)
+        self.assertEqual(len(digest_lines), 5)
         for line in digest_lines:
             digest, file = line.split("  ")
             self.assertEqual(hashlib.sha256((dest / file).read_bytes()).hexdigest(), digest)
-        self.assertEqual({a["target"] for a in manifest["assets"]}, set(package.LAUNCHERS) | {"media-extra"})
+        self.assertEqual({a["target"] for a in manifest["assets"]}, set(package.LAUNCHERS))
         for asset in manifest["assets"]:
             path = dest / asset["file"]
             self.assertEqual(path.stat().st_size, asset["bytes"])
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), asset["sha256"])
             self.assertIn(VERSION, path.name)
-        with ZipFile(next(dest.glob("*-media-extra.zip"))) as extra:
-            self.assertEqual(set(extra.namelist()), {f"{release.EXTRA_DIR}/{key}.{suffix}"
-                             for key in release.EXTRA for suffix in ("mp4", "jpg", "json")})
-            extra.extractall(self.root)
-        starters = set(manifest["starter"])
-        self.assertFalse(starters.intersection(manifest["extra"]))
-        self.assertEqual(starters.union(manifest["extra"]), set(PROGRAMMES))
-        self.assertEqual((len(starters), len(manifest["extra"])), (29, 25))
+        self.assertEqual(len(list(dest.glob("*.zip"))), len(package.LAUNCHERS))
+        self.assertEqual(manifest["programmes"], sorted(PROGRAMMES))
+        self.assertEqual((manifest["works"], manifest["local_channels"]), (52, 14))
+        with catalog_for(None, True) as catalogue:
+            self.assertEqual(manifest["catalog_id"], catalog_id(catalogue))
         for target, (launcher, _, _) in package.LAUNCHERS.items():
             with self.subTest(target=target), ZipFile(next(dest.glob(f"*-{target}.zip"))) as app:
                 names = set(app.namelist())
@@ -105,11 +106,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertEqual("SparkLabTV/scripts/start-tv.sh" in names, target != "windows-x64")
                 self.assertEqual("SparkLabTV/scripts/启动电视.command" in names, target == "macos-arm64")
                 self.assertIn(DATA + f"models/{release.MODEL}.gguf", names)
-                self.assertFalse(any(any(x in s for x in ("personal", "preferences.json", "stations.json",
+                self.assertFalse(any(any(x in s for x in ("personal", "media_sensitive/", "preferences.json", "stations.json",
                                                            ".env", "logs/", "evaluation/", ".git/")) for s in names))
                 self.assertEqual({s for s in names if s.startswith(DATA + "media/")},
-                                 {DATA + f"media/{key}.{ext}" for key in starters for ext in ("mp4", "jpg", "json")})
-                self.assertEqual(json.loads(app.read(DATA + "media/spring.json")), {"seconds": 15.0})
+                                 {DATA + f"media/{key}.{ext}" for key in PROGRAMMES for ext in ("mp4", "jpg", "json")})
+                self.assertEqual(json.loads(app.read(DATA + "media/spring.json")), {"seconds": durations()["spring"]})
                 if target == "windows-x64":
                     self.assertIn(DATA + "bin/windows-x64/python/python.exe", names)
                     self.assertIn(DATA + "bin/windows-x64/optional/vc_redist.x64.exe", names)
@@ -123,14 +124,9 @@ class ReleaseTests(unittest.TestCase):
                         self.assertEqual(app.getinfo(entry).external_attr >> 16 & 0o777, 0o755)
                 app.extractall(self.root / target)
             media = self.root / target / DATA / "media"
-            base = Catalog(media)
-            self.assertEqual(set(base.channels), set(LINEUP))
-            self.assertTrue(all(len(row.lineup) >= 2 for row in base.channels.values()))
-            self.assertEqual({p.genre for p in base.items.values()}, {p[1] for p in PROGRAMMES.values()})
-            for p in (self.root / release.EXTRA_DIR).iterdir():
-                with (media / p.name).open("xb") as dst:
-                    dst.write(p.read_bytes())
             full = Catalog(media)
+            self.assertEqual(len(list(full.works())), 52)
+            self.assertEqual(full.series["caminandes"], ("lama", "lama2", "lama3"))
             self.assertEqual(set(full.items), set(PROGRAMMES))
             self.assertEqual({k: v.lineup for k, v in full.channels.items()}, LINEUP)
             self.assertTrue(all(p.seconds > 0 and p.cover for p in full.items.values()))
@@ -146,19 +142,19 @@ class ReleaseTests(unittest.TestCase):
     def test_stable_package_requires_source_and_omits_the_standalone_vc_installer(self):
         tools = self.prepare_live_files()
         with self.assertRaises(FileNotFoundError):
-            self.build(version="v0.2.0")
+            self.build(version="v0.3.0")
         source = tools / "source" / "source.tar.xz"
         write(source, b"wrong")
         digest = hashlib.sha256(b"official").hexdigest()
         with patch.object(build_live_tools, "SOURCES", {source.name: ("https://example.org", digest)}):
             with self.assertRaisesRegex(ValueError, "Wrong source archive"):
-                self.build(version="v0.2.0")
+                self.build(version="v0.3.0")
             write(source, b"official")
-            dest = self.build(version="v0.2.0")
+            dest = self.build(version="v0.3.0")
         readme = (dest / "RELEASE.md").read_text(encoding="utf-8")
         self.assertNotIn("候选包", readme)
         self.assertNotIn("尚未发布", readme)
-        self.assertIn("/releases/download/v0.2.0/", readme)
+        self.assertIn("/releases/download/v0.3.0/", readme)
         for topic in ("影院首页", "屏幕遥控器", "直播", "20 秒", "天气", "纯模型", "开发者模式", "播放器回执"):
             self.assertIn(topic, readme)
         for target in package.LAUNCHERS:
@@ -171,9 +167,8 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(digest, app.read(directory + "SOURCES.txt").decode())
                 self.assertEqual(app.read(directory + "LICENSE-FFmpeg.txt"), b"live")
                 self.assertEqual(app.read(directory + ("ffmpeg.exe" if target == "windows-x64" else "ffmpeg")), b"live")
-        with ZipFile(next(dest.glob("*-media-extra.zip"))) as extra:
-            self.assertEqual(len(extra.namelist()), 3 * len(release.EXTRA) + 1)
-            self.assertIn("Mixkit", extra.read(release.EXTRA_DIR + "/节目来源.md").decode())
+                self.assertIn("Mixkit", app.read("SparkLabTV/docs/节目来源.md").decode())
+                self.assertNotIn("media-extra", app.read("SparkLabTV/先读我.txt").decode())
 
     def test_rebuild_from_verified_public_assets_matches_candidate_bytes(self):
         tools = self.prepare_live_files()
@@ -181,15 +176,14 @@ class ReleaseTests(unittest.TestCase):
         digest = hashlib.sha256(b"source").hexdigest()
         target = "windows-x64"
         with patch.object(build_live_tools, "SOURCES", {"source.tar.xz": ("https://example.org", digest)}):
-            output = self.build([target], "v0.2.0")
+            output = self.build([target], "v0.3.0")
             inputs = json.loads((output / "manifest.json").read_text(encoding="utf-8"))["assets"]
             sums = {item["target"]: item["sha256"] for item in inputs}
             spec = self.root / "versions.json"
-            spec.write_text(json.dumps({"version": "v0.2.0", "resources": "v0.2.0",
-                                        "candidate_sha256": sums, "resource_sha256": sums}), encoding="utf-8")
+            spec.write_text(json.dumps({"version": "v0.3.0", "sha256": sums}), encoding="utf-8")
             with patch.object(release_candidate, "SPEC", spec), redirect_stdout(StringIO()):
                 release_candidate.rebuild(output, self.root / "verified", target)
-                write(next(output.glob("*-media-extra.zip")), b"corrupt")
+                write(next(output.glob(f"*-{target}.zip")), b"corrupt")
                 with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                     release_candidate.rebuild(output, self.root / "bad", target)
                 self.assertFalse((self.root / "bad").exists())
@@ -199,7 +193,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.build()
         dest = self.build(["linux-x64"])
-        self.assertEqual(len(list(dest.glob("*.zip"))), 2)
+        self.assertEqual(len(list(dest.glob("*.zip"))), 1)
         original = (dest / "SHA256SUMS.txt").read_bytes()
         with self.assertRaises(FileExistsError):
             self.build(["linux-x64"])
@@ -215,7 +209,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertFalse(self.out.exists())
 
     def test_bad_media_cannot_silently_break_a_channel(self):
-        for payload in (b"{}", b'{"seconds": 0}', b'{"seconds": true}', b'{"seconds": NaN}', b'[]'):
+        for payload in (b"{}", b'{"seconds": 0}', b'{"seconds": true}', b'{"seconds": NaN}', b'{"seconds": 999}', b'[]'):
             write(self.home / "media/earth.json", payload)
             with self.assertRaisesRegex(ValueError, "时长"):
                 self.build()
@@ -251,7 +245,7 @@ class ReleaseTests(unittest.TestCase):
         backing.rename(self.root / "private")
         backing.symlink_to(self.root / "private")
         with self.assertRaisesRegex(ValueError, "目录外"):
-            self.build(["macos-arm64"], "v0.2.0-rc.2")
+            self.build(["macos-arm64"], "v0.3.0-rc.2")
 
     def test_reels_require_local_clips_even_with_fetch(self):
         with patch("urllib.request.urlopen") as fetch:

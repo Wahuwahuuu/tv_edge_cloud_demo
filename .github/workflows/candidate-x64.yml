@@ -1,10 +1,7 @@
-name: SparkLabTV v0.2.0 pre-release checks
+name: SparkLabTV x64 release reproducibility
 
-# Check the local release set before creating a tag or uploading any ZIP.
-# The signed Apple Silicon package is checked on the Mac that built it.
+# Manually verify a tagged release against the checksums in the same checkout.
 on:
-  push:
-    branches: [codex/release-v0.2.0]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +9,6 @@ permissions:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/codex/release-v0.2.0'
     name: ${{ matrix.target }} · reproduce and run
     strategy:
       fail-fast: false
@@ -44,18 +40,21 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Run unit tests
-        run: python -B -m unittest discover -v
+      - name: Select the release for this checkout
+        run: |
+          version=$(python -B -c "import json; from tests.release_candidate import SPEC; print(json.loads(SPEC.read_text())['version'])" | tr -d '\r')
+          [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Get existing public media and runtimes
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.1.0 --dir inputs --pattern "*-$TARGET.zip" --pattern '*-media-extra.zip'
-      - name: Rebuild from this commit and match both ZIPs to the reviewed SHA-256 values
+          gh release download "$VERSION" --dir inputs --pattern "*-$TARGET.zip"
+      - name: Rebuild from this commit and match the published ZIP digest
         run: python -B -m tests.release_candidate "$TARGET" --inputs inputs --output candidate
       - name: Prepare a separate FFmpeg for generating the test signal and decoding the result
         run: python -B scripts/prepare_tv_runtime.py --target "$TARGET" --fetch --home fixtures
-      - name: Check the extracted launcher, local model, browser, codecs and extended catalogue
+      - name: Check the extracted launcher, local model, browser, codecs and complete catalogue
         run: |
-          python -B -m tests.platform_package --release candidate/v0.2.0 \
+          python -B -m tests.platform_package --release "candidate/$VERSION" \
             --test-model --test-browser --test-stream "fixtures/bin/$TARGET/${{ matrix.ffmpeg }}"

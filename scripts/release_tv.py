@@ -14,6 +14,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts import build_live_tools, build_tv_app, package_tv as package
+from tv_demo.evaluation.library import catalog_for, catalog_id, durations
 from tv_demo.television.catalog import LINEUP, PROGRAMMES
 from tv_demo.television.server import HOME, MODEL
 
@@ -21,16 +22,6 @@ from tv_demo.television.server import HOME, MODEL
 ASSET_LIMIT = 2 * 1024**3
 # https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/main/Qwen3-0.6B-Q8_0.gguf
 MODEL_SHA256 = "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031"
-# Fixed across platforms. Each local channel keeps a real next programme, and
-# every genre is present even when the optional media ZIP is never downloaded.
-STARTER = frozenset("""
-    shanghai china   hoops pitch    charge spring   reef earth dunes
-    pets lama        snow bike      stage keys      alps falls
-    london italy     wild rain      tea brunch      dream cosmos
-    wing glass       sunny sharks
-""".split())
-EXTRA = PROGRAMMES.keys() - STARTER
-EXTRA_DIR = "SparkLabTV-Media-Extra"
 REPO = "https://github.com/Wahuwahuuu/tv-agent-lab"
 
 
@@ -42,7 +33,7 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def media(home, keys):
+def media(home, keys, *, lengths=None):
     entries = {}
     for path, rel in package.media_files(home, keys):
         item = package.checked(path, home)
@@ -60,6 +51,8 @@ def media(home, keys):
             seconds = meta.get("seconds") if isinstance(meta, dict) else None
             if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
                 raise ValueError(f"节目时长无效 {path.name}")
+            if lengths is not None and round(seconds, 2) != lengths[path.stem]:
+                raise ValueError(f"节目时长与标准片库不符 {path.name}")
             item = json.dumps({"seconds": seconds}).encode()
         entries[rel.name] = item
     return entries
@@ -93,12 +86,11 @@ def live_files(tools, target):
     return files
 
 
-def platform_files(home, target, version, model, starter, work, live_tools=None):
+def platform_files(home, target, version, model, library, work, live_tools=None):
     notice = "候选包仅供本机审查。" if "-rc." in version else "第三方许可与节目来源见 docs 和各程序所在目录。"
-    description = (f"{version} · {target} · 含 {MODEL} 和 {len(STARTER)} 部节目。\r\n"
-                   f"可选片库为 SparkLabTV-{version}-media-extra.zip。将 {EXTRA_DIR} 中的 MP4、JPG 和 JSON 复制到 "
-                   f"{package.DATA}/media 后重启。请勿覆盖同名文件。{notice}")
-    entries = package.app_files([target], description)
+    description = (f"{version} · {target} · 含 {MODEL} 和完整演示片库。\r\n"
+                   f"{len(PROGRAMMES)} 个视频、{len(LINEUP)} 个本地轮播频道，解压即可离线使用。{notice}")
+    entries = package.app_files([target], description, revision=version if "-rc." not in version else "main")
     license_path = package.MODEL_LICENSE
     entries[license_path.as_posix()] = package.checked(package.ROOT / license_path, package.ROOT)
     if target == "macos-arm64":
@@ -115,25 +107,24 @@ def platform_files(home, target, version, model, starter, work, live_tools=None)
             continue
         entries[f"{package.DATA}/{rel.as_posix()}"] = package.checked(path, home)
     entries[f"{package.DATA}/models/{MODEL}.gguf"] = model
-    for name, item in starter.items():
+    for name, item in library.items():
         entries[f"{package.DATA}/media/{name}"] = item
     return entries
 
 
 def check_size(name, size):
     if size >= ASSET_LIMIT:
-        raise ValueError(f"{name} 达到或超过 2 GiB 限制，请调整片库拆分后重新构建")
+        raise ValueError(f"{name} 达到或超过 2 GiB 限制，请检查影片压缩和打包内容")
 
 
 def asset(directory, version, target, files):
-    prefix = EXTRA_DIR if target == "media-extra" else "SparkLabTV"
     path = directory / f"SparkLabTV-{version}-{target}.zip"
     # Fail early on large stored inputs, then enforce the limit on the actual ZIP.
     check_size(path.name, sum(item.stat().st_size for item in files.values()
                               if isinstance(item, Path) and item.suffix in (".mp4", ".gguf")))
     # Keep release bytes independent of the host zlib build. This lets each
     # x64 runner reproduce the exact unpublished ZIP from public inputs.
-    package.write_zip(path, files, prefix, store_all="-rc." not in version)
+    package.write_zip(path, files, store_all="-rc." not in version)
     size = path.stat().st_size
     check_size(path.name, size)
     with zipfile.ZipFile(path) as archive:
@@ -147,12 +138,14 @@ def asset(directory, version, target, files):
 
 def write_notes(directory, version, assets):
     instructions = {key: item[2] for key, item in package.LAUNCHERS.items()}
-    instructions["media-extra"] = f"三端通用，另加 {len(EXTRA)} 部节目"
+    with catalog_for(None, True) as catalog:
+        identifier = catalog_id(catalog)
+        works = len(list(catalog.works()))
     candidate = "-rc." in version
     def link(name):
         return f"`{name}`" if candidate else f"[{name}]({REPO}/releases/download/{version}/{name})"
 
-    title = "本机候选包" if candidate else "影院首页、屏幕遥控器与本机助手"
+    title = "本机候选包" if candidate else "完整演示片库与剧集播放"
     notice = ("这些文件仅供本机审查，尚未发布。" if candidate else
               f"各平台包内含节目来源、模型与软件许可，以及直播工具的对应源码和构建脚本。"
               f"[运行指南]({REPO}/blob/{version}/docs/跨平台运行.md) · "
@@ -163,7 +156,8 @@ def write_notes(directory, version, assets):
     notes = f"""# SparkLabTV {version} · {title}
 
 选一个适合你电脑的平台包，解压到新目录，打开 `SparkLabTV` 文件夹，按下表启动。
-每个平台包都带有 {MODEL}、推理引擎、FFmpeg、{len(STARTER)} 部节目和 {len(LINEUP)} 个本地轮播频道。
+每个平台包都带有 {MODEL}、推理引擎、FFmpeg、{len(PROGRAMMES)} 个演示视频和 {len(LINEUP)} 个本地轮播频道。
+影片最长 3 分钟，按作品展示为 {works} 张卡片。只需下载一个平台包，不用再下载扩展片库。
 
 | 文件 | 大小 | 用法 |
 |---|---:|---|
@@ -175,6 +169,8 @@ Linux x64 推荐 Ubuntu 24.04，Mac 需要 Apple 芯片及 macOS 13.3+，两者�
 
 ## 试试新版
 
+打开「片库 → 少儿 → 羊驼奇遇记 → 选集」，可以直接选第 1 至 3 集。回到首页后，选中封面可预览，按「播放」从上次的位置继续。想重看可在详情中选「从头播放」。
+
 等助手就绪后，按 `/` 输入「把音量调到18」，观察屏幕上的音量条。
 
 - **影院首页**　在首排移动焦点，主画面和助手看到的片名会一起变化。按 I 看详情，在第一张海报上按 ← 展开侧栏。
@@ -183,10 +179,11 @@ Linux x64 推荐 Ubuntu 24.04，Mac 需要 Apple 芯片及 macOS 13.3+，两者�
 - **问答与天气**　问「现在几点」读取本机时钟。查天气时先确认城市，城市搜索和预报会访问 Open-Meteo。普通问答可离线使用，留意「未联网核实」提示。联网范围见包内 `docs/助手联网.md`。
 - **电视助手**　「电视设置 → 开发者模式」提供两种纯模型策略。默认助手可分步处理，原始模型只决策一次。打开「操作记录」可查看模型选了什么、电视做了什么和播放器回执。
 
-## 可选的完整片库
+## 用同一份片库做实验
 
-退出电视，解压同版本的 `media-extra` 包。把 `{EXTRA_DIR}` 中的 MP4、JPG 和 JSON 文件复制到
-`SparkLabTV/{package.DATA}/media/`，保留原有文件。重新打开电视后，片库里就有 {len(PROGRAMMES)} 部节目了。
+在对应版本的[源码仓库]({REPO}/tree/{version})中运行 `commands` 或 `household`。用 `--media` 指向解压后的
+`SparkLabTV/{package.DATA}/media`，也可用 `--sample-catalog` 读取相同的标准元数据。标准片库标识为 `{identifier}`。
+评测入口和题库保留在源码仓库。个人影片放在 `SparkLabTV/media_sensitive/`，不覆盖内置影片。
 
 ## 相关资料
 
@@ -194,7 +191,8 @@ Linux x64 推荐 Ubuntu 24.04，Mac 需要 Apple 芯片及 macOS 13.3+，两者�
 """
     (directory / "RELEASE.md").write_text(notes, encoding="utf-8")
     manifest = {"version": version, "model": MODEL, "model_sha256": MODEL_SHA256,
-                "starter": sorted(STARTER), "extra": sorted(EXTRA), "assets": assets}
+                "programmes": sorted(PROGRAMMES), "works": works, "catalog_id": identifier,
+                "local_channels": len(LINEUP), "assets": assets}
     (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     checksums = [f"{a['sha256']}  {a['file']}" for a in assets]
     checksums.extend(f"{sha256(directory / name)}  {name}" for name in ("manifest.json", "RELEASE.md"))
@@ -203,30 +201,25 @@ Linux x64 推荐 Ubuntu 24.04，Mac 需要 Apple 芯片及 macOS 13.3+，两者�
 
 def build(home, output, version, targets, live_tools=None):
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version):
-        raise ValueError("版本格式应为 v0.2.0 或 v0.2.0-rc.1")
+        raise ValueError("版本格式应为 v0.3.0 或 v0.3.0-rc.1")
     dest = output / version
     if dest.exists() or dest.is_symlink():
         raise FileExistsError(f"保留已有目录 {dest}，请选择新的版本或输出目录")
-    if not STARTER < PROGRAMMES.keys() or any(len(STARTER.intersection(ids)) < 2 for ids in LINEUP.values()):
-        raise ValueError("请检查基础片库和轮播编排，每个频道至少应有两个节目")
-    if {PROGRAMMES[k][1] for k in STARTER} != {row[1] for row in PROGRAMMES.values()}:
-        raise ValueError("请检查基础片库，应覆盖全部节目分类")
+    if any(len(set(ids)) < 2 or not set(ids) <= PROGRAMMES.keys() for ids in LINEUP.values()):
+        raise ValueError("请检查轮播编排，每个频道至少应有两个有效节目")
     model = package.checked(home / "models" / (MODEL + ".gguf"), home)
     if sha256(model) != MODEL_SHA256:
         raise ValueError(f"{model.name} 与官方 Q8_0 权重的 SHA-256 不一致")
-    starter, extra = media(home, STARTER), media(home, EXTRA)
+    library = media(home, PROGRAMMES, lengths=durations())
     if "-rc." not in version:
         live_tools = live_tools or home / "release-tools"
-        credits = package.checked(package.ROOT / "docs/节目来源.md", package.ROOT).read_text(encoding="utf-8")
-        extra["节目来源.md"] = ("# SparkLabTV · 节目来源\n\n" + credits[credits.index("## 完整影片"):]).encode()
     output.mkdir(parents=True, exist_ok=True)
     # Move the set into view only when every input, ZIP and checksum is ready.
     with TemporaryDirectory(dir=output) as work:
-        platforms = {t: platform_files(home, t, version, model, starter, Path(work), live_tools) for t in targets}
+        platforms = {t: platform_files(home, t, version, model, library, Path(work), live_tools) for t in targets}
         stage = Path(work) / version
         stage.mkdir()
         assets = [asset(stage, version, t, entries) for t, entries in platforms.items()]
-        assets.append(asset(stage, version, "media-extra", extra))
         write_notes(stage, version, assets)
         stage.rename(dest)
     return dest
@@ -234,11 +227,11 @@ def build(home, output, version, targets, live_tools=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True, help="版本号，如 v0.2.0 或 v0.2.0-rc.1")
+    parser.add_argument("--version", required=True, help="版本号，如 v0.3.0 或 v0.3.0-rc.1")
     parser.add_argument("--home", type=Path, default=HOME, help="已备齐模型、影片及运行文件的数据目录")
     parser.add_argument("--out-dir", type=Path, help="版本目录的父目录，默认为 <home>/releases")
     parser.add_argument("--live-tools", type=Path, help="含 source 和 runtime 的直播工具目录，正式版默认 <home>/release-tools")
-    parser.add_argument("--target", choices=package.LAUNCHERS, help="只构建一个平台及通用扩展包，默认三端")
+    parser.add_argument("--target", choices=package.LAUNCHERS, help="只构建一个含完整片库的平台包，默认三端")
     args = parser.parse_args()
     if args.target in (None, "macos-arm64") and sys.platform != "darwin":
         parser.error("构建 Mac 原生窗口需要 macOS 和 Swift。其他系统可用 --target 选择单个平台。")

@@ -325,11 +325,11 @@ class LibraryTests(LocalFiles):
 
 
 class AssistantTests(LocalFiles):
-    def respond(self, env, query, *choices, scope='auto'):
+    def respond(self, env, query, *choices):
         replies = [{'choices':[{'message':{'content':json.dumps(c,ensure_ascii=False)}}]}
                    for c in choices]
         with patch.object(env.agent, '_request', side_effect=replies) as send:
-            result = env.converse({'text':query, 'scope':scope})
+            result = env.converse({'text':query})
             self.assertEqual(send.call_count, len(choices))
             for call in send.call_args_list:
                 self.assertEqual(call.args[1]['response_format']['type'], 'json_schema')
@@ -358,8 +358,8 @@ class AssistantTests(LocalFiles):
         self.add('电影/山海漫游.mp4')
         env = TVEnvironment(Television(Catalog(self.media), clock=lambda: 100))
         def watch(title):
-            return self.respond(env, '一个与片名无关的请求', {'类别':'其他'},
-                                {'操作':'播放','功能':'播放','参数':title}, scope='tv')
+            return self.respond(env, '一个与片名无关的请求', {'类别':'其他'}, {'意图':'播放'},
+                                {'操作':'播放','功能':'播放','参数':title})
         self.assertEqual(watch('奇遇')['trace']['tool']['args'], {'series':'山海奇遇'})
         before = env.state()
         ambiguous = watch('山海')
@@ -369,30 +369,41 @@ class AssistantTests(LocalFiles):
         self.assertTrue(watch('漫游')['ok'])
         self.assertEqual(env.tv.catalog.items[env.tv.movie].title, '山海漫游')
 
-    def test_pure_model_selects_episode_and_parameters_in_both_scopes(self):
-        for scope in ('tv', 'auto'):
-            tv = Television(self.shows(), clock=lambda:0)
-            env = TVEnvironment(tv, LocalAgent(None))
-            # Deliberately contradict the text. Only the output is bound.
-            result = self.respond(env, '播放北方第一集', {'类别':'剧集'}, {'集数':'有'},
-                                  {'剧名':'江南', '选集':'第二季第5集'}, scope=scope)
-            self.assertEqual(result['trace']['tool'], {'name':'watch','args':{
-                'series':'江南','season':2,'episode':5}})
-            self.assertEqual(tv.catalog.items[tv.movie].episode, 5)
-            first = tv.movie
-            env.checkpoint(dict(serial=tv.media_serial,id=first,position=42))
-            switched = self.respond(env, '下一集', {'类别':'上下集'}, {'集数':'无'},
-                                    {'操作':'上一集'}, scope=scope)
-            self.assertEqual(switched['trace']['tool'], {'name':'watch','args':{'step':-1}})
-            self.assertEqual(tv.catalog.items[tv.movie].episode, 1)
-            self.respond(env, '看上次那部', {'类别':'剧集'}, {'集数':'有'},
-                         {'剧名':'当前剧','选集':'第五集'}, scope=scope)
-            self.assertEqual(tv.movie, first)
-            env.remote(dict(name='watch',args={'series':'北方'}))
-            self.respond(env, '接着看江南', {'类别':'剧集'}, {'集数':'无'},
-                         {'类型':'按剧名续播'}, {'剧名':'江南'}, scope=scope)
-            self.assertEqual(tv.movie, first)
-            self.assertEqual(tv.offset, 42)
+    def test_raw_does_not_classify_even_with_series_and_personal_media(self):
+        tv = Television(self.shows(), clock=lambda: 0)
+        env = TVEnvironment(tv)
+        env.configure({"strategy": "raw"})
+        request = {"name": "watch", "args": {"series": "江南", "season": 2, "episode": 5}}
+        with patch("tv_demo.television.policies.plan_series", side_effect=AssertionError):
+            result = self.respond(env, "播放北方第一集", request)
+        self.assertEqual(result["trace"]["tool"], request)
+        self.assertEqual(result["trace"]["model_calls"], 1)
+        self.assertNotIn("江南", result["trace"]["inference"][0]["messages"][0]["content"])
+        self.assertEqual(tv.catalog.items[tv.movie].episode, 5)
+
+    def test_app_selects_episode_and_parameters(self):
+        tv = Television(self.shows(), clock=lambda:0)
+        env = TVEnvironment(tv, LocalAgent(None))
+        # Deliberately contradict the text. Only the output is bound.
+        result = self.respond(env, '播放北方第一集', {'类别':'剧集'}, {'集数':'有'},
+                              {'剧名':'江南', '选集':'第二季第5集'})
+        self.assertEqual(result['trace']['tool'], {'name':'watch','args':{
+            'series':'江南','season':2,'episode':5}})
+        self.assertEqual(tv.catalog.items[tv.movie].episode, 5)
+        first = tv.movie
+        env.checkpoint(dict(serial=tv.media_serial,id=first,position=42))
+        switched = self.respond(env, '下一集', {'类别':'上下集'}, {'集数':'无'},
+                                {'操作':'上一集'})
+        self.assertEqual(switched['trace']['tool'], {'name':'watch','args':{'step':-1}})
+        self.assertEqual(tv.catalog.items[tv.movie].episode, 1)
+        self.respond(env, '看上次那部', {'类别':'剧集'}, {'集数':'有'},
+                     {'剧名':'当前剧','选集':'第五集'})
+        self.assertEqual(tv.movie, first)
+        env.remote(dict(name='watch',args={'series':'北方'}))
+        self.respond(env, '接着看江南', {'类别':'剧集'}, {'集数':'无'},
+                     {'类型':'按剧名续播'}, {'剧名':'江南'})
+        self.assertEqual(tv.movie, first)
+        self.assertEqual(tv.offset, 42)
 
     def test_explicit_series_survives_focus_refresh_but_not_a_remote_switch(self):
         tv = Television(self.shows(), clock=lambda:0)
@@ -408,7 +419,7 @@ class AssistantTests(LocalFiles):
             env.focus({'id':other})
             return proposal
 
-        with patch('tv_demo.television.session.plan_series', side_effect=focus_update):
+        with patch('tv_demo.television.policies.plan_series', side_effect=focus_update):
             result = env.converse({'text':'接着看江南'})
         self.assertTrue(result['ok'], result['trace']['reply'])
         self.assertEqual((tv.movie, tv.offset), (key, 42))
@@ -417,7 +428,7 @@ class AssistantTests(LocalFiles):
             env.remote(dict(name='watch', args={'id':other}))
             return proposal
 
-        with patch('tv_demo.television.session.plan_series', side_effect=switch):
+        with patch('tv_demo.television.policies.plan_series', side_effect=switch):
             result = env.converse({'text':'接着看江南'})
         self.assertEqual(result['trace']['result'], 'stale')
         self.assertEqual(tv.movie, other)
@@ -433,12 +444,12 @@ class AssistantTests(LocalFiles):
             self.assertFalse(result['ok'])
             self.assertEqual(before, tv.state())
 
-    def test_no_series_uses_original_menu_and_one_control_call(self):
+    def test_app_uses_the_same_router_without_series(self):
         self.add('电影/夏夜.mp4')
         env = TVEnvironment(Television(Catalog(self.media)))
-        result = self.respond(env, '播放夏夜', {'操作':'播放','功能':'播放','参数':'夏夜'}, scope='tv')
+        result = self.respond(env, '播放夏夜', {'类别':'其他'}, {'意图':'播放'}, {'操作':'播放','功能':'播放','参数':'夏夜'})
         self.assertTrue(result['ok'])
-        self.assertNotIn('series_decisions', result['trace'])
+        self.assertEqual(result['trace']['model_calls'], 3)
         self.assertEqual(env.tv.catalog.items[env.tv.movie].title, '夏夜')
 
 

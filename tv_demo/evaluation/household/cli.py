@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
 from contextlib import contextmanager
 from copy import copy
 import json
@@ -11,13 +10,13 @@ from tempfile import TemporaryDirectory
 import time
 
 from tv_demo.evaluation.tv_commands import Catalog, HOME, MODEL, STATIONS
-from tv_demo.television.agent import PURE
+from tv_demo.television.policies import add_policy_args
 from tv_demo.television.observation import HISTORY, VIEWS
-from .capture import arms, collect
+from .capture import collect
 from .inference import endpoint
 from .metrics import summarize
 from .replay import prepare, recordings, score
-from .report import write_comparison, write_report
+from .report import write_report
 from .scenarios import DATA, PARTS, load
 
 
@@ -43,19 +42,8 @@ def run(args):
         episodes = load(args.part, args.only, massive=args.massive)
     base = args.replay or args.out_dir
     raw = recordings(episodes, base) if args.replay else {}
-    report_dir = "report"
-    if raw:
-        first = next(iter(raw.values()))
-        saved = first.get("scope", "tv")
-        if any(isinstance(r.get(field), dict) and r[field].keys() - {PURE}
-               for r in raw.values() for field in arms(saved).values()):
-            print("旧多模式轨迹仅读取纯模型记录，其余记录不参与统计。")
-            report_dir = "report_pure"
-        if args.scope and args.scope != saved:
-            raise ValueError(f"采集入口为 {saved}，回放请省略 --scope 或使用原入口")
-        args.scope = saved
-        if not args.media and (first.get("experiment") or {}).get("sample_catalog"):
-            args.sample_catalog = True
+    if raw and not args.media:
+        args.sample_catalog = next(iter(raw.values()))["experiment"]["sample_catalog"]
     with catalog_for(args.media or HOME / "media", args.sample_catalog) as catalog:
         refs = prepare(episodes, catalog)
         if args.validate_only:
@@ -63,34 +51,28 @@ def run(args):
             print(f"校验通过，{len(refs)} 个场景，{sum(map(len, refs.values()))} 轮，"
                   f"{steps} 个参考步骤，未调用模型。")
             return
-        added = Counter()
+        added = 0
         if not args.replay and not args.device_only:
             for part in args.part:
                 subset = [e for e in episodes if e["part"] == part]
                 if subset:
                     options = copy(args)
                     options.out_dir = base / part
-                    collect(subset, catalog, options, added=added)
+                    added += collect(subset, catalog, options)
             raw = recordings(episodes, base)
-        output = (args.out_dir if args.replay else None) or base / report_dir
-        results = {}
-        scopes = arms(args.scope) if raw else ("device",)
-        for scope in scopes:
-            rows, model = score(episodes, catalog, refs, raw=raw, scope=scope, verify_device=args.verify_device)
-            meta = summarize(rows, model, catalog)
-            meta.update(sample_catalog=args.sample_catalog, replay=bool(args.replay), scope=scope,
-                        split="held_out" if args.cases else "development",
-                        subset=bool(args.only), new_calls=added[scope])
-            if raw:
-                meta["experiment"] = next(iter(raw.values())).get("experiment")
-                meta["captured_calls"] = meta["overall"][PURE]["calls"]
-            if args.verify_device:
-                meta["verified_device_turns"] = len(rows)
-            results[scope] = (meta, rows)
-        for scope, (meta, rows) in results.items():
-            write_report(output / scope if len(scopes) > 1 else output, meta, rows, catalog)
-        if len(results) == 2:
-            return write_comparison(output, results)
+        output = (args.out_dir if args.replay else None) or base / "report"
+        rows, model = score(episodes, catalog, refs, raw=raw, verify_device=args.verify_device)
+        meta = summarize(rows, model, catalog)
+        meta.update(sample_catalog=args.sample_catalog, replay=bool(args.replay),
+                    split="held_out" if args.cases else "development",
+                    subset=bool(args.only), new_calls=added, strategy="device", protocol="device-v1")
+        if raw:
+            record = next(iter(raw.values()))
+            meta.update({k: record[k] for k in ("strategy", "protocol", "experiment")})
+            meta["captured_calls"] = meta["overall"]["calls"]
+        if args.verify_device:
+            meta["verified_device_turns"] = len(rows)
+        write_report(output, meta, rows, catalog)
         return meta
 
 
@@ -106,9 +88,7 @@ def main(argv=None):
     mode.add_argument("--replay", type=Path, help="从采集根目录读原始记录，离线重判，不发模型请求")
     mode.add_argument("--resume", action="store_true", help="复用指定输出目录，跳过已完整记录的场景")
     p.add_argument("--verify-device", action="store_true", help="回放已执行动作并逐轮核对设备状态，配合 --replay")
-    p.add_argument("--scope", choices=("tv", "auto", "both"),
-                   help="tv 仅控屏（默认），auto 执行 App 默认分流，both 对同一场景配对。回放自动识别")
-    p.add_argument("--adapter", help="本地可信的 模块:工厂函数，给每段会话注入 assistant 或 adapters")
+    add_policy_args(p, "raw")
     p.add_argument("--observation", choices=VIEWS, default="legacy", help="采集时的助手观测方式")
     p.add_argument("--history", choices=HISTORY, default="clarify", help="采集时的助手历史设置")
     catalog = p.add_mutually_exclusive_group()
@@ -123,8 +103,6 @@ def main(argv=None):
     p.add_argument("--engine", type=Path)
     p.add_argument("--model", default=MODEL)
     args = p.parse_args(argv)
-    if not args.replay:
-        args.scope = args.scope or "tv"
     if args.connect_port is not None and not 1 <= args.connect_port <= 65535:
         p.error("端口号无效")
     if args.api_key_env and (not args.api_base or not args.api_key_env.isidentifier()):

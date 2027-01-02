@@ -83,7 +83,7 @@ def build_macos(app, arch, version="0.2.0", *, local_revision=None):
         "NSSpeechRecognitionUsageDescription": "仅用本机中文识别将语音转换为电视指令。",
     }
     if local:
-        info.update(CFBundleIdentifier="local.sparklabtv.interaction", CFBundleVersion="10",
+        info.update(CFBundleIdentifier="local.sparklabtv.interaction", CFBundleVersion="11",
                     SparkLabTVRevision=local_revision)
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     icon(resources / "Television.icns")

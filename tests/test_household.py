@@ -15,7 +15,9 @@ from tv_demo.evaluation.household.replay import prepare, score
 from tv_demo.evaluation.household.scenarios import DATA, PARTS, fixture, lines, load, turns
 from tv_demo.evaluation.tv_commands import remote
 from tv_demo.television.agent import InvalidPlan
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client
+from tv_demo.television.policies import AppPolicy, InputProfile
 
 
 def choice(feature, operation, value=""):
@@ -39,7 +41,7 @@ class HouseholdTests(unittest.TestCase):
         return next(e for e in self.cases if e["case"]["id"] == cid)
 
     def device_trial(self, name, args, scene="READ002"):
-        s = Session(fixture(self.catalog, self.episode(scene)["scene"]), None)
+        s = TVEnvironment(fixture(self.catalog, self.episode(scene)["scene"]), None)
         before = s.state()
         tr = remote(s, [name, args])["trace"]
         return {"trace": tr, "before": before, "after": s.state()}
@@ -48,7 +50,7 @@ class HouseholdTests(unittest.TestCase):
         return assess(goal, rec, self.catalog, rec["after"])
 
     def test_reference_and_coverage_all_without_model(self):
-        with patch.object(Session, "converse", side_effect=AssertionError):
+        with patch.object(TVEnvironment, "converse", side_effect=AssertionError):
             refs = prepare(self.cases, self.catalog)
             rows, model = score(self.cases, self.catalog, refs)
         self.assertIsNone(model)
@@ -132,43 +134,43 @@ class HouseholdTests(unittest.TestCase):
 
     def test_history_is_real_even_after_a_mistake(self):
         ep = self.episode("DIA001")
-        model = Mock(model="unit")
-        model.propose.side_effect = [choice("播放", "播放", "大雄兔"),
+        model = app_client(model="unit")
+        model.control.side_effect = [choice("播放", "播放", "大雄兔"),
                                      choice("播放", "播放", "春之谷"),
                                      choice("播放", "播放", "珊瑚海")]
         tv = fixture(self.catalog, ep["scene"])
-        trials = capture.conversation(ep, tv, model)
+        trials = capture.conversation(ep, tv, model, InputProfile(), AppPolicy())
         self.assertEqual(trials[1]["before"]["playing"]["id"], "bunny")
         self.assertEqual(trials[2]["before"]["playing"]["id"], "spring")
         self.assertEqual(tv.state()["page"], "home")
-        self.assertEqual(model.propose.call_count, len(turns(ep["case"])))
-        self.assertEqual([args.args[0] for args in model.propose.call_args_list],
+        self.assertEqual(model.control.call_count, len(turns(ep["case"])))
+        self.assertEqual([args.args[0] for args in model.control.call_args_list],
                          [t["text"] for t in turns(ep["case"])])
 
     def test_valid_but_wrong_model_action_is_counted_without_a_second_run(self):
         ep = self.episode("PAIR002")
-        agent = Mock(model="unit")
-        agent.propose.return_value = choice("音量", "设为", "17")
+        agent = app_client(model="unit")
+        agent.control.return_value = choice("音量", "设为", "17")
         tv = fixture(self.catalog, ep["scene"])
-        rec, = capture.conversation(ep, tv, agent)
+        rec, = capture.conversation(ep, tv, agent, InputProfile(), AppPolicy())
         self.assertEqual(rec["after"]["volume"], 17)
         self.assertEqual(tv.state(), rec["before"])
         verdict = self.check(ep["case"]["goal"], rec)
         self.assertFalse(verdict["passed"])
         self.assertTrue(verdict["wrote"])
         self.assertNotIn("without_veto", rec)
-        agent.propose.assert_called_once()
+        agent.control.assert_called_once()
 
     def test_end_to_end_resume_and_offline_replay(self):
         base = self.tmp / "collection"
-        agent = Mock(model="unit")
-        agent.propose.return_value = choice("播放", "播放", "动画片")
-        options = ["--sample-catalog", "--only", "GEN001", "--model", "unit"]
+        agent = app_client(model="unit")
+        agent.control.return_value = choice("播放", "播放", "动画片")
+        options = ["--strategy", "app", "--sample-catalog", "--only", "GEN001", "--model", "unit"]
         with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
             cli.main(options + ["--out-dir", str(base)])
-        self.assertEqual(agent.propose.call_count, 5)
+        self.assertEqual(agent.control.call_count, 5)
         path = base / "daily" / "raw.jsonl"
-        self.assertTrue(all(set(r["modes"]) == {"pure"} for r in lines(path)))
+        self.assertTrue(all(r["strategy"] == "app" and r["model_calls"] == 3 for r in lines(path)))
         initial = path.read_bytes()
         out = self.tmp / "review"
         with patch.object(capture, "running_model", side_effect=AssertionError), \
@@ -179,14 +181,14 @@ class HouseholdTests(unittest.TestCase):
         data = json.loads((out / "summary.json").read_text())
         self.assertEqual(data["new_calls"], 0)
         self.assertEqual(data["verified_device_turns"], 5)
-        self.assertEqual(data["parts"]["daily"]["modes"]["pure"]["multi_start"], {"passed": 1, "total": 1})
+        self.assertEqual(data["parts"]["daily"]["metrics"]["multi_start"], {"passed": 1, "total": 1})
         self.assertEqual(len(list(lines(out / "turns.jsonl"))), 5)
         with (out / "逐题结果.csv").open(encoding="utf-8-sig") as f:
             table = list(csv.DictReader(f))
         self.assertEqual(len(table), 5)
         self.assertFalse(any("规则" in col or "拦截" in col for col in table[0]))
-        self.assertEqual(json.loads(table[0]["纯模型 · 实际上文"]), [])
-        self.assertEqual(json.loads(table[0]["纯模型 · 工具回执"])["code"], "opening")
+        self.assertEqual(json.loads(table[0]["实际上文"]), [])
+        self.assertEqual(json.loads(table[0]["工具回执"])["code"], "opening")
         self.assertNotIn("__REPORT_JSON__", (out / "家庭电视指令评测.html").read_text())
         path.write_bytes(initial.splitlines(keepends=True)[0])
         with self.assertRaisesRegex(ValueError, "缺少"):
@@ -194,14 +196,14 @@ class HouseholdTests(unittest.TestCase):
 
     def test_device_replay_detects_divergence_and_keeps_captured_profile(self):
         base = self.tmp / "session"
-        agent = Mock(model="unit")
-        agent.propose.return_value = choice("音量", "设为", "22")
-        options = ["--sample-catalog", "--only", "DIA001", "--model", "unit"]
+        agent = app_client(model="unit")
+        agent.control.return_value = choice("音量", "设为", "22")
+        options = ["--strategy", "app", "--sample-catalog", "--only", "DIA001", "--model", "unit"]
         with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
             cli.main(options + ["--out-dir", str(base), "--observation", "full", "--history", "user"])
         path = base / "dialogs" / "raw.jsonl"
         record = next(lines(path))
-        steps = record["modes"]["pure"]
+        steps = record["turns"]
         user = steps[0]["trace"]["query"]
         self.assertEqual(steps[1]["trace"]["input_history"], [{"role": "user", "content": user}])
         self.assertIn("音量=22", steps[1]["trace"]["observation"])
@@ -234,7 +236,7 @@ class HouseholdTests(unittest.TestCase):
         rows, _ = score(es, self.catalog, prepare(es, self.catalog))
         for i, row in enumerate(rows):
             passed = i in (0, 1, 3, 6)
-            row["modes"]["pure"] = dict(passed=passed, result="done", stage="device", reason="" if passed else "不符",
+            row["evaluation"] = dict(passed=passed, result="done", stage="device", reason="" if passed else "不符",
                                         ms=10, calls=1, partial=False, write_call=True, wrote=True,
                                         changed=True, ui=False)
         results = part_report(rows)
@@ -245,15 +247,15 @@ class HouseholdTests(unittest.TestCase):
 
     def test_broken_output_is_recorded_with_no_credit_and_next_case_still_runs(self):
         bad = '{"参数":"</script>未结束'
-        agent = Mock(model="unit")
-        agent.propose.side_effect = [InvalidPlan(bad), choice("音量", "设为", "17")]
+        agent = app_client(model="unit")
+        agent.control.side_effect = [InvalidPlan(bad), choice("音量", "设为", "17")]
         with patch.object(capture, "running_model", return_value=nullcontext(agent)), redirect_stdout(StringIO()):
-            cli.main(["--sample-catalog", "--part", "daily", "--only", "GAP007", "PAIR001",
+            cli.main(["--strategy", "app", "--sample-catalog", "--part", "daily", "--only", "GAP007", "PAIR001",
                       "--model", "unit", "--out-dir", str(self.tmp)])
         path = self.tmp / "report"
         first, second = list(lines(path / "turns.jsonl"))
-        for v in first["modes"].values():
-            self.assertEqual(v["invalid_output"], bad)
-            self.assertFalse(v["passed"] or v["wrote"] or v["changed"])
-        self.assertTrue(second["modes"]["pure"]["passed"])
+        v = first["evaluation"]
+        self.assertEqual(v["invalid_output"], bad)
+        self.assertFalse(v["passed"] or v["wrote"] or v["changed"])
+        self.assertTrue(second["evaluation"]["passed"])
         self.assertNotIn("</script>未结束", (path / "家庭电视指令评测.html").read_text(encoding="utf-8"))

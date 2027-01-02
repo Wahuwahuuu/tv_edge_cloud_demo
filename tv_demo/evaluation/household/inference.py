@@ -1,12 +1,9 @@
-"""Batch-only transport and per-completion measurements. Never used by the TV app."""
+"""Batch-only transport. Never used by the TV app."""
 from __future__ import annotations
 
-from contextlib import contextmanager
 import http.client
-from importlib import import_module
 import json
 import os
-import time
 from urllib.parse import urlsplit
 
 from tv_demo.television.agent import LocalAgent, ModelUnavailable
@@ -71,23 +68,7 @@ class ApiAgent(LocalAgent):
             conn.close()
 
 
-def factory(spec):
-    """Only explicitly selected local Python code is loaded, never data from replay."""
-    if not spec:
-        return None
-    module, _, name = spec.partition(":")
-    if not module or not name.isidentifier():
-        raise ValueError("--adapter 应为 模块名:工厂函数")
-    try:
-        fn = getattr(import_module(module), name)
-    except (ImportError, AttributeError):
-        raise ValueError("找不到指定的实验适配器") from None
-    if not callable(fn):
-        raise ValueError("实验适配器工厂不可调用")
-    return fn
-
-
-def config(args):
+def config(args, policy):
     base = getattr(args, "api_base", None)
     if base:
         url = endpoint(base)
@@ -99,56 +80,5 @@ def config(args):
         backend = {"type": "local", "weights": args.weights.name,
                    "engine": args.engine.name if args.engine else "llama-server"}
     return dict(backend=backend, model=args.model, adapter=getattr(args, "adapter", None),
-                scope=args.scope, observation=args.observation, history=args.history,
+                strategy=policy.name, protocol=policy.protocol, observation=args.observation, history=args.history,
                 sample_catalog=args.sample_catalog)
-
-
-def _step(data):
-    schema = data.get("response_format", {}).get("json_schema", {})
-    if schema.get("name") == "tv_action":
-        return "planner"
-    fields = schema.get("schema", {}).get("properties", {})
-    return next(iter(fields), schema.get("name", "answer"))
-
-
-@contextmanager
-def measure(agent):
-    """Observe the private batch agent, including routing, control plans and free answers."""
-    calls = []
-    original = vars(agent).get("_request")
-    if original is None and not hasattr(type(agent), "_request"):
-        # Planner-only clients have no HTTP interface to measure.
-        yield calls
-        return
-    request = agent._request
-
-    def observed(path, data=None, **options):
-        if not data or path != "/v1/chat/completions":
-            return request(path, data, **options)
-        call = {"step": _step(data), "messages": data["messages"],
-                "sampling": {k: data[k] for k in ("temperature", "seed", "max_tokens") if k in data}}
-        calls.append(call)
-        start = time.perf_counter()
-        try:
-            result = request(path, data, **options)
-        finally:
-            call["ms"] = round((time.perf_counter() - start) * 1000, 2)
-        usage = result.get("usage") or {}
-        for key in ("prompt_tokens", "completion_tokens"):
-            n = usage.get(key) if isinstance(usage, dict) else None
-            call[key] = n if type(n) is int and n >= 0 else None
-        try:
-            choice = result["choices"][0]
-            call.update(content=choice["message"]["content"], finish_reason=choice.get("finish_reason"))
-        except (IndexError, KeyError, TypeError):
-            call["invalid_response"] = True
-        return result
-
-    agent._request = observed
-    try:
-        yield calls
-    finally:
-        if original is None:
-            del agent._request
-        else:
-            agent._request = original

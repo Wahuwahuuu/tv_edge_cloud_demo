@@ -12,7 +12,8 @@ from tv_demo.television.broadcasts import STATIONS, with_local_stations
 from tv_demo.television.catalog import LINEUP, PLAYLIST_KEYS, Catalog
 from tv_demo.television.device import Command, Television, Unavailable
 from tv_demo.television.server import new_server
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client
 
 
 class BroadcastTests(unittest.TestCase):
@@ -28,8 +29,8 @@ class BroadcastTests(unittest.TestCase):
         self.time = 100.0
         self.tv = Television(self.catalog, self.prefs, lambda: self.time)
         self.tv.tuner.seed(35)
-        self.agent = Mock(model="controlled-response")
-        self.session = Session(self.tv, self.agent)
+        self.agent = app_client(model="controlled-response")
+        self.session = TVEnvironment(self.tv, self.agent)
 
     def remote(self, name, **args):
         return self.session.remote(dict(name=name, args=args))["state"]["playing"]
@@ -97,15 +98,15 @@ class BroadcastTests(unittest.TestCase):
             self.assertIsNone(self.catalog.channel("请切换到" + channel.name))
 
     def test_named_tune_replays_bound_station_without_inference(self):
-        self.agent.propose.return_value = {"plan": {"功能": "频道", "操作": "切换", "参数": "25号频道"}}
+        self.agent.control.return_value = {"plan": {"功能": "频道", "操作": "切换", "参数": "25号频道"}}
         initial = self.session.snapshot()
         entry = self.session.converse({"text": "换到25台"})["trace"]
-        trial = Session.replay(initial, [entry])
+        trial = TVEnvironment.replay(initial, [entry])
         self.assertEqual(trial.state()["playing"]["station"], "gstv")
         self.assertEqual(self.session.state(), trial.state())
         self.assertEqual(trial.events[0]["model_calls"], 0)
         self.assertNotIn("reception", trial.events[0])
-        self.agent.propose.assert_called_once()
+        self.agent.control.assert_called_once()
 
     def test_only_new_random_connections_can_try_two_other_channels(self):
         p = self.remote("play_live")
@@ -195,7 +196,7 @@ class BroadcastTests(unittest.TestCase):
         self.assertEqual(self.tv.mode, "vod")
 
     def test_pure_model_cannot_fabricate_reception(self):
-        self.agent.propose.return_value = {"plan": {"功能": "直播", "操作": "打开直播", "参数": ""}}
+        self.agent.control.return_value = {"plan": {"功能": "直播", "操作": "打开直播", "参数": ""}}
         r = self.session.converse({"text": "随便打开一个直播"})
         self.assertEqual(r["trace"]["tool"]["name"], "play_live")
         self.assertNotIn("直播中", r["reply"])
@@ -203,7 +204,7 @@ class BroadcastTests(unittest.TestCase):
         self.report(r["state"]["playing"])
         self.assertEqual(self.session.events[0]["receipt"]["code"], "playing")
         for action in ("打开", "播放", "切换"):
-            self.agent.propose.return_value = {"plan": {"功能": "频道", "操作": action, "参数": "甘肃卫视"}}
+            self.agent.control.return_value = {"plan": {"功能": "频道", "操作": action, "参数": "甘肃卫视"}}
             result = self.session.converse({"text": "换到央视四套"})
             self.assertEqual(result["state"]["playing"]["station"], "gstv")
             self.assertEqual(result["trace"]["plan"]["操作"], action)

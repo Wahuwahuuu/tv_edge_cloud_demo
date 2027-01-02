@@ -26,6 +26,7 @@ from .catalog import PLAYLIST_KEYS, Catalog
 from .device import Television, Unavailable
 from .live_stream import LiveStreams, stop_process
 from .observation import HISTORY, VIEWS, InputProfile
+from .policies import add_policy_args, factory
 from .session import TVEnvironment
 
 HOME = desktop.data_home()
@@ -209,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
                                "loading": session.agent.loading})
         if path == "/api/events":
             with session.lock:
-                events = list(session.events)
+                events = list(session.events)[:20]
             return self._json(events)
         if path.startswith("/media/"):
             return self._file(catalog.files.get(path), cache=True)
@@ -408,6 +409,7 @@ def options(argv=None):
     parser.add_argument("--stations", type=Path, help="本机授权直播源 JSON 频道表")
     parser.add_argument("--weights", type=Path)
     parser.add_argument("--model", default=MODEL)
+    add_policy_args(parser, "app")
     parser.add_argument("--observation", choices=VIEWS, default="legacy", help="助手观测，默认沿用原屏幕提示")
     parser.add_argument("--history", choices=HISTORY, default="clarify", help="上下文，默认仅续接真实追问")
     parser.add_argument("--engine", type=Path, help="本机 llama-server 可执行文件")
@@ -478,7 +480,12 @@ def main(argv=None):
         tv = Television(catalog, args.preferences, previous_preferences=args.previous_preferences)
     except (OSError, ValueError) as exc:
         raise SystemExit(f"片库或设置无法读取，请检查 --home 和 --media。{exc}") from exc
-    session = TVEnvironment(tv, profile=InputProfile(args.observation, args.history))
+    try:
+        policy = factory(args.strategy, args.adapter)()
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    session = TVEnvironment(tv, profile=InputProfile(args.observation, args.history),
+                            policy=policy, event_limit=256)
     try:
         server = new_server(args.port, session, ffmpeg=ffmpeg, managed_window=args.desktop,
                             live_format=args.live_format)

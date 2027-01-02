@@ -1,13 +1,10 @@
-"""Local model → typed TV tool. No test cases, mock planner or scripted replies."""
+"""Loopback model transport and per-turn inference measurements."""
 from __future__ import annotations
 
+from copy import deepcopy
 import http.client
 import json
 import time
-
-from . import model_tools
-
-PURE = "pure"
 
 
 class ModelUnavailable(RuntimeError):
@@ -62,31 +59,39 @@ class LocalAgent:
         except (ModelUnavailable, TypeError, AttributeError):
             return False
 
-    def propose(self, query, observation, history):
-        """One structured selection from the same menu for every control request."""
-        messages = [{"role": "system", "content": model_tools.PROMPT}]
-        messages.extend(history[-2:])
-        messages.append({"role": "user", "content": observation + "\n用户：" + query})
-        start = time.monotonic()
-        result = self._request("/v1/chat/completions", {
-            "model": self.model, "messages": messages, "temperature": 0, "seed": 42,
-            "max_tokens": 100, "stream": False,
-            "response_format": model_tools.RESPONSE_FORMAT,
-        })
-        raw = None
+
+class ModelClient:
+    """One per decision. Count requests at the transport, never from the returned plan."""
+
+    def __init__(self, transport):
+        self.model = transport.model
+        self._send = transport._request
+        self.calls = []
+
+    def complete(self, messages, *, schema=None, step="answer", max_tokens=128, temperature=0, seed=42):
+        sampling = dict(temperature=temperature, seed=seed, max_tokens=max_tokens)
+        payload = dict(model=self.model, messages=messages, stream=False, **sampling)
+        if schema is not None:
+            payload["response_format"] = dict(type="json_schema", json_schema={
+                "name": "tv_action" if step in ("planner", "raw") else "choice",
+                "strict": True, "schema": schema})
+        call = dict(step=step, messages=deepcopy(messages), sampling=sampling)
+        began = time.monotonic()
+        result = self._send("/v1/chat/completions", payload)
+        # An unavailable engine is not a generation. Invalid model output still is.
+        call["ms"] = round((time.monotonic() - began) * 1000, 2)
+        self.calls.append(call)
+        usage = result.get("usage", {}) if isinstance(result, dict) else {}
+        for key in ("prompt_tokens", "completion_tokens"):
+            value = usage.get(key) if isinstance(usage, dict) else None
+            call[key] = value if type(value) is int and value >= 0 else None
         try:
-            raw = result["choices"][0]["message"]["content"]
-            plan = json.loads(raw)
-            if (not isinstance(plan, dict) or set(plan) != {"功能", "操作", "参数"}
-                    or not all(isinstance(value, str) for value in plan.values())):
-                raise ValueError
-            kind, action = plan["功能"], plan["操作"]
-            if (kind, action) not in model_tools.ARGUMENTS:
-                raise ValueError
-        except (IndexError, KeyError, TypeError, ValueError) as exc:
-            raise InvalidPlan(raw) from exc
-        usage = result.get("usage")
-        return {"model": self.model, "id": result.get("id"), "plan": plan,
-                "order": "操作优先",
-                "ms": round((time.monotonic() - start) * 1000),
-                "tokens": usage.get("completion_tokens") if isinstance(usage, dict) else None}
+            choice = result["choices"][0]
+            content = choice["message"]["content"]
+            call.update(content=content, finish_reason=choice.get("finish_reason"))
+            if not isinstance(content, str) or not content.strip() or "<think>" in content:
+                raise InvalidPlan(content)
+            return content
+        except (TypeError, KeyError, IndexError):
+            call["invalid_response"] = True
+            raise InvalidPlan(None) from None

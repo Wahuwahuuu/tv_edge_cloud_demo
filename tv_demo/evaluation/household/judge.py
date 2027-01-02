@@ -6,7 +6,7 @@ import unicodedata
 
 from tv_demo.evaluation.tv_commands import STAGES, remote, visible_state
 from tv_demo.television.broadcasts import Station
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 from .scenarios import advance, fixture, turns
 
 KINDS = {"action": "单项操作", "status": "查询答对", "ask": "必要追问", "hold": "应保持",
@@ -186,7 +186,7 @@ def action_error(goal, rec, catalog, target):
 
 def reference(ep, catalog):
     """Drive a fresh television through executable targets, never the assistant's TV."""
-    session = Session(fixture(catalog, ep["scene"]), None)
+    session = TVEnvironment(fixture(catalog, ep["scene"]), None)
     refs = []
     for turn in turns(ep["case"]):
         advance(session, turn.get("wait", 0))

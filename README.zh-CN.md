@@ -65,13 +65,14 @@ python3 -m unittest discover -v
 python3 -m tv_demo household --device-only --sample-catalog
 ```
 
-本机模型就绪后，可以让两组测试从相同的电视状态出发，对比「仅控屏」与应用默认的「控屏与问答」。
+本机模型就绪后，可以让两组测试从相同的电视状态出发，对比「原始模型」与应用的「默认助手」。
 
 ```bash
-python3 -m tv_demo household --scope both --sample-catalog --only READ003 READ025 DIA051
+python3 -m tv_demo household --strategy raw --sample-catalog --only READ003 READ025 DIA051 --out-dir outputs/run_raw
+python3 -m tv_demo household --strategy app --sample-catalog --only READ003 READ025 DIA051 --out-dir outputs/run_app
 ```
 
-终端会输出 HTML 报告路径。打开「双入口对照」就能逐轮比较结果。
+终端会输出 HTML 报告路径。分别打开两份报告可逐轮核对结果。也可[接入自定义策略](cases/tv_household/README.md#接入模型和实验适配器)。
 
 ## 更多文档
 

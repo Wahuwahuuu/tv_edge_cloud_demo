@@ -6,7 +6,7 @@ import json
 import time
 
 from .agent import InvalidPlan, ModelUnavailable
-from .weather import DAYS, Weather, WeatherError, city_text
+from .weather import DAYS, WeatherError, city_text
 
 INTENTS = "播放/控制/设置/查询/时间/天气/问候/聊天/知识"
 INTENT = (f"你是智能电视的意图识别助手，根据用户输入选意图（{INTENTS}）。"
@@ -37,20 +37,15 @@ FOLLOW_UP = ("用户上一轮看了当地天气。辨别现在的问题：询问
 
 def _infer(agent, prompt, query, **options):
     """The control planner and free text never parse each other's output."""
-    body = dict(model=agent.model, temperature=0, seed=42, stream=False,
-                max_tokens=64 if options else 96,
-                messages=[{"role": "system", "content": prompt}, {"role": "user", "content": query}])
+    schema = None
     if options:
         properties = {k: ({"type": "string", "enum": v.split("/")} if v else {"type": "string"})
                       for k, v in options.items()}
         schema = dict(type="object", properties=properties, required=list(options), additionalProperties=False)
-        body["response_format"] = dict(type="json_schema", json_schema=dict(name="choice", strict=True, schema=schema))
-    response = agent._request("/v1/chat/completions", body)
-    raw = None
+    messages = [{"role": "system", "content": prompt}, {"role": "user", "content": query}]
+    raw = agent.complete(messages, schema=schema, step=next(iter(options), "answer"),
+                         max_tokens=64 if options else 96)
     try:
-        raw = response["choices"][0]["message"]["content"]
-        if not isinstance(raw, str) or not raw.strip() or "<think>" in raw:
-            raise ValueError
         if not options:
             return raw.strip()
         choice = json.loads(raw)
@@ -151,8 +146,8 @@ def _report(name, forecast, day, focus):
 
 
 class Assistant:
-    def __init__(self, weather=None):
-        self.weather = weather or Weather()
+    def __init__(self, weather):
+        self.weather = weather
 
     def respond(self, agent, trace, state, clock, timer_status, preferred, city_id=None, previous=None):
         """Return None only for a positive TV route. No utterance matching or device calls."""

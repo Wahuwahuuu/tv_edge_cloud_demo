@@ -7,11 +7,11 @@ import time
 from tempfile import TemporaryDirectory
 
 
-def model_test(home, engine, legacy):
+def model_test(home, engine):
     from tv_demo.television import server
     from tv_demo.television.catalog import Catalog
     from tv_demo.television.device import Television
-    from tv_demo.television.session import Session
+    from tv_demo.television.session import TVEnvironment
 
     args = server.options(["--home", str(home), "--engine", str(engine), "--gpu-layers", "0"])
     with server.running_model(args) as agent:
@@ -20,28 +20,23 @@ def model_test(home, engine, legacy):
             if time.monotonic() > deadline or not agent.loading:
                 raise RuntimeError("The packaged model did not start")
             time.sleep(0.3)
-        session = Session(Television(Catalog(home / "media")), agent)
-        command = {"text": "把音量调到18", "mode": "pure"}
-        if not legacy:
-            command["scope"] = "auto"
-        result = session.converse(command)
-        if not result["ok"] or result["state"]["volume"] != 18 or result["trace"]["mode"] != "pure":
+        session = TVEnvironment(Television(Catalog(home / "media")), agent)
+        result = session.converse({"text": "把音量调到18"})
+        if not result["ok"] or result["state"]["volume"] != 18 or result["trace"]["strategy"] != "app":
             raise RuntimeError("Unexpected model result for the volume command")
         print("Offline model command OK, volume = 18", flush=True)
-        if not legacy:
-            if result["receipt"] != {"executed": True, "completed": True, "code": "success"}:
-                raise RuntimeError("No device acknowledgement")
-            clock = session.converse({"text": "现在几点", "scope": "auto"})
-            if (clock["trace"].get("info", {}).get("kind") != "clock" or clock["trace"]["changes"]
-                    or clock["receipt"]["executed"] or clock["receipt"]["code"] != "answer"):
-                raise RuntimeError("Expected a read-only clock answer")
-            print("Default assistant route: device receipt and read-only local time OK", flush=True)
+        if result["receipt"] != {"executed": True, "completed": True, "code": "success"}:
+            raise RuntimeError("No device acknowledgement")
+        clock = session.converse({"text": "现在几点"})
+        if (clock["trace"].get("info", {}).get("kind") != "clock" or clock["trace"]["changes"]
+                or clock["receipt"]["executed"] or clock["receipt"]["code"] != "answer"):
+            raise RuntimeError("Expected a read-only clock answer")
+        print("Default assistant route: device receipt and read-only local time OK", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", action="store_true")
-    parser.add_argument("--legacy", action="store_true")
     parser.add_argument("--browser", action="store_true")
     parser.add_argument("--stream", type=Path)
     args = parser.parse_args()
@@ -58,7 +53,7 @@ def main():
     suffix = ".exe" if sys.platform == "win32" else ""
     print("Packaged entry", desktop.target(), sys.version.split()[0], flush=True)
     if args.model:
-        model_test(home, runtime / ("llama-server" + suffix), args.legacy)
+        model_test(home, runtime / ("llama-server" + suffix))
     if args.browser:
         suite = runpy.run_path(str(Path(__file__).with_name("platform_browser.py")))
         with TemporaryDirectory(prefix="tv-screen-") as temp:

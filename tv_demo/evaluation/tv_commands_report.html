@@ -117,7 +117,7 @@ function display(row){
       if(!r)continue;
       const t=r.trace;
       el(box,'b',modes[key]);
-      const fields=[['模型',t.plan],['工具',t.tool],['结果',t.result],['阶段',t.stage],['变化',t.changes],['回执',t.receipt],['推理耗时（ms）',t.ms]];
+      const fields=[['策略',t.strategy],['协议',t.protocol],['推理次数',t.model_calls],['模型',t.plan],['工具',t.tool],['结果',t.result],['阶段',t.stage],['变化',t.changes],['回执',t.receipt],['推理耗时（ms）',t.ms]];
       for(const [label,value] of fields) if(value!==undefined)el(box,'pre',label+'　'+fmt(value));
     }
   });

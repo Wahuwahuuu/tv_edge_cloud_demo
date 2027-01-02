@@ -36,7 +36,10 @@ def replay(environment, snapshot, lines):
             raise ValueError("轨迹缺少时间或时间倒退")
         tv.clock = lambda at=at: at
         if "profile" in row and "source" not in row:
-            trial.configure(row["profile"])
+            # Replaying a recording must never load the policy or run Python from it.
+            profile = {k: v for k, v in row["profile"].items() if k in ("history", "observation")}
+            if profile:
+                trial.configure(profile)
         elif "weather_place" in row and "source" not in row:
             tv.weather_place = row["weather_place"]
         elif "focus" in row and "source" not in row:
@@ -48,7 +51,6 @@ def replay(environment, snapshot, lines):
             if not trial.signal(row["signal"])["ok"]:
                 raise ValueError("解码回执与当前节目不一致")
         else:
-            # Older household logs have no separate focus or timer events.
             if trace["source"] == "timer":
                 trial.tick()
                 continue
@@ -58,9 +60,9 @@ def replay(environment, snapshot, lines):
             if "before" in row and before != row["before"]:
                 raise ValueError("回放初态与记录不同")
             event = {k: v for k, v in trace.items() if k not in ("reception", "receipt", "changes")}
-            event.update(preview=True, model_calls=0)
+            event.update(preview=True, model_calls=0, inference=[])
             status, reply = trace["result"], trace["reply"]
-            if status in ("done", "ask", "hold") and not trace.get("info"):
+            if status in ("done", "ask", "hold") and trace.get("tool"):
                 if trace.get("ended"):
                     trial.remote({"name": "ended", "args": {"serial": tv.media_serial}})
                     continue

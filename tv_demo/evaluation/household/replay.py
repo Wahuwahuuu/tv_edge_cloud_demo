@@ -1,10 +1,8 @@
 """Re-score recorded turns without model access or a shared preference file."""
 from __future__ import annotations
 
-from tv_demo.television.agent import PURE
 from tv_demo.television.device import Unavailable
 from tv_demo.television.session import TVEnvironment
-from .capture import arms
 from .evidence import extend
 from .judge import assess, kind_of, reference
 from .scenarios import episode_key, fixture, lines, turns
@@ -36,64 +34,59 @@ def recordings(episodes, root):
                 found[key] = record
     if wanted - found.keys():
         raise ValueError(f"缺少 {len(wanted-found.keys())} 个场景，例如 {min(wanted-found.keys())}")
-    if len({r["model"] for r in found.values()}) != 1:
-        raise ValueError("本次结果混入不同模型")
     first = next(iter(found.values()))
     for row in found.values():
-        scope = row.get("scope", "tv")
-        if scope not in ("tv", "auto", "both") or scope != first.get("scope", "tv"):
-            raise ValueError("同一批次混入不同入口")
-        if row.get("experiment") != first.get("experiment") or row.get("profile") != first.get("profile"):
-            raise ValueError("同一批次混入不同实验配置")
+        if not isinstance(row.get("turns"), list) or "experiment" not in row:
+            raise ValueError("需要新版策略轨迹，请重新采集")
+        if any(row.get(k) != first.get(k) for k in ("experiment", "profile", "model", "strategy", "protocol")):
+            raise ValueError("同一批次混入不同策略、协议或实验配置")
     return found
 
 
-def check_capture(ep, record, catalog, *, verify_device=False, scope="tv"):
+def check_capture(ep, record, catalog, *, verify_device=False):
     key = episode_key(ep)
     device = fixture(catalog, ep["scene"])
     if any(record.get(k) != v for k, v in ep.items()) or record.get("initial") != device.state():
         raise ValueError(f"{key} 用例、初态或本机片库与采集时不同")
     script = turns(ep["case"])
-    field = arms(record.get("scope", "tv")).get(scope)
-    if not isinstance(record.get(field), dict) or not isinstance(record[field].get(PURE), list):
-        raise ValueError(f"{key} 缺少 {scope} 入口的完整纯模型记录")
-    stream = record[field][PURE]
+    stream = record["turns"]
+    if record["model_calls"] != sum(len(r["trace"]["inference"]) for r in stream):
+        raise ValueError(f"{key} 推理次数与记录不符")
     if len(stream) != len(script):
-        raise ValueError(f"{key} {PURE} 轮次不完整")
+        raise ValueError(f"{key} 轮次不完整")
     last = record["initial"]
     for req, rec in zip(script, stream):
         tr = rec["trace"]
         wait = req.get("wait", 0)
-        if (tr["mode"] != PURE or tr.get("scope", "tv") != scope or tr["query"] != req["text"] or
+        if (any(tr[k] != record[k] for k in ("strategy", "model", "protocol", "profile"))
+                or tr["model_calls"] != len(tr["inference"]) or tr["query"] != req["text"] or
                 rec["before"]["time"] != last["time"] + wait or (not wait and rec["before"] != last)):
-            raise ValueError(f"{key} {PURE} 发言或状态不连续")
+            raise ValueError(f"{key} 发言或状态不连续")
         last = rec["after"]
     if verify_device:
         try:
             TVEnvironment.replay(TVEnvironment(device).snapshot(), stream)
         except ValueError as exc:
-            raise ValueError(f"{key} {PURE} 设备回放失败，{exc}") from exc
+            raise ValueError(f"{key} 设备回放失败，{exc}") from exc
     return stream
 
 
-def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, scope=None):
+def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None):
     if raw is None:
         raw = recordings(episodes, root) if root else {}
-    if scope is None:
-        scope = "auto" if raw and next(iter(raw.values())).get("scope") == "auto" else "tv"
     rows = []
     for ep in episodes:
         case, key = ep["case"], episode_key(ep)
         record = raw.get(key)
         if record:
-            stream = check_capture(ep, record, catalog, verify_device=verify_device, scope=scope)
+            stream = check_capture(ep, record, catalog, verify_device=verify_device)
         script = turns(case)
         for i, (turn, ref) in enumerate(zip(script, refs[key])):
             goal = turn["goal"]
             row = {k: case[k] for k in ("id", "group", "source", "style")}
             row.update(part=ep["part"], start=ep["start"], pair=case.get("pair", ""), turn=i+1,
                        length=len(script), wait=turn.get("wait", 0), text=turn["text"], goal=goal,
-                       kind=kind_of(case, goal), device=ref["device"], modes={})
+                       kind=kind_of(case, goal), device=ref["device"], evaluation=None)
             if record:
                 rec = stream[i]
                 tr = rec["trace"]
@@ -105,14 +98,12 @@ def score(episodes, catalog, refs, root=None, *, verify_device=False, raw=None, 
                         result[field] = tr[field]
                 if tr["result"] == "invalid":
                     result["invalid_output"] = tr.get("raw")
-                # Older captures stored the screen before appending the mute hint.
-                append_hint = "profile" not in tr and rec["before"]["muted"]
-                result["observation"] = tr["observation"] + ("，电视静音中" if append_hint else "")
+                result["observation"] = tr["observation"]
                 before = rec["before"]
                 result["state_before"] = {k: before[k] for k in ("power", "volume", "brightness", "muted",
                                                                 "wifi_enabled", "sleep_at", "channel", "playing")}
-                extend(result, rec, scope, goal, row["kind"], catalog)
-                row["modes"][PURE] = result
+                extend(result, rec, goal, row["kind"], catalog)
+                row["evaluation"] = result
             rows.append(row)
     model = next(iter(raw.values()))["model"] if raw else None
     return rows, model

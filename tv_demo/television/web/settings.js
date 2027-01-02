@@ -2,7 +2,7 @@
 import {openFolder, state, pictureOptions, platform, stations, library, configure, remote, subscribe} from './api.js';
 import {$, $$, btn, message} from './ui.js';
 import {closeDrawer} from './drawer.js';
-import {modelName, refreshScope} from './assistant.js';
+import {modelName, refreshAssistant} from './assistant.js';
 import {discover} from './browse.js';
 import {esc} from './programmes.js';
 import {icon} from './icons.js';
@@ -38,7 +38,7 @@ function picture() {
 function inputSetting(key,title,labels) {
   return `<section class="experiment"><h3>${title}</h3>
     <div role="group" aria-label="${title}">${Object.entries(labels).map(([value,label])=>
-      `<button data-profile="${key}" value="${value}">${label}</button>`).join('')}</div></section>`;
+      `<button data-profile="${key}" value="${esc(value)}">${esc(label)}</button>`).join('')}</div></section>`;
 }
 function menuLink(key,label,glyph,value='') {
   return `<button class="entry menuLink" data-ui="${key}">${icon(glyph)}${label}
@@ -51,10 +51,10 @@ function switchRow(key,label,glyph,field) {
 function developer() {
   return `<div class="devModel">${icon('ai')}<b id="devStatus"></b></div>` +
     menuLink('records','操作记录','list') +
-    `<section class="experiment"><h3>助手入口</h3><div role="group" aria-label="助手入口">
-      <button data-scope="auto">控屏与问答</button><button data-scope="tv">仅控屏</button>
-    </div><p class="fine">仅控屏跳过问答分类，沿用原始电视指令入口，便于复测。</p></section>` +
-    inputSetting('observation','控屏时提供的电视状态',{legacy:'基础',compact:'精简',full:'完整'}) +
+    inputSetting('strategy','助手策略',{app:'默认助手',raw:'原始模型',
+      ...(state.profile.external ? {[state.profile.external]:state.profile.external} : {})}) +
+    `<p class="fine">默认助手会分步处理请求，适合日常使用。原始模型只做一次决策，用于科研对比。</p>` +
+    inputSetting('observation','电视状态观测',{legacy:'基础',compact:'精简',full:'完整'}) +
     inputSetting('history','对话上下文',{clarify:'仅追问',user:'上句原话',none:'不带上文'}) +
     `<details class="notes"><summary>选项说明</summary>
       <p>基础状态只含页面、暂停和静音状态。精简状态加入焦点和在播节目，完整状态还包含音量、画面、进度和定时。</p>
@@ -128,7 +128,7 @@ function panel(title,render,onMount) {
 export const settingsPanels = {
   settings:panel('电视设置',settings),
   picture:panel('画面设置',picture),
-  developer:panel('开发者模式',developer,refreshScope),
+  developer:panel('开发者模式',developer,refreshAssistant),
   credits:panel('关于 SparkLabTV',credits),
   import:panel('添加影片',addMedia,mountArtwork),
   timer:panel('定时关机',timerPanel,()=>{

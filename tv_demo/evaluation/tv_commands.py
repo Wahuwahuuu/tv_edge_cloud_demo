@@ -9,15 +9,16 @@ from pathlib import Path
 import time
 
 from tv_demo import PROJECT_ROOT
-from tv_demo.television.agent import PURE
+from tv_demo.television.observation import HISTORY, VIEWS, InputProfile
+from tv_demo.television.policies import RawPolicy, add_policy_args, factory
 from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television, Unavailable
 from tv_demo.television.server import HOME, MODEL, running_model
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 
 CASES = PROJECT_ROOT / "cases" / "tv_commands_dev.json"
-MODES = {"device": "设备直调", PURE: "纯模型"}
+MODES = {"device": "设备直调", "policy": "助手策略"}
 STAGES = {"format": "输出格式", "arguments": "工具参数", "review": "实验审核",
           "device": "设备执行", "connection": "模型连接", "state": "状态变化"}
 
@@ -30,7 +31,7 @@ def initial(catalog, scene, seed):
     # Stop elapsed wall time from changing a seek target or firing a timer.
     device = Television(catalog, clock=lambda: 1_800_000_000.0)
     device.tuner.seed(seed)
-    session = Session(device, None)
+    session = TVEnvironment(device, None)
     for tool in scene.get("setup", []):
         remote(session, tool)
     return device
@@ -90,9 +91,9 @@ def mismatch(case, catalog, before, result):
     return ""
 
 
-def trial(case, scene, device, agent):
+def trial(case, scene, device, agent, policy=None, profile=InputProfile()):
     # Direct control and the model share an initial clock, focus and RNG seed.
-    session = Session(device.preview_at(device.clock()), agent)
+    session = TVEnvironment(device.preview_at(device.clock()), agent, profile, policy=policy if policy is not None else RawPolicy())
     before = session.state()
     if agent is None:
         result = remote(session, case["tool"])
@@ -105,12 +106,15 @@ def trial(case, scene, device, agent):
             "wrote": before["rev"] != after["rev"], "changed": visible_state(before) != visible_state(after)}
 
 
-def evaluate(suite, catalog, agent, out):
+def evaluate(suite, catalog, agent, out, create=RawPolicy, profile=InputProfile()):
     rows = []
     with (out / "results.jsonl").open("w", encoding="utf-8") as stream:
         for case in suite["cases"]:
             scene = suite["scenes"][case["start"]]
-            row = {"case": case, "scene": scene, "modes": {}}
+            policy = create() if agent else None
+            row = dict(case=case, scene=scene, modes={}, model=agent.model if agent else None,
+                       strategy=policy.name if policy else "device", model_calls=0,
+                       protocol=policy.protocol if policy else "device-v1")
             modes = row["modes"]
             try:
                 device = initial(catalog, scene, 42)
@@ -120,7 +124,8 @@ def evaluate(suite, catalog, agent, out):
             except Unavailable as exc:
                 row["unavailable"] = str(exc)
             if agent and "unavailable" not in row:
-                modes[PURE] = trial(case, scene, device, agent)
+                modes["policy"] = trial(case, scene, device, agent, policy, profile)
+                row["model_calls"] = modes["policy"]["trace"]["model_calls"]
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
             stream.flush()
             rows.append(row)
@@ -154,15 +159,18 @@ def summarize(rows, modes):
             "writes_on_readonly": sum(r["modes"][mode]["wrote"] for r in protected if mode in r["modes"]),
             "changes_on_readonly": sum(r["modes"][mode]["changed"] for r in protected if mode in r["modes"]),
             "readonly": count(protected, mode)["total"],
-            "attempts": len(results) if mode != "device" else 0,
+            "attempts": sum(r["trace"]["model_calls"] for r in results),
         }
     return summary
 
 
-def report(rows, catalog, agent, out):
-    modes = list(MODES) if agent else ["device"]
+def report(rows, catalog, out, *, replay=False):
+    model, strategy, protocol = (rows[0][key] for key in ("model", "strategy", "protocol"))
+    modes = list(MODES) if model else ["device"]
     result = summarize(rows, modes)
-    meta = {"model": agent.model if agent else None, "media": len(catalog.items),
+    calls = sum(r["model_calls"] for r in rows)
+    meta = {"model": model, "strategy": strategy, "protocol": protocol, "media": len(catalog.items),
+            "captured_calls": calls, "new_calls": 0 if replay else calls, "replay": replay,
             "cases": len(rows), "utterances": len({row["case"]["text"] for row in rows}),
             "unavailable": [row["case"]["id"] for row in rows if "unavailable" in row], "results": result}
     (out / "summary.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -173,8 +181,10 @@ def report(rows, catalog, agent, out):
     def line(*cells):
         return "| " + " | ".join(str(s).replace("|", r"\|").replace("\n", " ") for s in cells) + " |"
 
-    source = (f"本机 {agent.model} 实际推理，电视状态由模拟器执行。每个可测试场景仅请求一次控屏计划。"
-              if agent else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+    source = (f"{model} · {strategy} · {protocol}，共 {calls} 次推理，电视状态由模拟器执行。"
+              if model else "[离线模拟校验数据，待接入真实 Qwen-0.6B/1.5B live 实测替换]")
+    if replay:
+        source += " 本次离线设备回放，新增模型调用 0 次。"
     lines = ["# SparkLabTV 电视机指令评测", "", source, "",
              f"公开开发回归集，{meta['utterances']} 种说法，{len(rows)} 个场景，片库 {meta['media']} 部。"
              "不代表盲测表现。设备直调只检查给定目标能否实现，禁写题无直调分数。", "",
@@ -185,11 +195,11 @@ def report(rows, catalog, agent, out):
     lines += [line("可执行任务及查询", *(score(r["tasks"]) for r in result.values())),
               line("全部场景", *(score(r) if m != "device" else "—" for m, r in result.items())),
               line("同句多初态全过", *(score(r["multi_start"]) for r in result.values()))]
-    if agent:
+    if model:
         for label, key in (("误写调用", "writes_on_readonly"), ("实际改状态", "changes_on_readonly")):
             lines.append(line("查询与禁写 · " + label, "—",
-                              f"{result[PURE][key]}/{result[PURE]['readonly']}"))
-        lines.append(line("模型推理请求数", "—", result[PURE]["attempts"]))
+                              f"{result['policy'][key]}/{result['policy']['readonly']}"))
+        lines.append(line("模型推理请求数", "—", result['policy']["attempts"]))
     lines += ["", "同句多初态要求同一句话在所有起始状态都通过。误写调用统计模拟电视接受的写操作，"
               "实际改状态忽略内部版本号、播放器序号和时钟。", ""]
     if meta["unavailable"]:
@@ -210,8 +220,8 @@ def report(rows, catalog, agent, out):
                 cells.append(row.get("unavailable", "—"))
                 continue
             trace = run["trace"]
-            plan = trace.get("plan", {})
-            choice = " · ".join(plan[k] for k in ("功能", "操作", "参数") if plan.get(k))
+            choice = json.dumps(trace.get("tool") or trace.get("plan"), ensure_ascii=False) if (
+                trace.get("tool") or trace.get("plan")) else ""
             verdict = "✓" if run["passed"] else "✗ " + run["reason"]
             cells.append(" ".join(filter(None, [verdict, choice, trace["reply"]])))
         goal = "保持原状" if c["tool"] is None else " ".join(f"{k}={v}" for k, v in c["expect"].items())
@@ -226,25 +236,65 @@ def report(rows, catalog, agent, out):
     return meta
 
 
-def main():
+def replay_rows(path, catalog):
+    """Replay bound device actions without resolving or importing any policy."""
+    rows = []
+    for line in (path / "results.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if not rows:
+            first = row
+        if any(row[field] != first[field] for field in ("model", "protocol", "strategy")):
+            raise ValueError("同一批次混入不同实验")
+        if "unavailable" not in row:
+            for mode, trial_row in row["modes"].items():
+                env = TVEnvironment(initial(catalog, row["scene"], 42))
+                trace = trial_row["trace"]
+                if mode == "policy" and (any(trace[k] != row[k] for k in ("model", "strategy", "protocol", "model_calls"))
+                                         or len(trace["inference"]) != row["model_calls"]):
+                    raise ValueError("推理记录与策略不符")
+                replayed = TVEnvironment.replay(env.snapshot(), [dict(trace=trace, before=row["before"],
+                                                                     after=trial_row["after"])])
+                reason = mismatch(row["case"], catalog, row["before"],
+                                  dict(trace=trace, state=replayed.state()))
+                trial_row.update(reason=reason, passed=not reason)
+        rows.append(row)
+    if not rows:
+        raise ValueError("无可回放的记录")
+    return rows
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description="SparkLabTV 电视机指令开发回归，独立状态，不改用户配置")
     parser.add_argument("--cases", type=Path, default=CASES)
     parser.add_argument("--only", nargs="+", help="仅运行给定题号，如 G01 G02")
     parser.add_argument("--media", type=Path, default=HOME / "media")
     parser.add_argument("--out-dir", type=Path, default=HOME / "commands" / time.strftime("%Y%m%d_%H%M%S"))
-    parser.add_argument("--device-only", action="store_true", help="只检查设备直调，跳过模型与禁写场景")
+    add_policy_args(parser, "raw")
+    parser.add_argument("--observation", choices=VIEWS, default="legacy")
+    parser.add_argument("--history", choices=HISTORY, default="clarify")
+    run = parser.add_mutually_exclusive_group()
+    run.add_argument("--replay", type=Path, help="含新版 results.jsonl 的目录，离线核对设备与判分")
+    run.add_argument("--device-only", action="store_true", help="只检查设备直调，跳过模型与禁写场景")
     parser.add_argument("--connect-port", type=int, help="复用本机 llama-server 端口")
     parser.add_argument("--weights", type=Path, default=HOME / "models" / (MODEL + ".gguf"))
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--engine", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    catalog = Catalog(args.media, stations=STATIONS)
+    if args.replay:
+        if args.only or args.adapter:
+            parser.error("回放直接使用采集目录里的策略和题目")
+        rows = replay_rows(args.replay, catalog)
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        return report(rows, catalog, args.out_dir, replay=True)
     suite = json.loads(args.cases.read_text(encoding="utf-8"))
     if args.only:
         missing = set(args.only) - {c["id"] for c in suite["cases"]}
         if missing:
             parser.error("没有这些题号 " + ", ".join(sorted(missing)))
         suite["cases"] = [c for c in suite["cases"] if c["id"] in args.only]
-    catalog = Catalog(args.media, stations=STATIONS)
+    create = factory(args.strategy, args.adapter)
+    profile = InputProfile(args.observation, args.history)
     engine = nullcontext(None) if args.device_only else running_model(args, "commands.log")
     with engine as agent:
         if agent:
@@ -254,11 +304,12 @@ def main():
                     parser.error("本机模型未就绪，请核对端口或权重路径。可用 --device-only 单独检查设备。")
                 time.sleep(.2)
         args.out_dir.mkdir(parents=True, exist_ok=True)
-        rows = evaluate(suite, catalog, agent, args.out_dir)
-        meta = report(rows, catalog, agent, args.out_dir)
+        rows = evaluate(suite, catalog, agent, args.out_dir, create, profile)
+        meta = report(rows, catalog, args.out_dir)
     if meta["unavailable"] or meta["results"]["device"]["failures"] or any(
             "模型连接" in r["failures"] for r in meta["results"].values()):
         raise SystemExit(1)
+    return meta
 
 
 if __name__ == "__main__":

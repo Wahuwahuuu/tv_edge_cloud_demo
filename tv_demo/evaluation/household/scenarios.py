@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tv_demo import PROJECT_ROOT
 from tv_demo.television.device import Television
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 from tv_demo.evaluation.tv_commands import remote
 
 DATA = PROJECT_ROOT / "cases" / "tv_household"
@@ -95,7 +95,7 @@ class ObservedTV(Television):
 def fixture(catalog, scene):
     tv = ObservedTV(catalog, clock=lambda: EPOCH)
     tv.tuner.seed(SEED)
-    session = Session(tv, None)
+    session = TVEnvironment(tv, None)
     for cmd in scene.get("setup", []):
         if cmd[0] == "signal":
             # A simulated decoder acknowledgement sets up a *previous* watched

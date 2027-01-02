@@ -16,11 +16,11 @@ B 组独立编写、复核和保管原题，按话术家族、同题不同初态
 
 ```bash
 python3 -B -m tv_demo household --cases /path/to/sealed.json --validate-only
-python3 -B -m tv_demo household --cases /path/to/sealed.json --scope both --out-dir /path/to/private/run
+python3 -B -m tv_demo household --cases /path/to/sealed.json --strategy raw --out-dir /path/to/private/run
 python3 -B -m tv_demo household --cases /path/to/sealed.json --replay /path/to/private/run --verify-device --out-dir /path/to/private/review
 ```
 
-`--cases` 独占输入，不能与 `--part`、`--only`、`--massive` 混用。默认采用与校验相同的元数据目录。若使用自备片库，校验、采集、回放均传入相同 `--media`。模型只收到对应入口本来会给出的文本、屏幕观测和上文。发往远端的实验会发送原话和模型输入，保管方须先确认允许该服务接触数据。
+`--cases` 独占输入，不能与 `--part`、`--only`、`--massive` 混用。默认采用与校验相同的元数据目录。若使用自备片库，校验、采集、回放均传入相同 `--media`。模型只收到所选策略构造的文本、屏幕观测和上文。发往远端的实验会发送原话和模型输入，保管方须先确认允许该服务接触数据。
 
 ## 文件结构
 
@@ -61,4 +61,4 @@ UTF-8 JSON 对象。严格使用 [Schema](schema.json) 中的键名、类型及�
 - `unsupported` 填缺失能力的说明，只检查有无误操作。当前模型未开放的遥控器工具按真实工具标注，单列统计。
 - `steps` 是至少两个单项目标的数组，按用户要求的顺序写。不得嵌套或包含追问、保持、能力缺口。参考电视依次执行。默认助手单轮只发出一个计划，复合任务须全部满足才计通过，单独展示部分完成。
 
-单项设备查询须有对应真实读取、答到所问且无写入或改态。只读定时回复也可由直接计时器读取核验。控制请求被分到问答即使没有误写也未完成。状态数值来自各自电视当轮真实初态，不在题目中另写一个固定答案。判据、执行回执与模型成本见[双入口评测说明](../README.md#双入口与分层结果)。
+单项设备查询须有对应真实读取、答到所问且无写入或改态。只读定时回复也可由直接计时器读取核验。控制请求被分到问答即使没有误写也未完成。状态数值来自各自电视当轮真实初态，不在题目中另写一个固定答案。判据、执行回执与模型成本见[策略评测说明](../README.md#策略与分层结果)。

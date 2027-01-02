@@ -19,7 +19,7 @@ from tv_demo.television.broadcasts import Station
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
 from tv_demo.television.live_stream import stream_command
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 
 
 class Feed(SimpleHTTPRequestHandler):
@@ -40,7 +40,7 @@ def exercise(binary, root, runtime=None):
         channel = Station("sample", "81", "测试信号", "本机", "验收",
                           (f"http://127.0.0.1:{feed.server_port}/signal.m3u8",))
         tv = Television(Catalog(root / "测试片库", stations=[channel]))
-        with server.new_server(0, Session(tv, LocalAgent(None)), ffmpeg=runtime or binary) as app:
+        with server.new_server(0, TVEnvironment(tv, LocalAgent(None)), ffmpeg=runtime or binary) as app:
             Thread(target=app.serve_forever, daemon=True).start()
             try:
                 for kind in ("mp4", "webm", "fmp4"):

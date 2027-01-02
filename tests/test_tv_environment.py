@@ -14,7 +14,9 @@ from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
 from tv_demo.television.observation import InputProfile
-from tv_demo.television.session import Session, TVEnvironment
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client, completion
+from tv_demo.television.policies import Decision
 from tv_demo.television.tools import BadArguments, Command, TOOLS, Unavailable, Unsupported
 
 
@@ -33,51 +35,50 @@ class EnvironmentTests(unittest.TestCase):
         self.now = 1000.
         self.prefs = root / "prefs.json"
         self.tv = Television(Catalog(root, stations=STATIONS), self.prefs, lambda: self.now)
-        self.model = Mock(model="controlled")
+        self.model = app_client(model="controlled")
         self.env = TVEnvironment(self.tv, self.model)
 
     def send(self, name, **args):
         return self.env.remote(dict(name=name, args=args))
 
     def say(self, text, plan):
-        self.model.propose.return_value = plan
+        self.model.control.return_value = plan
         return self.env.converse({"text": text})["trace"]
 
     def test_model_and_remote_share_one_tv_and_one_history(self):
-        self.assertIs(Session, TVEnvironment)
         self.send("set_volume", level=32)
         one = self.say("音量加三", choice("音量", "增加", "3"))
         two = self.say("现在音量是多少？", choice("音量", "查询"))
         self.assertEqual((one["initial"]["volume"], two["reply"]), (32, "音量 35"))
         self.assertEqual(self.env.user_history, ["音量加三", "现在音量是多少？"])
-        self.assertEqual(self.env.history[-1]["content"], two["reply"])
+        self.assertEqual(self.env.events[0]["reply"], two["reply"])
         self.send("set_brightness", level=48)
-        self.assertEqual(self.env.history, [])
+        self.assertEqual(self.env.events[0]["source"], "remote")
         self.assertEqual(self.tv.tv.volume, 35)
         self.assertEqual([e["source"] for e in self.env.events], ["remote", "model", "model", "remote"])
 
     def test_adapter_injection_is_local_and_uses_the_same_device(self):
-        custom = Mock()
-        custom.propose.return_value = {"plan": {"value": 42}}
-        custom.bind.return_value = Command("set_volume", {"level": 42})
-        experiment = TVEnvironment(self.tv, self.model, adapters={"pure": custom})
+        custom = Mock(protocol="test-1")
+        custom.name = "external"
+        custom.decide.side_effect = [Decision(Command("set_volume", {"level": 42})),
+                                     Decision(Command("set_volume", {"level": 131}))]
+        experiment = TVEnvironment(self.tv, self.model, policy=custom)
         experiment.remote({"name": "set_brightness", "args": {"level": 70}})
         trace = experiment.converse({"text": "音量42"})["trace"]
         self.assertEqual(trace["initial"]["brightness"], 70)
         self.assertEqual(self.tv.tv.volume, 42)
-        self.assertIsNot(self.env.adapter, custom)
-        self.assertIs(experiment.adapter, custom)
-        custom.review.side_effect = Unavailable("实验未放行")
-        custom.bind.return_value = Command("set_volume", {"level": 31})
+        self.assertIsNot(self.env.policy, custom)
+        self.assertIs(experiment.policy, custom)
         blocked = experiment.converse({"text": "音量31"})["trace"]
-        self.assertEqual((blocked["stage"], blocked["receipt"]["code"]), ("review", "review_blocked"))
+        self.assertEqual((blocked["stage"], blocked["result"]), ("arguments", "blocked"))
         self.assertEqual(self.tv.tv.volume, 42)
-        self.assertEqual(custom.propose.call_count, 2)
+        self.assertEqual(custom.decide.call_count, 2)
+        self.model._request.assert_not_called()
         self.say("音量20", choice("音量", "设为", "20"))
         self.assertEqual(self.tv.tv.volume, 20)
         self.assertEqual(len(experiment.events), 3)
         with self.assertRaises(BadArguments):
-            TVEnvironment(self.tv, self.model, adapters={"guarded": custom})
+            experiment.configure({"strategy": "guarded"})
 
     def test_observations_follow_focus_content_and_time(self):
         self.send("navigate", page="movies")
@@ -112,19 +113,20 @@ class EnvironmentTests(unittest.TestCase):
 
     def test_focus_changes_cancel_old_selection_but_not_independent_volume(self):
         self.env.focus({"id": "sintel"})
-        self.model.propose.side_effect = lambda *args: (
+        self.model.control.side_effect = lambda *args: (
             self.env.focus({"id": "bunny"}), choice("播放", "播放"))[1]
         tr = self.env.converse({"text": "播这个"})["trace"]
         self.assertEqual((tr["result"], tr["receipt"]["code"], tr["changes"]), ("stale", "stale", {}))
-        self.model.propose.side_effect = lambda *args: (
+        self.model.control.side_effect = lambda *args: (
             self.env.focus({"id": "sintel"}), choice("音量", "设为", "18"))[1]
         self.env.converse({"text": "音量18"})
         self.assertEqual(self.tv.tv.volume, 18)
 
     def test_only_projected_messages_reach_the_model(self):
         self.env.agent = agent.LocalAgent(1)
+        self.env.configure({"strategy": "raw"})
         self.env.configure({"observation": "full", "history": "user"})
-        answer = {"choices": [{"message": {"content": json.dumps(choice("音量", "设为", "27")["plan"])}}]}
+        answer = {"choices": [{"message": {"content": json.dumps({"name":"set_volume","args":{"level":27}})}}]}
         with patch.object(self.env.agent, "_request", return_value=answer) as request:
             first = self.env.converse({"text": "多少？"})
             self.assertFalse(first["trace"]["input_history"])
@@ -141,7 +143,7 @@ class EnvironmentTests(unittest.TestCase):
         self.say("减小五格", choice("其它", "追问", "哪一项？"))
         tr = self.say("音量", choice("音量", "降低", "5"))
         self.assertEqual(tr["input_history"], [])
-        self.assertEqual(self.model.propose.call_args.args[2], [])
+        self.assertEqual(self.model.control.call_args.args[2], [])
         self.assertEqual(self.env.user_history, ["减小五格", "音量"])
 
     def test_error_receipts_are_not_clarifications(self):
@@ -160,10 +162,9 @@ class EnvironmentTests(unittest.TestCase):
         follow = self.say("亮度", choice("其它", "保持不变"))
         self.assertEqual(follow["input_history"], [])
 
-    def test_picture_and_absolute_seek_are_environment_only(self):
+    def test_picture_and_absolute_seek_available_in_raw_but_not_in_app_menu(self):
         tools = self.env.tools()
         self.assertEqual(set(tools), set(TOOLS))
-        self.assertEqual({k for k, v in tools.items() if not v["legacy"]}, {"set_picture", "seek"})
         self.assertEqual(len(tools), 25)
         self.assertEqual(tools["search_library"]["effect"], "read")
         names = json.dumps(model_tools.RESPONSE_FORMAT, ensure_ascii=False)
@@ -179,9 +180,10 @@ class EnvironmentTests(unittest.TestCase):
         self.send("seek", position=34)
         self.now += 5
         self.assertEqual(self.env.observe()["playing"]["position"], 34)
-        with patch.object(model_tools, "resolve", return_value=Command("seek", {"position": 2})):
-            rejected = self.say("跳转", choice("播放", "快进", "5"))
-        self.assertEqual((rejected["receipt"]["code"], rejected["changes"]), ("unsupported", {}))
+        self.env.configure({"strategy": "raw"})
+        self.model._request.side_effect = [completion({"name": "seek", "args": {"position": 2}})]
+        trace = self.env.converse({"text": "跳转"})["trace"]
+        self.assertEqual((trace["receipt"]["code"], self.env.observe()["playing"]["position"]), ("success", 2))
 
     def test_device_checks_and_results_are_distinct(self):
         initial = self.env.state()
@@ -197,10 +199,10 @@ class EnvironmentTests(unittest.TestCase):
         with self.assertRaises(Unavailable):
             self.send("pause")
         self.assertEqual(self.env.events[0]["receipt"]["code"], "unavailable")
-        self.model.propose.side_effect = agent.InvalidPlan("unusable")
+        self.model.control.side_effect = agent.InvalidPlan("unusable")
         invalid = self.env.converse({"text": "电视"})
         self.assertEqual(invalid["receipt"]["code"], "invalid_format")
-        self.model.propose.side_effect = None
+        self.model.control.side_effect = None
         blocked = self.say("调高音量", choice("音量", "增加", "199"))
         self.assertEqual(blocked["receipt"]["code"], "invalid_arguments")
         self.assertEqual(self.env.state(), initial)
@@ -273,6 +275,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(self.prefs.read_bytes(), disk)
 
     def test_long_sessions_bound_history_without_losing_previous_channel(self):
+        self.env = TVEnvironment(self.tv, self.model, event_limit=20)
         self.tv.preferences = None
         first, second = list(self.tv.catalog.channels.values())[:2]
         self.send("switch_channel", channel=first.name)
@@ -311,7 +314,7 @@ class EnvironmentTests(unittest.TestCase):
             self.now += 60
             self.env.tick()
         live, disk = self.env.state(), self.prefs.read_bytes()
-        with patch("socket.socket", side_effect=AssertionError), patch.object(agent.LocalAgent, "propose", side_effect=AssertionError):
+        with patch("socket.socket", side_effect=AssertionError), patch.object(agent.LocalAgent, "_request", side_effect=AssertionError):
             trial = TVEnvironment.replay(snapshot, stream.getvalue().splitlines())
         self.assertIsNone(trial.tv.preferences)
         self.assertEqual(trial.state(), live)
@@ -322,7 +325,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(trial.events[-1]["changes"], {})
         self.assertEqual(trial.events[1]["changes"]["sleep_at"], [None, 1060])
         self.assertEqual(self.prefs.read_bytes(), disk)
-        self.assertEqual(self.model.propose.call_count, 1)
+        self.assertEqual(self.model.control.call_count, 1)
 
     def test_replay_starts_timer_after_inference_and_before_saving_preferences(self):
         stream = StringIO()
@@ -333,7 +336,7 @@ class EnvironmentTests(unittest.TestCase):
         def save():
             self.now += .05
 
-        self.model.propose.side_effect = infer
+        self.model.control.side_effect = infer
         with self.env.record(stream) as snapshot:
             with patch.object(self.tv, "save", side_effect=save):
                 self.env.converse({"text": "一分钟后关机"})
@@ -349,7 +352,7 @@ class EnvironmentTests(unittest.TestCase):
         stream = StringIO()
         self.env.focus({"id": "spring"})
         with self.env.record(stream) as snapshot:
-            self.model.propose.side_effect = lambda *args: (
+            self.model.control.side_effect = lambda *args: (
                 self.env.focus({"id": "sintel"}), choice("播放", "播放"))[1]
             self.env.converse({"text": "这个"})
         trial = TVEnvironment.replay(snapshot, stream.getvalue().splitlines())
@@ -368,9 +371,11 @@ class EnvironmentTests(unittest.TestCase):
                     return json.load(resp)
             try:
                 self.assertEqual(api("tools"), self.env.tools())
-                self.assertEqual(api("profile", {"observation": "full"}), {"observation": "full", "history": "clarify"})
+                self.assertEqual(api("profile", {"observation": "full"}), {
+                    "observation": "full", "history": "clarify", "strategy": "app",
+                    "protocol": "app-v1", "external": None})
                 self.assertTrue(api("focus", {"id": "sintel"})["ok"])
-                self.model.propose.return_value = choice("播放", "播放")
+                self.model.control.return_value = choice("播放", "播放")
                 result = api("agent", {"text": "从这里开始"})
                 self.assertEqual(result["trace"]["focus"], "sintel")
                 self.assertEqual(api("observation?view=compact")["playing"]["film"]["id"], "sintel")

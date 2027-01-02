@@ -12,7 +12,11 @@ from tv_demo.television.model_tools import resolve
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television, Unavailable
 from tv_demo.television.server import new_server
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client
+from tv_demo.television.agent import ModelClient
+from tv_demo.television.model_tools import propose
+from tv_demo.television.policies import RawPolicy
 
 
 class LivingRoom(unittest.TestCase):
@@ -27,14 +31,14 @@ class LivingRoom(unittest.TestCase):
         self.t = 10000.0
         self.catalog = Catalog(self.directory)
         self.device = Television(self.catalog, self.preferences, lambda: self.t)
-        self.agent = Mock(model="local-test")
-        self.session = Session(self.device, self.agent)
+        self.agent = app_client(model="local-test")
+        self.session = TVEnvironment(self.device, self.agent)
 
     def key(self, name, **args):
         return self.session.remote({"name": name, "args": args})["state"]
 
     def model(self, query, group, action, value=""):
-        self.agent.propose.return_value = {"plan": {"功能": group, "操作": action, "参数": value}}
+        self.agent.control.return_value = {"plan": {"功能": group, "操作": action, "参数": value}}
         return self.session.converse({"text": query})
 
     def playing(self):
@@ -130,11 +134,11 @@ class LivingRoom(unittest.TestCase):
 
     def test_manual_and_model_use_the_same_device(self):
         self.key("set_volume", level=42)
-        self.agent.propose.assert_not_called()
+        self.agent.control.assert_not_called()
         result = self.model("把音量调低六格", "音量", "降低", "6")
         self.assertEqual(result["trace"]["changes"]["volume"], [42, 36])
         self.assertEqual(self.session.state()["volume"], 36)
-        self.agent.propose.assert_called_once()
+        self.agent.control.assert_called_once()
         prev = self.device.revision
         query = self.model("音量是多少", "音量", "查询")
         self.assertEqual(query["reply"], "音量 36")
@@ -142,7 +146,7 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(len(self.session.events), 3)
 
     def test_model_error_never_falls_back_to_rules(self):
-        self.agent.propose.side_effect = ModelUnavailable("offline")
+        self.agent.control.side_effect = ModelUnavailable("offline")
         result = self.session.converse({"text": "把音量调到70"})
         self.assertFalse(result["ok"])
         self.assertEqual(result["trace"]["result"], "offline")
@@ -156,7 +160,7 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(result["trace"]["changes"], {"brightness": [before["brightness"], 45]})
         self.assertEqual(result["state"]["volume"], before["volume"])
         self.assertEqual(result["trace"]["tool"], {"name": "set_brightness", "args": {"level": 45}})
-        self.agent.propose.assert_called_once()
+        self.agent.control.assert_called_once()
 
     def test_media_controls_and_consistency(self):
         self.key("watch", id="spring")
@@ -178,7 +182,7 @@ class LivingRoom(unittest.TestCase):
             finish.wait(timeout=3)
             return {"plan": {"功能": "电源", "操作": "关机", "参数": ""}}
 
-        self.agent.propose.side_effect = slow
+        self.agent.control.side_effect = slow
         output = []
         worker = threading.Thread(target=lambda: output.append(self.session.converse({"text": "关机"})))
         worker.start()
@@ -199,21 +203,20 @@ class LivingRoom(unittest.TestCase):
         plan = {"功能": "音量", "操作": "设为", "参数": "53"}
         result = {"id": "test", "choices": [{"message": {"content": json.dumps(plan)}}]}
         with patch.object(agent, "_request", return_value=result) as request:
-            output = agent.propose("音量请设为五十三", "当前屏幕：直播", [])
+            output = propose(ModelClient(agent), "音量请设为五十三", "当前屏幕：直播", [])
             path, payload = request.call_args.args
             self.assertEqual(path, "/v1/chat/completions")
             self.assertIn("音量请设为五十三", payload["messages"][-1]["content"])
             self.assertEqual(output["plan"], plan)
-            self.assertEqual(output["id"], "test")
             plan["功能"] = "unsupported"
             result["choices"][0]["message"]["content"] = json.dumps(plan)
             with self.assertRaises(ModelUnavailable):
-                agent.propose("请开始", "当前屏幕：首页", [])
+                propose(ModelClient(agent), "请开始", "当前屏幕：首页", [])
 
     def test_hold_has_no_implicit_retry(self):
         model = LocalAgent(10101)
-        session = Session(self.device, model)
-        content = json.dumps({"功能": "其它", "操作": "保持不变", "参数": ""})
+        session = TVEnvironment(self.device, model, policy=RawPolicy())
+        content = json.dumps({"name": "hold", "args": {}})
         with patch.object(model, "_request", return_value={"choices": [{"message": {"content": content}}]}) as calls:
             result = session.converse({"text": "关闭无线网络"})
         calls.assert_called_once()
@@ -260,16 +263,16 @@ class LivingRoom(unittest.TestCase):
         self.assertEqual(request("/media/prefs.json")[0], 404)
         self.assertEqual(request("/")[0], 200)
         self.assertEqual(request("/api/remote", {"name": "pause"}, Origin="https://example.org")[0], 403)
-        self.agent.propose.return_value = {"plan": {"功能": "播放", "操作": "播放", "参数": "春之谷"}}
+        self.agent.control.return_value = {"plan": {"功能": "播放", "操作": "播放", "参数": "春之谷"}}
         first = json.loads(request("/api/agent", {"text": "播放春之谷"})[1])
         self.assertTrue(first["ok"])
-        self.assertEqual(first["trace"]["mode"], "pure")
+        self.assertEqual(first["trace"]["strategy"], "app")
         self.assertEqual(request("/api/agent", {"text": "播放春之谷", "mode": "unknown"})[0], 400)
         self.assertNotIn("comparison_id", first["trace"])
         self.assertEqual(request("/api/agent", {"text": "播放春之谷", "mode": "guarded"})[0], 400)
         for kind in ("audit", "replan"):
             self.assertEqual(request("/api/compare", {"kind": kind})[0], 404)
-        self.agent.propose.assert_called_once()
+        self.agent.control.assert_called_once()
         self.assertEqual(json.loads(request("/api/state")[1])["rev"], first["state"]["rev"])
         self.assertTrue(json.loads(request("/api/remote", {"name": "pause"})[1])["state"]["playing"]["paused"])
         self.assertEqual(json.loads(request("/api/state")[1])["playing"]["id"], "spring")

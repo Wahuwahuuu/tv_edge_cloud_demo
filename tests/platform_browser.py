@@ -20,7 +20,7 @@ from tv_demo.television.agent import LocalAgent
 from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 
 
 class FixtureHandler(server.Handler):
@@ -99,7 +99,7 @@ def check(root, serve=False):
                             artwork_dir=root / "runtime/artwork"),
                     root / "设置.json")
     tv.tv.wifi_enabled = False  # No TV station traffic, including muted previews.
-    session = Session(tv, LocalAgent(None))
+    session = TVEnvironment(tv, LocalAgent(None))
     process = None
     with server.new_server(0, session) as http:
         http.RequestHandlerClass = partial(FixtureHandler, session=session)

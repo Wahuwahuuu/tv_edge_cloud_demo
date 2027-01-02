@@ -106,7 +106,7 @@ document.addEventListener('click', e=>{
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
   const d = el.dataset;
-  if (d.followWeather || d.scope) return assistantButton(el);
+  if (d.followWeather) return assistantButton(el);
   if (d.hand) return handKey(d.hand);
   if (d.minutes || d.pictureKey || d.profile) return settingsButton(el);
   if (d.resumeSerial) return resumeIfPaused(d.resumeSerial);

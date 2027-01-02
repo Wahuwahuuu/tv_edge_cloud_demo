@@ -13,6 +13,17 @@ sys.path.insert(0, str(ROOT))
 from tv_demo.television import server
 
 
+def policy_args():
+    """Local opt-in at process launch only. The browser cannot import arbitrary code."""
+    adapter = os.environ.get("SPARKLABTV_ADAPTER")
+    if adapter:
+        directory = os.environ.get("SPARKLABTV_ADAPTER_DIR")
+        if directory:
+            sys.path.append(str(Path(directory).expanduser().resolve(strict=True)))
+        return ["--adapter", adapter]
+    return ["--strategy", os.environ.get("SPARKLABTV_STRATEGY", "app")]
+
+
 def follow_window():
     # A pipe owned by the application also closes if the window process crashes.
     os.read(0, 1)
@@ -29,4 +40,4 @@ if __name__ == "__main__":
         binaries = ROOT / "bin" / "macos-arm64"
         server.main(["--home", str(HOME), "--no-open", "--port", "0",
                      "--engine", str(binaries / "llama-server"),
-                     "--ffmpeg", str(binaries / "ffmpeg")])
+                     "--ffmpeg", str(binaries / "ffmpeg"), *policy_args()])

@@ -3,61 +3,32 @@ from __future__ import annotations
 
 from collections import deque
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from copy import deepcopy
+from dataclasses import asdict, replace
 import json
 import threading
 
-from . import model_tools
-from .agent import PURE, InvalidPlan, LocalAgent, ModelUnavailable
-from .assistant import Assistant, plan_series
-from .observation import InputProfile, observe, render
+from .agent import LocalAgent, ModelClient
+from .observation import InputProfile, observe
+from .policies import BUILTINS, CatalogView, Request, Services, WeatherView, decide, factory
 from .receipt import receipt
-from .tools import BadArguments, Command, PICTURE, TOOLS, Unavailable, Unsupported, catalogue
+from .tools import BadArguments, Command, PICTURE, Unavailable, Unsupported, catalogue
 from .trajectory import Snapshot, replay
-from .weather import Offline
-
-
-@dataclass(frozen=True)
-class ModelAdapter:
-    """Single model contract. Experiments can replace it on a private environment."""
-    mode: str = PURE
-
-    def propose(self, agent, query, observation, history, muted, context):
-        return agent.propose(query, observation, history)
-
-    def episode_plan(self, agent, query, titles, trace):
-        return plan_series(agent, query, titles, trace)
-
-    def bind(self, plan, catalog, focus):
-        command = model_tools.resolve(plan, catalog, focus)
-        if command.name not in TOOLS or not TOOLS[command.name].legacy:
-            raise Unsupported("当前助手工具菜单不支持此操作")
-        return command
+from .weather import Offline, Weather
 
 
 class TVEnvironment:
-    def __init__(self, tv, agent=None, profile=InputProfile(), *, adapters=None, assistant=None):
+    def __init__(self, tv, agent=None, profile=InputProfile(), *, policy=None, weather=None, event_limit=None):
         self.tv = tv
         self.agent = agent if agent is not None else LocalAgent(None)
-        self.assistant = assistant or Assistant()
-        if adapters is not None and (not isinstance(adapters, dict) or set(adapters) - {PURE}):
-            raise BadArguments("实验适配器只能替换 pure")
-        self.adapter = (adapters or {}).get(PURE, ModelAdapter())
+        self.policy = policy if policy is not None else factory("app")()
+        self.external = self.policy if self.policy.name not in BUILTINS else None
+        self._weather = weather if weather is not None else Weather()
         self.lock = threading.RLock()
         self.pending = threading.Lock()
-        self.events = deque(maxlen=20)
+        self.events = deque(maxlen=event_limit)
         self.profile = profile
         self._stream = None
-
-    @property
-    def history(self):
-        """Compatibility view of the latest exchange, never a model input."""
-        with self.lock:
-            last = self.events[0] if self.events else None
-            if not last or last["source"] != "model":
-                return []
-            return [{"role": "user", "content": last["query"]},
-                    {"role": "assistant", "content": last["reply"]}]
 
     @property
     def user_history(self):
@@ -68,29 +39,44 @@ class TVEnvironment:
     def tools():
         return catalogue()
 
+    def settings(self):
+        return dict(asdict(self.profile), strategy=self.policy.name, protocol=self.policy.protocol,
+                    external=self.external.name if self.external else None)
+
     def configure(self, body):
         with self.lock:
-            if not body or set(body) - {"observation", "history"}:
-                raise BadArguments("请输入观测方式或历史设置")
-            self.profile = replace(self.profile, **body)
-            self._record("profile", asdict(self.profile))
-            return asdict(self.profile)
+            if not body or set(body) - {"observation", "history", "strategy"}:
+                raise BadArguments("请输入助手策略、观测方式或历史设置")
+            changes = dict(body)
+            strategy = changes.pop("strategy", self.policy.name)
+            profile = replace(self.profile, **changes)
+            if not isinstance(strategy, str):
+                raise BadArguments("未知助手策略")
+            if strategy != self.policy.name:
+                if self.pending.locked():
+                    raise Unavailable("请等本次操作完成后再切换助手策略")
+                self.policy = (self.external if self.external and self.external.name == strategy
+                               else factory(strategy)())
+            self.profile = profile
+            self._record("profile", dict(asdict(profile), strategy=strategy))
+            return self.settings()
 
     def observe(self, view="full"):
         with self.lock:
-            return observe(self.tv, self.state(), view)
+            state = self.state()
+            return observe(self.tv.catalog, dict(state, focus=self.tv.focus_id(state)), view)
 
     def weather(self, body):
         """City search and preference changes require explicit UI actions."""
         if set(body) == {"city"}:
             if not self.state()["wifi_enabled"]:
                 raise Offline("电视网络已关闭，联网后才能查找城市")
-            return {"cities": self.assistant.weather.cities(body["city"])}
+            return {"cities": self._weather.cities(body["city"])}
         if set(body) != {"default"}:
             raise BadArguments("请选择天气城市")
         with self.lock:
             key = body["default"]
-            self.tv.weather_place = None if key is None else self.assistant.weather.select(key)
+            self.tv.weather_place = None if key is None else self._weather.select(key)
             self.tv.save()
             self._record("weather_place", self.tv.weather_place)
             return {"state": self.state(guide=True)}
@@ -126,7 +112,7 @@ class TVEnvironment:
             s["library_size"] = len(self.tv.catalog.items)
             s["library_version"] = self.tv.catalog.version
             s["focus"] = self.tv.focus_id(s)
-            s["profile"] = asdict(self.profile)
+            s["profile"] = self.settings()
             place = self.tv.weather_place
             s["weather_city"] = {k: place[k] for k in ("name", "region")} if place else None
         return s
@@ -203,6 +189,7 @@ class TVEnvironment:
                 reply = f"找到 {len(reply)} 部，有{names}等。" if len(reply) > 6 else f"片库里有{names}。"
             else:
                 reply = f"片库里没找到「{term}」。" if term else "片库里暂时没有影片。"
+        trace.setdefault("model_calls", 0)
         s = self._state(True)
         trace.update(at=s["time"], result=result, reply=reply, rev=s["rev"])
         fields = ("channel", "volume", "brightness", "muted", "power", "wifi_enabled", "page", "keyword",
@@ -258,110 +245,73 @@ class TVEnvironment:
         finally:
             self.pending.release()
 
-    def _execute(self, command, trace, history):
-        try:
-            review = getattr(self.adapter, "review", None)
-            if review is not None:  # Only an explicitly injected experiment can provide this hook.
-                trace["stage"] = "review"
-                review(command, trace["query"], history, self.tv)
-            trace["stage"] = "device"
-            result = command.name if command.name in ("ask", "hold") else "done"
-            return result, self.tv.apply(command)
-        except Unavailable as exc:
-            if trace["stage"] == "device":
-                trace["failure"] = exc.code
-            return "blocked", "未执行 · " + str(exc)
-
     def _converse(self, body):
-        # Legacy evaluations and old API clients keep their original TV-only menu.
-        scope = body.get("scope", "tv")
-        if scope not in ("tv", "auto") or ("weather_id" in body and
-                (scope != "auto" or type(body["weather_id"]) is not int)):
-            raise BadArguments("未知助手范围或天气城市")
-        if body.get("mode", PURE) != PURE:
-            raise BadArguments("电视助手仅支持 pure，请省略 mode")
+        if set(body) - {"text", "playhead", "focus", "weather_id", "weather_followup"}:
+            raise BadArguments("未知助手参数，请在开发者模式选择策略")
+        if "weather_id" in body and type(body["weather_id"]) is not int:
+            raise BadArguments("未知天气城市")
         query = body.get("text", "")
         if not isinstance(query, str) or not 0 < len(query.strip()) <= 500:
             raise Unavailable("请输入 1 至 500 字的电视指令")
-        query = query.strip()
         with self.lock:
             if "playhead" in body:
                 self.checkpoint(body["playhead"], save=False)
             if "focus" in body:
                 self.focus({"id": body["focus"]})
-            before = self.state()
-            profile = self.profile
-            preferred = self.tv.weather_place
-            previous = None
-            if body.get("weather_followup") is True and self.events and profile.history != "none":
-                last = self.events[0]
-                if (last.get("result") == "answer"
-                        and last.get("info", {}).get("forecast")):
-                    previous = last["info"]
-            observation = render(profile.observation, observe(self.tv, before, profile.observation))
-            playing = before["playing"]
-            focus = self.tv.focus_id(before)
-            context = profile.context(self.events[0] if self.events else None)
-            history = profile.messages(context)
-            catalog = self.tv.catalog
-            titles = tuple(catalog.items[ids[0]].series for ids in catalog.series.values())
-        trace = {"source": "model", "model": self.agent.model, "mode": PURE, "scope": scope,
-                 "query": query, "observation": observation, "focus": focus,
-                 "input_history": history, "profile": asdict(profile),
-                 "initial": {k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
-                                                   "muted", "wifi_enabled", "playing", "sleep_at", *PICTURE)}}
-        try:
-            planner = getattr(self.adapter, "episode_plan", None)
-            proposal = None
-            if ((titles or catalog.personal_directory is not None) and planner
-                    and isinstance(self.agent, LocalAgent) and "weather_id" not in body):
-                proposal = planner(self.agent, query, titles, trace)
-            if proposal is None and scope == "auto":
-                answer = self.assistant.respond(self.agent, trace, self.state, self.tv.clock, self._timer_status,
-                                                preferred, body.get("weather_id"), previous)
-                if answer is not None:
-                    with self.lock:
-                        now = self.state()
-                        if before["power"] != now["power"] or (
-                                "weather_id" not in body and trace["info"]["kind"] == "weather"
-                                and preferred != self.tv.weather_place):
-                            trace.update(stage="state", failure="stale")
-                            return self._log(trace, now, "stale", "电视状态已变化，请再试一次")
-                        return self._log(trace, now, *answer)
-            if proposal is None:
-                proposal = self.adapter.propose(self.agent, query, observation, history, before["muted"], context)
-            trace.update(proposal)
-        except InvalidPlan as exc:
-            trace.update(stage="format", raw=exc.raw)
-            with self.lock:
-                return self._log(trace, self.state(), "invalid", str(exc))
-        except ModelUnavailable as exc:
-            trace["stage"] = "connection"
-            with self.lock:
-                return self._log(trace, self.state(), "offline", str(exc))
+            self.tick()
+            before = self._state(True)
+            focus = before["focus"]
+            preferred = deepcopy(self.tv.weather_place)
+            state = deepcopy(before)
+            state["weather_city"] = deepcopy(preferred)
+            policy = self.policy
+            weather = WeatherView(self._weather.select, self._weather.recent, self._weather.forecast)
+            request = Request(
+                query=query, state=state, events=deepcopy(tuple(reversed(self.events))),
+                tools=self.tools(), catalog=CatalogView.from_catalog(self.tv.catalog),
+                services=Services(self.tv.clock, self._timer_status, weather),
+                agent=ModelClient(self.agent), profile=self.profile,
+                weather_id=body.get("weather_id"), weather_followup=body.get("weather_followup") is True)
+
+        # Do not hold the device lock during inference. Remote, timer and player
+        # actions must be able to invalidate a pending proposal.
+        decision = decide(policy, request)
+        trace = decision.trace()
+        trace.update(source="model", model=request.agent.model, query=query,
+                     focus=focus, profile=asdict(request.profile),
+                     initial={k: before[k] for k in ("power", "page", "channel", "volume", "brightness",
+                              "muted", "wifi_enabled", "playing", "sleep_at", *PICTURE)})
+        trace.setdefault("input_history", [])
+        trace.setdefault("observation", "")
         with self.lock:
             current = self.state()
-            if before["rev"] != current["rev"] or playing.get("id") != current["playing"].get("id"):
+            command = decision.command
+            if command is None:
+                trace["stage"] = decision.details.get("stage", "information")
+                if (trace["stage"] == "information" and
+                        (before["power"] != current["power"] or
+                         ("weather_id" not in body and preferred != self.tv.weather_place))):
+                    trace.update(stage="state", failure="stale")
+                    return self._log(trace, current, "stale", "电视状态已变化，请再试一次")
+                return self._log(trace, current, decision.result, decision.answer)
+            if (before["rev"] != current["rev"] or
+                    before["playing"].get("id") != current["playing"].get("id")):
                 trace["stage"] = "state"
-                return self._log(trace, self.state(), "stale", "电视已变化，之前的指令未执行")
+                return self._log(trace, current, "stale", "电视已变化，之前的指令未执行")
+            if (command.name in ("favorite", "watch") and isinstance(command.args, dict)
+                    and "series" not in command.args and focus != self.tv.focus_id(current)):
+                trace["stage"] = "state"
+                return self._log(trace, current, "stale", "选中的影片已变化，请重新选择")
+            trace.update(stage="device", tool=asdict(command))
             try:
-                trace["stage"] = "arguments"
-                command = self.adapter.bind(trace["plan"], self.tv.catalog, focus)
+                reply = self.tv.apply(command)  # validates every path against tools.py
             except Unavailable as exc:
-                if isinstance(exc, Unsupported):
-                    trace["failure"] = exc.code
-                status, reply = "blocked", "未执行 · " + str(exc)
-            else:
-                trace["tool"] = asdict(command)
-                # A named series uses its episode history, never the highlighted
-                # poster. The revision and playing ID checks above still apply.
-                uses_focus = (command.name == "favorite" or
-                              (command.name == "watch" and "series" not in command.args))
-                if uses_focus and focus != self.tv.focus_id(current):
-                    trace["stage"] = "state"
-                    return self._log(trace, current, "stale", "选中的影片已变化，请重新选择")
-                status, reply = self._execute(command, trace, context)
-            return self._log(trace, current, status, reply)
+                if isinstance(exc, (BadArguments, Unsupported)):
+                    trace["stage"] = "arguments"
+                trace["failure"] = exc.code
+                return self._log(trace, current, "blocked", "未执行 · " + str(exc))
+            result = command.name if command.name in ("ask", "hold") else "done"
+            return self._log(trace, current, result, reply)
 
     def snapshot(self):
         with self.lock:
@@ -404,7 +354,3 @@ class TVEnvironment:
         if self._stream is not None:
             when = self.tv.clock() if at is None else at
             self._stream.write(json.dumps({"at": when, kind: data}, ensure_ascii=False) + "\n")
-
-
-# Existing callers and archived evaluation entry points use this name.
-Session = TVEnvironment

@@ -8,7 +8,6 @@ import unittest
 from unittest.mock import Mock
 
 from tv_demo.television.agent import ModelUnavailable
-from tv_demo.television.assistant import Assistant
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
 from tv_demo.television.observation import InputProfile
@@ -43,11 +42,13 @@ class AssistantTests(unittest.TestCase):
         self.fetch = Mock()
         self.weather = Weather(self.fetch, clock=lambda: self.now)
         self.session = TVEnvironment(self.tv, self.agent, InputProfile(history="user"),
-                                     assistant=Assistant(self.weather))
+                                     weather=self.weather)
 
     def ask(self, question, *outputs, **kw):
+        if "weather_id" not in kw:
+            outputs = ({"类别": "其他"}, *outputs)
         self.agent._request.side_effect = [output(x) if not isinstance(x, Exception) else x for x in outputs]
-        result = self.session.converse(dict(text=question, scope="auto", **kw))
+        result = self.session.converse(dict(text=question, **kw))
         if "info" in result["trace"]:
             self.assertFalse(result["receipt"]["executed"])
             self.assertEqual(result["trace"]["changes"], {})
@@ -70,11 +71,12 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(answer["reply"], hostile)
         self.assertEqual(answer["receipt"], dict(code="answer", executed=False, completed=True))
         self.assertEqual(self.session.state()["power"], "ON")
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
         self.fetch.assert_not_called()
         self.assertEqual(self.session.profile.context(self.session.events[0]), [])
-        self.agent.propose.return_value = {"plan": {"功能": "音量", "操作": "设为", "参数": "32"}}
-        self.assertEqual(self.ask("调声音", {"意图": "设置"})["state"]["volume"], 32)
+        volume = {"功能": "音量", "操作": "设为", "参数": "32"}
+        self.assertEqual(self.ask("调声音", {"意图": "设置"}, volume)["state"]["volume"], 32)
 
     def test_read_real_clock_while_offline(self):
         self.tv.tv.wifi_enabled = False
@@ -83,7 +85,8 @@ class AssistantTests(unittest.TestCase):
         self.assertEqual(result["trace"]["info"]["kind"], "clock")
         self.assertIn("还不能", self.ask("新闻", {"意图": "查询"}, {"对象": "实时资讯"})["reply"])
         self.fetch.assert_not_called()
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_timer_query_reports_remaining_time_without_setting_a_new_timer(self):
         self.session.remote({"name": "set_sleep_timer", "args": {"minutes": 30}})
@@ -91,7 +94,8 @@ class AssistantTests(unittest.TestCase):
         self.now += 6 * 60
         self.assertIn("24 分钟", self.ask("多久关机", {"意图": "查询"}, {"对象": "定时关机"})["reply"])
         self.assertEqual(self.tv.sleep_at, end)
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_identity_and_chat_only_see_their_own_turn(self):
         self.choose()
@@ -110,7 +114,8 @@ class AssistantTests(unittest.TestCase):
             for word in ("天气", "联网", "工具", "测试市", "选台", "调音量", "报时"):
                 self.assertNotIn(word, prompt)
         self.fetch.assert_not_called()
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_network_context_is_scoped_to_explicit_model_choice(self):
         for wifi, phrase in ((True, "可联网查询当地天气"), (False, "已关闭")):
@@ -127,7 +132,8 @@ class AssistantTests(unittest.TestCase):
             self.assertNotIn("天气", r["trace"]["info"]["reply_prompt"])
             self.assertEqual(r["reply"], "本次身份回答")
         self.fetch.assert_not_called()
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_failed_topic_selection_or_generation_has_no_canned_introduction(self):
         for result, code in [([{"类别": "无效分类"}], "invalid_format"),
@@ -136,7 +142,8 @@ class AssistantTests(unittest.TestCase):
             self.assertEqual(r["receipt"]["code"], code)
             self.assertNotIn("天气", r["reply"])
         self.fetch.assert_not_called()
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_invalid_or_offline_router_never_falls_through_to_planner(self):
         for out, code in (("?", "invalid_format"), ({"意图": "删除"}, "invalid_format"),
@@ -145,13 +152,13 @@ class AssistantTests(unittest.TestCase):
             result = self.ask("问题", out)
             self.assertEqual(result["receipt"]["code"], code)
             self.assertNotIn("comparison_id", result["trace"])
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
         self.fetch.assert_not_called()
 
-    def test_tv_scope_and_legacy_api_do_not_use_router(self):
-        self.agent.propose.return_value = {"plan": {"功能": "音量", "操作": "设为", "参数": "19"}}
-        for body in ({"text": "音量"}, {"text": "音量", "scope": "tv"}):
-            self.assertEqual(self.session.converse(body)["state"]["volume"], 19)
+    def test_removed_scope_cannot_bypass_strategy(self):
+        with self.assertRaises(BadArguments):
+            self.session.converse({"text": "音量", "scope": "tv"})
         self.agent._request.assert_not_called()
         self.fetch.assert_not_called()
 
@@ -183,7 +190,8 @@ class AssistantTests(unittest.TestCase):
         messages = self.agent._request.call_args.args[1]["messages"]
         self.assertIn('"rain": 80', messages[-1]["content"])
         self.assertNotIn("longitude", messages[-1]["content"])
-        self.agent.propose.assert_not_called()
+        self.assertFalse(any(c.args[1].get("response_format", {}).get("json_schema", {}).get("name") == "tv_action"
+                             for c in self.agent._request.call_args_list))
 
     def test_selected_city_persists_can_be_overridden_and_cleared(self):
         self.choose()
@@ -219,9 +227,9 @@ class AssistantTests(unittest.TestCase):
         r = self.ask("现在几点", {"意图": "时间"}, {"对象": "日期时间"}, weather_followup=True)
         self.assertEqual(r["trace"]["info"]["kind"], "clock")
         self.ask("天气", {"意图": "天气"}, fields, {"重点": "气温"})
-        self.agent.propose.return_value = {"plan": {"功能": "音量", "操作": "设为", "参数": "42"}}
-        self.assertEqual(self.ask("电视音量", {"意图": "设置"}, weather_followup=True)["state"]["volume"], 42)
-        self.assertEqual(self.agent.propose.call_args.args[2], [])
+        volume = {"功能": "音量", "操作": "设为", "参数": "42"}
+        self.assertEqual(self.ask("电视音量", {"意图": "设置"}, volume, weather_followup=True)["state"]["volume"], 42)
+        self.assertEqual(self.agent._request.call_args.args[1]["messages"][1:-1], [])
         r = self.ask("天气", {"意图": "天气"}, dict(fields, 城市="外地"), {"重点": "气温"})
         self.assertEqual(r["trace"]["info"]["city"], "测试市")
         r = self.ask("杭州有雨吗", {"意图": "天气"}, dict(fields, 城市="杭州"), weather_followup=True)

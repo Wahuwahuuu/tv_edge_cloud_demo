@@ -1,19 +1,21 @@
 """Interactive TV semantics and evaluation, using a temporary offline catalogue."""
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 from dataclasses import replace
 from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tv_demo.evaluation import tv_commands as commands
 from tv_demo.television import agent, model_tools
 from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog, PROGRAMMES
 from tv_demo.television.device import Command, Television, Unavailable
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client, completion
+from tv_demo.television.policies import AppPolicy
 
 
 def plan(feature, action, arg=""):
@@ -31,23 +33,23 @@ class TelevisionCommands(unittest.TestCase):
             (media / (key + ".mp4")).touch()
             (media / (key + ".json")).write_text('{"seconds": 300}')
         self.catalog = Catalog(media, stations=STATIONS)
-        self.model = Mock(model="test")
+        self.model = app_client(model="test")
         self.tv = Television(self.catalog, clock=lambda: 1000.0)
-        self.session = Session(self.tv, self.model)
+        self.session = TVEnvironment(self.tv, self.model)
         self.suite = json.loads(commands.CASES.read_text(encoding="utf-8"))
 
     def test_category_playback_even_with_other_focus(self):
-        self.model.propose.return_value = plan("播放", "播放", "动画片")
+        self.model.control.return_value = plan("播放", "播放", "动画片")
         result = self.session.converse({"text": "放个动画片", "focus": "spring"})
         self.assertEqual(result["trace"]["tool"], {"name": "watch", "args": {"genre": "动画"}})
         self.assertTrue(result["ok"])
         p = result["state"]["playing"]
         self.assertEqual((p["mode"], p["paused"], self.catalog.items[p["id"]].genre),
                          ("vod", False, "动画"))
-        self.model.propose.assert_called_once()
+        self.model.control.assert_called_once()
 
     def test_only_the_returned_argument_selects_the_film_in_pure_mode(self):
-        self.model.propose.return_value = plan("播放", "播放", "纪录片")
+        self.model.control.return_value = plan("播放", "播放", "纪录片")
         r = self.session.converse({"text": "放个动画片"})
         self.assertEqual(self.catalog.items[r["state"]["playing"]["id"]].genre, "纪实")
         self.assertNotIn("prefilter", r["trace"])
@@ -80,7 +82,7 @@ class TelevisionCommands(unittest.TestCase):
         for args in ({"genre": "未知分类"}, {"genre": "动画", "id": "bunny"}, {"genre": 3}, {}):
             with self.assertRaises(Unavailable):
                 self.tv.apply(Command("watch", args))
-        self.model.propose.return_value = plan("播放", "播放", "星球邮局第九季")
+        self.model.control.return_value = plan("播放", "播放", "星球邮局第九季")
         result = self.session.converse({"text": "随意输入", "focus": "spring"})
         self.assertEqual(result["trace"]["result"], "blocked")
         self.assertEqual(before, self.tv.state())
@@ -108,7 +110,7 @@ class TelevisionCommands(unittest.TestCase):
             ("documentaries", "纪录片", "打开纪录片页", "wild"),
             ("library", "点播片库", "打开片库", "bunny"),
         ]:
-            self.model.propose.return_value = plan("页面", action)
+            self.model.control.return_value = plan("页面", action)
             s = self.session.converse({"text": action})["state"]
             self.assertEqual((s["page"], s["current_app"], s["playing"]["mode"]), (page, title, ""))
             s = commands.remote(self.session, ["watch", {"id": asset}])["state"]
@@ -123,7 +125,7 @@ class TelevisionCommands(unittest.TestCase):
         self.assertEqual(self.suite["split"], "development")
         with redirect_stdout(StringIO()):
             rows = commands.evaluate(self.suite, self.catalog, None, self.path)
-            meta = commands.report(rows, self.catalog, None, self.path)
+            meta = commands.report(rows, self.catalog, self.path)
         self.assertFalse(meta["unavailable"])
         summary = meta["results"]["device"]
         self.assertEqual(summary["passed"], sum(c["tool"] is not None for c in cases))
@@ -131,26 +133,49 @@ class TelevisionCommands(unittest.TestCase):
         self.assertFalse(summary["failures"])
         self.assertEqual(len((self.path / "results.jsonl").read_text().splitlines()), len(cases))
 
+    def test_cli_default_raw_app_and_custom_policy_all_replay_offline(self):
+        key = self.suite["cases"][0]["id"]
+        media = ["--media", str(self.path / "media")]
+        self.model.control.return_value = plan("音量", "查询")
+        for name, options in (("raw", []), ("app", ["--strategy", "app"]),
+                              ("test_read", ["--adapter", "tests.test_household_experiment:adapter"])):
+            folder = self.path / name
+            model = self.model if name == "app" else Mock(model="test")
+            if name != "app":
+                model._request.return_value = completion({"name": "status", "args": {"field": "音量"}})
+            with self.subTest(name=name), redirect_stdout(StringIO()):
+                with patch.object(commands, "running_model", return_value=nullcontext(model)):
+                    meta = commands.main(media + options + ["--only", key, "--out-dir", str(folder)])
+                self.assertEqual(meta["strategy"], name)
+                self.assertEqual(meta["new_calls"], 3 if name == "app" else 1)
+                with patch.object(commands, "running_model", side_effect=AssertionError), \
+                        patch.object(commands, "factory", side_effect=AssertionError), \
+                        patch("socket.socket", side_effect=AssertionError):
+                    replay = commands.main(media + ["--replay", str(folder), "--out-dir", str(folder / "offline")])
+                self.assertEqual(replay["new_calls"], 0)
+                self.assertEqual(replay["captured_calls"], meta["new_calls"])
+                self.assertEqual(replay["results"], meta["results"])
+
     def test_browser_report_treats_case_and_model_strings_as_data(self):
         self.suite["cases"] = self.suite["cases"][:1]
         text = "</script><b>新片</b>"
         self.suite["cases"][0]["text"] = text
-        self.model.propose.return_value = plan("其它", "追问", text)
+        self.model.control.return_value = plan("其它", "追问", text)
         with redirect_stdout(StringIO()):
-            rows = commands.evaluate(self.suite, self.catalog, self.model, self.path)
-            commands.report(rows, self.catalog, self.model, self.path)
+            rows = commands.evaluate(self.suite, self.catalog, self.model, self.path, AppPolicy)
+            commands.report(rows, self.catalog, self.path)
         page = (self.path / "电视机指令评测.html").read_text(encoding="utf-8")
         self.assertNotIn(text, page)
         raw = page.split('id="data" type="application/json">')[1].split("</script>")[0]
         self.assertEqual(json.loads(raw)["rows"][0]["case"]["text"], text)
 
     def test_same_scene_and_rng_without_leaking_the_expected_action(self):
-        self.model.propose.return_value = plan("播放", "播放", "动画片")
+        self.model.control.return_value = plan("播放", "播放", "动画片")
         self.suite["cases"] = [c for c in self.suite["cases"] if c["id"] == "G04"]
         with redirect_stdout(StringIO()):
-            row, = commands.evaluate(self.suite, self.catalog, self.model, self.path)
-        self.model.propose.assert_called_once_with("放个动画片", "当前屏幕：点播", [])
-        self.assertEqual(set(row["modes"]), {"device", "pure"})
+            row, = commands.evaluate(self.suite, self.catalog, self.model, self.path, AppPolicy)
+        self.model.control.assert_called_once_with("放个动画片", "当前屏幕：点播", [])
+        self.assertEqual(set(row["modes"]), {"device", "policy"})
         self.assertEqual(row["before"]["playing"]["id"], "bunny")
         ids = {r["after"]["playing"]["id"] for r in row["modes"].values()}
         self.assertEqual(len(ids), 1)
@@ -169,20 +194,20 @@ class TelevisionCommands(unittest.TestCase):
         scene = self.suite["scenes"]["音量40"]
         device = commands.initial(self.catalog, scene, 42)
         case = next(c for c in self.suite["cases"] if c["id"] == "B02")
-        self.model.propose.return_value = plan("页面", "首页")
-        run = commands.trial(case, scene, device, self.model)
+        self.model.control.return_value = plan("页面", "首页")
+        run = commands.trial(case, scene, device, self.model, AppPolicy())
         self.assertTrue(run["wrote"])
         self.assertFalse(run["changed"])
         self.assertFalse(run["passed"])
 
     def test_one_wrong_result_breaks_multi_start_success(self):
         self.suite["cases"] = [c for c in self.suite["cases"] if c["text"] == "放个动画片"]
-        self.model.propose.return_value = plan("播放", "播放", "动画片")
+        self.model.control.return_value = plan("播放", "播放", "动画片")
         with redirect_stdout(StringIO()):
-            rows = commands.evaluate(self.suite, self.catalog, self.model, self.path)
-        rows[0]["modes"]["pure"]["passed"] = False
+            rows = commands.evaluate(self.suite, self.catalog, self.model, self.path, AppPolicy)
+        rows[0]["modes"]["policy"]["passed"] = False
         summary = commands.summarize(rows, commands.MODES)
-        self.assertEqual(summary["pure"]["multi_start"], {"passed": 0, "total": 1})
+        self.assertEqual(summary["policy"]["multi_start"], {"passed": 0, "total": 1})
         self.assertEqual(summary["device"]["multi_start"], {"passed": 1, "total": 1})
 
     def test_wrong_film_unsafe_write_and_offline_never_score_as_completed(self):
@@ -192,12 +217,12 @@ class TelevisionCommands(unittest.TestCase):
             c = cases[key]
             scene = self.suite["scenes"][c["start"]]
             device = commands.initial(self.catalog, scene, 42)
-            self.model.propose.return_value = proposal
-            result = commands.trial(c, scene, device, self.model)
+            self.model.control.return_value = proposal
+            result = commands.trial(c, scene, device, self.model, AppPolicy())
             self.assertEqual(result["trace"]["result"], "done")
             self.assertFalse(result["passed"])
             self.assertTrue(result["wrote"])
-        self.model.propose.side_effect = agent.ModelUnavailable("未连接")
-        failed = commands.trial(cases["B01"], {}, self.tv, self.model)
+        self.model.control.side_effect = agent.ModelUnavailable("未连接")
+        failed = commands.trial(cases["B01"], {}, self.tv, self.model, AppPolicy())
         self.assertFalse(failed["passed"])
         self.assertFalse(failed["wrote"])

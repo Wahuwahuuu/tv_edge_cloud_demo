@@ -21,13 +21,13 @@ from tv_demo.television.broadcasts import STATIONS
 from tv_demo.television.catalog import Catalog
 from tv_demo.television.device import Television
 from tv_demo.television.live_stream import stream_command
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
 
 
 @contextmanager
 def serving(root, *, personal_import=None, **kw):
     library = Catalog(root / "片库 folder", stations=STATIONS, personal_directory=personal_import)
-    session = Session(Television(library, root / "用户配置.json"), LocalAgent(None))
+    session = TVEnvironment(Television(library, root / "用户配置.json"), LocalAgent(None))
     with server.new_server(0, session, **kw) as http:
         worker = threading.Thread(target=partial(http.serve_forever, poll_interval=.05), daemon=True)
         worker.start()

@@ -5,7 +5,6 @@ from collections import Counter, defaultdict
 import math
 import statistics
 
-from tv_demo.television.agent import PURE
 
 PART_LABELS = {"daily": "家庭单轮", "inventory": "片库与频道目录", "dialogs": "连续对话",
                "massive": "MASSIVE 中文原话", "held_out": "独立留出集"}
@@ -36,7 +35,7 @@ def operation(row):
 
 def part_report(rows):
     def result(r):
-        return r["modes"][PURE]
+        return r["evaluation"]
 
     def count(subset):
         return fraction(result(r)["passed"] for r in subset)
@@ -114,21 +113,21 @@ def summarize(rows, model, catalog):
             "streams": sum(bool(s.streams) for s in catalog.stations),
             "local": len(catalog.channels), "parts": {}}
     if model:
-        meta["overall"] = {PURE: experiment(rows)}
+        meta["overall"] = experiment(rows)
     for part, subset in group_by(rows, lambda r: r["part"]).items():
         data = {"ids": len({r["id"] for r in subset}), "episodes": sum(r["turn"] == 1 for r in subset),
                 "turns": len(subset), "texts": len({r["text"] for r in subset}),
-                "device_steps": sum(len(r["device"]) for r in subset), "modes": {}}
+                "device_steps": sum(len(r["device"]) for r in subset), "metrics": None}
         if model:
-            data["modes"][PURE] = part_report(subset)
-            data["modes"][PURE]["experiment"] = experiment(subset)
+            data["metrics"] = part_report(subset)
+            data["metrics"]["experiment"] = experiment(subset)
         meta["parts"][part] = data
     return meta
 
 
 def experiment(rows):
     """Whole-request metrics next to the original per-command denominators."""
-    trials = [r["modes"][PURE] for r in rows]
+    trials = [r["evaluation"] for r in rows]
     by_kind = defaultdict(list)
     for r, v in zip(rows, trials):
         by_kind[r["kind"]].append(v)
@@ -193,27 +192,3 @@ def experiment(rows):
         "device_executed": sum(r.get("executed") is True for r in receipts),
         "changed": count(trials, "changed"),
     }
-
-
-def paired(tv, auto):
-    """Compare matched requests, keeping both actual dialogue trajectories."""
-    if len(tv) != len(auto):
-        raise ValueError("两个入口的轮次不一致")
-    counts = Counter()
-    for a, b in zip(tv, auto):
-        if any(a[k] != b[k] for k in ("part", "id", "start", "turn", "goal", "text")):
-            raise ValueError("两个入口的请求不对应")
-        x, y = a["modes"][PURE], b["modes"][PURE]
-        counts["tv_calls"] += x["calls"]
-        counts["auto_calls"] += y["calls"]
-        if a["kind"] in CORE:
-            for prefix in ("core", a["kind"]):
-                before, after = x["decision"]["completed"], y["decision"]["completed"]
-                counts[prefix + "_gain"] += not before and after
-                counts[prefix + "_loss"] += before and not after
-        if a["kind"] == "status":
-            avoided = x["write_call"] and not y["write_call"]
-            counts["avoided_query_writes"] += avoided
-            counts["avoided_by_wrong_route"] += avoided and y["decision"]["route_ok"] is False
-            counts["added_query_writes"] += y["write_call"] and not x["write_call"]
-    return dict(counts, call_ratio=counts["auto_calls"] / counts["tv_calls"] if counts["tv_calls"] else None)

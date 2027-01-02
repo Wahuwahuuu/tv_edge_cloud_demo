@@ -1,7 +1,6 @@
 """Device commands and argument boundaries shared by every input path.
 
-The old model menus are wire formats. They may choose only a subset of this
-catalogue. Nothing here reads a user utterance or infers a missing argument.
+Nothing here reads a user utterance or infers a missing argument.
 """
 from __future__ import annotations
 
@@ -62,7 +61,6 @@ class Tool:
     label: str
     variants: tuple = ({},)
     effect: str = "write"
-    legacy: bool = True
 
 
 # Each variant is an exact set of arguments. Optional arguments are explicitly
@@ -78,7 +76,7 @@ TOOLS = {
     "power_control": Tool("电源", ({"action": choice(("on", "standby", "off"))},)),
     "set_sleep_timer": Tool("定时关机", ({"minutes": integer(1, 720)},)),
     "cancel_sleep_timer": Tool("取消定时"),
-    "set_picture": Tool("画面模式或比例", tuple({k: choice(v)} for k, v in PICTURE.items()), legacy=False),
+    "set_picture": Tool("画面模式或比例", tuple({k: choice(v)} for k, v in PICTURE.items())),
     "switch_channel": Tool("指定频道", ({"channel": TEXT},)),
     "step_channel": Tool("上一个或下一个频道", ({"step": integer(-1, 1, nonzero=True)},)),
     "return_channel": Tool("返回原频道"),
@@ -89,7 +87,7 @@ TOOLS = {
     "pause": Tool("暂停"),
     "resume": Tool("继续"),
     "skip": Tool("相对跳转", ({"seconds": integer(-3600, 3600)},)),
-    "seek": Tool("跳到指定秒数", ({"position": integer(0, 86400)},), legacy=False),
+    "seek": Tool("跳到指定秒数", ({"position": integer(0, 86400)},)),
     "restart": Tool("从头播放"),
     "settings": Tool("打开设置", effect="ui"),
     "ask": Tool("追问", ({}, {"question": TEXT}), "dialogue"),
@@ -120,8 +118,8 @@ def validate(command):
 
 
 def catalogue():
-    """JSON-serializable device contract. Does not change either model prompt."""
-    return {name: {"label": tool.label, "effect": tool.effect, "legacy": tool.legacy,
+    """Return an independent, JSON-serializable copy of the complete device contract."""
+    return {name: {"label": tool.label, "effect": tool.effect,
                    "arguments": {"oneOf": [
                        {"type": "object", "properties": deepcopy(fields), "required": list(fields),
                         "additionalProperties": False} for fields in tool.variants]}}

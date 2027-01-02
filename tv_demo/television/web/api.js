@@ -167,6 +167,7 @@ export async function refresh() {
     const changed = next.library_size !== films.size || (next.library_version || 0)!==metadataVersion;
     if (changed) setLibrary(await api('library'));
     if (reconnecting || !state || changed || next.rev > state.rev || next.playing.id !== state.playing.id ||
+        next.profile.strategy!==state.profile.strategy ||
         next.profile.observation!==state.profile.observation || next.profile.history!==state.profile.history ||
         scheduleChanged(next)) accept(next,reconnecting || !state);
     if (changed && !onPlayer()) publish('rediscovered');

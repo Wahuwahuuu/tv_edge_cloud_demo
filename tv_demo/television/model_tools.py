@@ -1,11 +1,14 @@
-"""Fixed tool contract for pure inference. The dispatcher only receives a plan.
+"""Control menu for the app policy. The dispatcher only receives a plan.
 
 Neither the menu nor argument validation has access to the user's utterance.
 The numeric patterns below constrain JSON string syntax during decoding.
 """
 from __future__ import annotations
 
-from .device import Command, Unavailable
+import json
+
+from .agent import InvalidPlan
+from .tools import Command, Unavailable
 
 
 # Keep the existing three string fields for comparison with the original model.
@@ -243,3 +246,20 @@ def resolve(plan, catalog, focus=""):
             raise Unavailable("片库中没有这个片名或分类")
         return target
     return Command({"暂停": "pause", "继续": "resume", "从头播放": "restart"}[action], {})
+
+
+def propose(agent, query, observation, history):
+    """The original three-field control contract belongs exclusively to the app."""
+    messages = [{"role": "system", "content": PROMPT}, *history,
+                {"role": "user", "content": observation + "\n用户：" + query}]
+    raw = agent.complete(messages, schema=RESPONSE_FORMAT["json_schema"]["schema"],
+                         step="planner", max_tokens=100)
+    try:
+        plan = json.loads(raw)
+        if (not isinstance(plan, dict) or set(plan) != {"功能", "操作", "参数"}
+                or not all(isinstance(v, str) for v in plan.values())
+                or (plan["功能"], plan["操作"]) not in ARGUMENTS):
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise InvalidPlan(raw) from exc
+    return {"plan": plan, "order": "操作优先"}

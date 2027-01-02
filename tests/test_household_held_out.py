@@ -85,26 +85,22 @@ class AnnotationsTests(unittest.TestCase):
         model = LocalAgent(None)
         model.online = lambda: True
         def request(path, data):
-            schema = data["response_format"]["json_schema"]["schema"]
-            fields = schema.get("properties", {})
-            choice = {"意图": "控制"} if "意图" in fields else {"功能": "音量", "操作": "查询", "参数": ""}
+            choice = {"name": "status", "args": {"field": "音量"}}
             return {"choices": [{"message": {"content": json.dumps(choice)}}]}
         model._request = request
         with patch.object(capture, "running_model", return_value=nullcontext(model)), redirect_stdout(StringIO()):
-            live = cli.main(args + ["--scope", "both", "--model", model.model, "--out-dir", str(root)])
+            live = cli.main(args + ["--model", model.model, "--out-dir", str(root)])
         self.assertEqual(live["split"], "held_out")
-        self.assertEqual(live["new_calls"], 3)
+        self.assertEqual(live["new_calls"], 1)
         raw, = lines(root / "held_out" / "raw.jsonl")
         self.assertFalse((root / "daily").exists())
-        for field in ("modes", "auto_modes"):
-            self.assertEqual(set(raw[field]), {"pure"})
-            for trial in raw[field].values():
-                for call in trial[0]["inference"]:
-                    messages = json.dumps(call["messages"], ensure_ascii=False)
-                    self.assertNotIn(raw["case"]["id"], messages)
-                    self.assertNotIn(raw["start"], messages)
-                    self.assertNotIn("goal", messages)
+        self.assertEqual(raw["strategy"], "raw")
+        call, = raw["turns"][0]["trace"]["inference"]
+        messages = json.dumps(call["messages"], ensure_ascii=False)
+        self.assertNotIn(raw["case"]["id"], messages)
+        self.assertNotIn(raw["start"], messages)
+        self.assertNotIn("goal", messages)
         with patch("socket.socket", side_effect=AssertionError), redirect_stdout(StringIO()):
             review = cli.main(args + ["--replay", str(root), "--verify-device"])
-        self.assertEqual(review["verified_device_turns"], 2)
-        self.assertEqual(live["scopes"], review["scopes"])
+        self.assertEqual(review["verified_device_turns"], 1)
+        self.assertEqual(live["overall"], review["overall"])

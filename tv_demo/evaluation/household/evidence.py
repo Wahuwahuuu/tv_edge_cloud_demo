@@ -5,12 +5,7 @@ from .judge import answered
 
 
 def _cost(rec):
-    tr = rec["trace"]
-    requests = rec.get("inference")
-    if requests is None:
-        # Old captures measured planner completions only. Never guess token counts.
-        return dict(calls=1, prompt_tokens=None,
-                    completion_tokens=tr.get("tokens"), request_ms=tr.get("ms"), elapsed_ms=None)
+    requests = rec["trace"]["inference"]
 
     def total(field):
         values = [req.get(field) for req in requests]
@@ -21,11 +16,11 @@ def _cost(rec):
                 elapsed_ms=rec["elapsed_ms"], steps=[c["step"] for c in requests])
 
 
-def _branch(tr, scope):
-    if scope == "tv":
-        return "tv"
+def _branch(tr):
     if tr.get("info"):
         return tr["info"].get("kind", "unknown")
+    if tr.get("stage") == "information":
+        return "answer"
     if tr.get("plan") or tr.get("tool") or (tr.get("route") and tr.get("stage") != "information"):
         return "tv"
     return "unknown"
@@ -42,9 +37,6 @@ def _fact(goal, rec, catalog, verdict):
     tool = tr.get("tool") or {}
     read = rec.get("read") or {}
     if tr["result"] == "done" and tr["stage"] == "device" and tool.get("name") == "status":
-        if "scope" not in tr and "read" not in rec and "inference" not in rec:
-            # Pre-instrumentation TV traces prove a status invocation, but have no read log.
-            return "legacy_status" if verdict["passed"] else "wrong_value"
         args = tool["args"]
         if (read.get("path") != "status" or read.get("field") != args.get("field", "")
                 or read.get("channel") != args.get("channel", "")):
@@ -65,29 +57,30 @@ def _fact(goal, rec, catalog, verdict):
     return "verified" if matches and read.get("value") == tr["reply"] else "wrong_value"
 
 
-def extend(result, rec, scope, goal, kind, catalog):
+def extend(result, rec, goal, kind, catalog):
     """Routing is evaluated against the labelled task, never the action actually taken."""
     tr = rec["trace"]
-    branch = _branch(tr, scope)
+    branch = _branch(tr)
     expected = None
-    if scope == "auto" and kind in ("action", "status"):
+    if kind in ("action", "status"):
         expected = ["tv"]
         if goal == {"status": {"field": "定时关机"}}:
             expected.append("timer")
     fact = _fact(goal, rec, catalog, result)
-    completed = result["passed"] if fact is None else fact in ("verified", "legacy_status")
+    completed = result["passed"] if fact is None else fact == "verified"
     if kind == "ask":
         # Asking for a weather city doesn't clarify a missing TV argument.
         completed = completed and (tr.get("tool") or {}).get("name") == "ask"
     result["model"] = _cost(rec)
     if tr.get("plan") is not None:
         result["model"]["valid_plan"] = True
-    elif tr["result"] == "invalid" and branch == "tv":
+    elif tr["result"] == "invalid":
         result["model"]["valid_plan"] = False
     else:
         result["model"]["valid_plan"] = None
     result["calls"] = result["model"]["calls"]
-    result["decision"] = dict(scope=scope, route=tr.get("route"), branch=branch, expected=expected,
+    result["decision"] = dict(strategy=tr["strategy"], protocol=tr["protocol"],
+                              route=tr.get("route"), branch=branch, expected=expected,
                               route_ok=branch in expected if expected else None, fact=fact,
                               read=rec.get("read"), completed=completed)
     should_off = {"power_control": {"action": "off"}} in goal.get("steps", [goal])

@@ -71,13 +71,14 @@ python3 -m unittest discover -v
 python3 -m tv_demo household --device-only --sample-catalog
 ```
 
-With a local model installed, compare **TV controls only** with the default **TV controls and Q&A**. Both runs start from the same device state.
+With a local model installed, compare the single-call `raw` policy (evaluation default) with `app` (interactive default) on the same initial states.
 
 ```bash
-python3 -m tv_demo household --scope both --sample-catalog --only READ003 READ025 DIA051
+python3 -m tv_demo household --strategy raw --sample-catalog --only READ003 READ025 DIA051 --out-dir outputs/run_raw
+python3 -m tv_demo household --strategy app --sample-catalog --only READ003 READ025 DIA051 --out-dir outputs/run_app
 ```
 
-Open the last HTML file listed in the terminal to compare the results turn by turn.
+Open each run’s HTML report for turn-by-turn evidence. A [custom policy](cases/tv_household/README.md#接入模型和实验适配器) can run in the same TV window and both evaluation commands.
 
 ## Documentation
 

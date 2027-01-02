@@ -1,4 +1,4 @@
-// Dialogue, voice and the operator's trace share the active assistant scope.
+// Dialogue, voice and the operator’s trace share the server-selected strategy.
 import {state, library, firstScreen, onPlayer, broadcast, subscribe, askAgent, readModel,
   findCities, selectCity, readEvents} from './api.js';
 import {$, $$, screen, btn, bridge, keepMessage, message, problem} from './ui.js';
@@ -14,7 +14,7 @@ import {libraryChoices} from './library_picker.js';
 const input = $('command');
 export let modelName = '', processing = false;
 let listening = false;
-let assistantScope = 'auto', connected = false, loadingModel = false;
+let connected = false, loadingModel = false;
 let followWeather = '';
 
 // Offer manual controls based on the failed tool and current device only.
@@ -64,24 +64,21 @@ function assistantReply(trace) {
   }
   return reason;
 }
-export function refreshScope() {
+export function refreshAssistant() {
   const busy = processing || listening;
-  $$('[data-scope]').forEach(el=>{
-    el.setAttribute('aria-pressed',String(el.dataset.scope===assistantScope));
-    el.disabled = busy;
-  });
+  $$('[data-profile="strategy"]').forEach(el=>{ el.disabled = busy; });
   const dev = $('devStatus');
   if (dev) {
     dev.textContent = (modelName || '本机模型') + (connected ? ' · 已连接' : loadingModel ? ' · 正在加载' : ' · 离线');
     dev.classList.toggle('ready',connected);
   }
   if (!processing && !listening) input.placeholder = followWeather ? `继续问${followWeather}的天气，或换个话题` :
-    assistantScope==='auto' ? '想看什么，或是想问点什么？' : '给电视下指令';
+    '想看什么，或是想问点什么？';
 }
 export function assistant(show, city='') {
   if (!show && listening) return;
   followWeather = show && state?.profile?.history!=='none' ? city : '';
-  refreshScope();
+  refreshAssistant();
   if (show) { cancelDigits(); closeDrawer(); }
   $('dock').hidden = !show;
   screen.classList.toggle('asking',show);
@@ -89,7 +86,7 @@ export function assistant(show, city='') {
   else { dismissChoices(); input.blur(); }
   wakeControls();
 }
-refreshScope();
+refreshAssistant();
 
 async function ask(text, weatherId) {
   text = text.trim();
@@ -101,7 +98,7 @@ async function ask(text, weatherId) {
   const weatherFollowup = !!followWeather;
   followWeather = '';
   processing = true;
-  refreshScope();
+  refreshAssistant();
   input.value = '';
   input.placeholder = '正在理解…';
   $('send').disabled = true;
@@ -111,7 +108,7 @@ async function ask(text, weatherId) {
   message(text, weatherId ? '正在查询天气' : '正在理解', false, 0);
   try {
     const data = await askAgent({
-      text, scope:assistantScope, weather_id:weatherId, weather_followup:weatherFollowup
+      text, weather_id:weatherId, weather_followup:weatherFollowup
     },()=>activeFilm()?.id || '');
     const tr = data.trace;
     if (tr.tool?.name === 'settings' && data.ok) showDrawer('settings');
@@ -144,7 +141,7 @@ async function ask(text, weatherId) {
   } catch (e) { problem(e); }
   finally {
     processing = false;
-    refreshScope();
+    refreshAssistant();
     if (drawer==='records') showDrawer('records');
     $('send').disabled = false;
     $('talk').classList.remove('busy');
@@ -157,11 +154,7 @@ input.onfocus = input.onblur = wakeControls;
 export function assistantButton(el) {
   const d = el.dataset;
   if (d.followWeather) return assistant(true,d.followWeather);
-  if (d.scope) {
-    assistantScope = d.scope;
-    refreshScope();
-    return;
-  }
+
 }
 
 export function mountWeatherPanel(content,{data:weatherTrace}) {
@@ -204,30 +197,26 @@ function receiptText(result,resolution) {
   return [receiptLabels[result.code] || result.code,resolution].filter(Boolean).join(' · ');
 }
 function inputDetails(e) {
-  if (!e.profile) return '';
-  if (e.info?.reply_prompt) {
-    return `<details data-input><summary>生成回答时的输入</summary>
-      <pre>系统提示词\n${esc(e.info.reply_prompt)}\n\n用户原话\n${esc(e.query)}</pre></details>`;
-  }
-  const history = e.input_history.map(m=>(m.role==='user'?'上句原话':'助手追问')+'　'+m.content);
-  const lines = [...(history.length?history:['本轮未带上文']),e.observation,'用户：'+e.query];
-  return `<details data-input><summary>${e.result==='offline'?'待发送的输入':'本轮输入'}</summary>
-    <pre>${esc(lines.join('\n'))}</pre></details>`;
+  if (!e.inference?.length) return '';
+  return `<details data-input><summary>本轮实际模型输入</summary>${e.inference.map((call,index)=>
+    `<p class="proposal">${index+1} · ${esc(call.step)} · ${esc(call.ms)} ms</p>
+     <pre>${esc(call.messages.map(m=>m.role+'\n'+m.content).join('\n\n'))}</pre>`).join('')}</details>`;
 }
 function traceDetail(e) {
-  const label = e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : e.info ? '只读问答' : '纯模型';
+  const label = e.source==='remote' ? '遥控器' : e.source==='timer' ? '定时关机' : ({app:'默认助手',raw:'原始模型'}[e.strategy] || e.strategy);
   const stage = {format:'输出格式',arguments:'工具参数',device:'电视设备',state:'状态变化',connection:'模型连接',information:'问答'};
   const rejected = ['blocked','invalid','stale','offline'].includes(e.result);
   const name = e.tool?.name;
-  const command = name && name+'('+Object.entries(e.tool.args)
+  const command = name && name+'('+Object.entries(e.tool.args || {})
     .map(([key,value])=>key+'='+JSON.stringify(value)).join(', ')+')';
   const toolLabel = rejected ? '候选工具' : '调用工具';
   const reply = traceReply(e);
   return `<div class="traceProfile">
     <div class="traceLabel"><b>${esc(label)}</b><small>${e.ms!=null?e.ms+' ms':''}</small></div>
+    ${e.strategy ? `<p class="proposal">${esc(e.strategy)} · ${esc(e.protocol)} · ${e.model_calls} 次推理</p>` : ''}
     ${e.route ? `<p class="proposal">${e.route.selected?'手动选定':'模型分流'}　${[e.route.selected,e.route.intent,e.route.subject,e.route.topic].filter(Boolean).map(esc).join(' → ')} · ${e.route.ms} ms</p>`:''}
     ${e.series_decisions?.length ? `<p class="proposal">片库判断　${e.series_decisions.map(step=>Object.values(step).map(esc).join(' · ')).join(' → ')} · ${e.series_ms} ms</p>` : ''}
-    ${e.plan ? `<p class="proposal">模型选择　${[e.plan.功能,e.plan.操作,...(typeof e.plan.参数==="object" ? Object.values(e.plan.参数) : [e.plan.参数])].filter(Boolean).map(esc).join(' · ')}</p>` : ''}
+    ${e.plan ? `<p class="proposal">模型选择　${esc(JSON.stringify(e.plan))}</p>` : ''}
     ${command ? `<p class="proposal">${toolLabel}　<code>${esc(command)}</code></p>` : ''}
     <p class="${rejected?'rejected':''}">${rejected?esc(stage[e.stage])+' · ':''}${esc(reply)}</p>
     ${e.receipt ? `<p class="proposal" data-receipt-serial="${e.changes.playing?.[1].serial ?? ''}">${esc(receiptText(e.receipt,e.reception?.resolution))}</p>` : ''}
@@ -266,7 +255,7 @@ subscribe('receipt',data=>{
 let recognizer;
 function speechUpdate(status, text = '') {
   listening = status==='listening' || status==='partial';
-  refreshScope();
+  refreshAssistant();
   $('talk').classList.toggle('recording',listening);
   if (listening) input.placeholder = '请说话…';
   if (status==='error') {
@@ -315,7 +304,7 @@ async function refreshModel() {
   } catch { loadingModel = false; }
   finally { checkingModel = false; }
   connected = online;
-  refreshScope();
+  refreshAssistant();
 }
 
 subscribe('library',info=>{ modelName = info.model; });

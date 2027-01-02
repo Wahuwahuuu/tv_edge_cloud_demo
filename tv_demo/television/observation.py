@@ -11,7 +11,7 @@ VIEWS = ("legacy", "compact", "full")
 HISTORY = ("clarify", "user", "none")
 
 
-def observe(tv, state, view="full"):
+def observe(catalog, state, view="full"):
     """Build JSON data from the very same snapshot used for action binding."""
     if view not in VIEWS:
         raise BadArguments("未知观测方式")
@@ -22,10 +22,10 @@ def observe(tv, state, view="full"):
                 "muted": state["muted"]}
 
     def film(key):
-        item = tv.catalog.items.get(key)
+        item = catalog.items.get(key)
         return {"id": item.id, "title": item.title, "genre": item.genre} if item else None
 
-    focus = tv.focus_id(state)
+    focus = state["focus"]
     current = film(playing.get("id"))
     now = {"mode": playing["mode"], "paused": playing["paused"], "film": current}
     if playing["mode"] in ("live", "broadcast"):
@@ -37,7 +37,7 @@ def observe(tv, state, view="full"):
     if view == "full":
         now.update(playing)
         if current:
-            now["duration"] = tv.catalog.items[current["id"]].seconds
+            now["duration"] = catalog.items[current["id"]].seconds
             now.setdefault("resolution", "")
         data.update({key: state[key] for key in (
             "time", "rev", "volume", "brightness", "wifi_enabled", "channel", "sleep_at",
@@ -83,7 +83,7 @@ class InputProfile:
             raise BadArguments("观测或历史设置无效")
 
     def context(self, last):
-        """Read one adjacent turn for the adapter. Exclude all device replies."""
+        """Optional projection used by the built-in policies, never by the environment."""
         if self.history == "none" or not last or last.get("source") != "model":
             return []
         if last.get("info") or last["result"] in ("stale", "offline"):

@@ -6,7 +6,7 @@ from dataclasses import asdict
 import json
 import time
 
-from tv_demo.television.agent import PURE
+from tv_demo.television.policies import factory
 from tv_demo.television.server import running_model
 from tv_demo.television.observation import InputProfile
 from tv_demo.television.session import TVEnvironment
@@ -14,40 +14,30 @@ from . import inference
 from .scenarios import advance, episode_key, fixture, focus, lines, turns
 
 
-def conversation(ep, initial, agent, profile=InputProfile(), *, scope="tv", adapter=None):
-    # Each arm gets its own dialogue and adapter. No labels, previous arm's actions or
-    # oracle corrections are passed to the agent.
-    options = adapter(mode=PURE, scope=scope) if adapter else {}
-    if not isinstance(options, dict) or options.keys() - {"assistant", "adapters"}:
-        raise ValueError("适配器工厂应返回仅含 assistant 或 adapters 的环境参数字典")
-    session = TVEnvironment(initial.preview_at(initial.clock()), agent, profile, **options)
+def conversation(ep, initial, agent, profile, policy):
+    # Each scene has a fresh policy, an isolated device and no access to labels.
+    session = TVEnvironment(initial.preview_at(initial.clock()), agent, profile, policy=policy)
     start = session.state()
     log = []
     for turn in turns(ep["case"]):
         advance(session, turn.get("wait", 0))
         before = session.state()
-        sent = dict(text=turn["text"], scope=scope, focus=focus(ep["scene"], start, before))
+        sent = dict(text=turn["text"], focus=focus(ep["scene"], start, before))
         session.tv.read = None
-        with inference.measure(agent) as calls:
-            began = time.perf_counter()
-            tr = dict(session.converse(sent)["trace"])
-            elapsed = round((time.perf_counter() - began) * 1000, 2)
+        began = time.monotonic()
+        tr = session.converse(sent)["trace"]
+        elapsed = round((time.monotonic() - began) * 1000, 2)
         if tr["result"] == "offline":
-            raise ConnectionError(f'{ep["case"]["id"]} {scope}/{PURE} {tr["reply"]}。可用 --resume 继续。')
-        rec = dict(trace=tr, before=before, after=session.state(), inference=calls,
-                   elapsed_ms=elapsed, read=session.tv.read)
-        log.append(rec)
+            raise ConnectionError(f'{ep["case"]["id"]} 模型连接中断。可用 --resume 继续。')
+        log.append(dict(trace=tr, before=before, after=session.state(), elapsed_ms=elapsed, read=session.tv.read))
     return log
 
 
-def arms(scope):
-    # Keep the original raw.modes layout for a single scope and the tv arm of a pair.
-    return {"tv": "modes", "auto": "auto_modes"} if scope == "both" else {scope: "modes"}
-
-
-def collect(episodes, catalog, args, *, added=None):
+def collect(episodes, catalog, args):
     profile = InputProfile(args.observation, args.history)
-    config = inference.config(args)
+    create = factory(args.strategy, args.adapter)
+    first = create()
+    config = inference.config(args, first)
     path = args.out_dir / "raw.jsonl"
     known = set()
     if path.exists():
@@ -55,21 +45,16 @@ def collect(episodes, catalog, args, *, added=None):
             raise FileExistsError(f"{path} 已存在，请改用新目录或 --resume")
         by_key = {episode_key(ep): ep for ep in episodes}
         for prev in lines(path):
-            if any(not isinstance(prev.get(field), dict) or prev[field].keys() != {PURE}
-                   for field in arms(args.scope).values()):
-                raise ValueError("仅能续采同一入口的纯模型记录。旧双模式记录可用 --replay 只读复核")
             key = episode_key(prev)
             ep = by_key.get(key)
-            if (prev["model"] != args.model or prev.get("profile", asdict(InputProfile())) != asdict(profile)
-                    or prev.get("scope", "tv") != args.scope or prev.get("experiment") != config
+            if (prev.get("experiment") != config or prev.get("profile") != asdict(profile)
                     or (ep and any(ep[k] != prev[k] for k in ep)) or key in known):
-                raise ValueError(f"{key} 模型、实验配置或场景不一致，请使用新目录。旧记录可用 --replay")
+                raise ValueError(f"{key} 模型、策略、实验配置或场景不一致，请使用新目录")
             known.add(key)
     todo = [ep for ep in episodes if episode_key(ep) not in known]
     if not todo:
         return 0
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    adapter = inference.factory(args.adapter)
     provider = (nullcontext(inference.ApiAgent(args)) if args.api_base
                 else running_model(args, args.out_dir.resolve() / "llama.log"))
     calls = 0
@@ -81,16 +66,15 @@ def collect(episodes, catalog, args, *, added=None):
             time.sleep(.2)
         for i, ep in enumerate(todo, 1):
             device = fixture(catalog, ep["scene"])
+            policy = first if i == 1 else create()
+            if (policy.name, policy.protocol) != (config["strategy"], config["protocol"]):
+                raise ValueError("同一次采集不能混用不同策略或协议")
+            log = conversation(ep, device, agent, profile, policy)
+            count = sum(t["trace"]["model_calls"] for t in log)
+            calls += count
             record = dict(ep, model=agent.model, initial=device.state(), profile=asdict(profile),
-                          scope=args.scope, experiment=config)
-            for scope, field in arms(args.scope).items():
-                stream_rows = conversation(ep, device, agent, profile, scope=scope, adapter=adapter)
-                record[field] = {PURE: stream_rows}
-                count = sum(len(t["inference"]) for t in stream_rows)
-                calls += count
-                if added is not None:
-                    added[scope] += count
-            # One JSON line commits all requested scopes of a complete conversation.
+                          strategy=policy.name, protocol=policy.protocol, experiment=config,
+                          model_calls=count, turns=log)
             stream.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
             stream.flush()
             print(f'{i}/{len(todo)} {ep["case"]["id"]} × {len(turns(ep["case"]))}', flush=True)

@@ -9,7 +9,8 @@ from tv_demo.television import model_tools
 from tv_demo.television.catalog import Catalog, LINEUP, PROGRAMMES
 from tv_demo.television.device import Command, Television, Unavailable
 from tv_demo.television.server import new_server
-from tv_demo.television.session import Session
+from tv_demo.television.session import TVEnvironment
+from tests.tv_fixtures import app_client
 
 
 class TVServices(unittest.TestCase):
@@ -24,14 +25,14 @@ class TVServices(unittest.TestCase):
         self.catalog = Catalog(root)
         self.tv = Television(self.catalog, root / "prefs.json", lambda: self.now)
         self.tv.tuner.seed(22)
-        self.model = Mock(model="test")
-        self.session = Session(self.tv, self.model)
+        self.model = app_client(model="test")
+        self.session = TVEnvironment(self.tv, self.model)
 
     def remote(self, name, **args):
         return self.session.remote({"name": name, "args": args})
 
     def say(self, query, feature, action, arg=""):
-        self.model.propose.return_value = {"plan": {"功能": feature, "操作": action, "参数": arg}}
+        self.model.control.return_value = {"plan": {"功能": feature, "操作": action, "参数": arg}}
         return self.session.converse({"text": query})
 
     def test_sleep_timer_does_not_turn_off_early_or_repeat(self):
@@ -118,7 +119,7 @@ class TVServices(unittest.TestCase):
             self.now += 60
             return {"plan": {"功能": "直播", "操作": "打开直播", "参数": ""}}
 
-        self.model.propose.side_effect = late
+        self.model.control.side_effect = late
         r = self.session.converse({"text": "看看直播"})
         self.assertEqual((r["trace"]["result"], r["state"]["power"]), ("stale", "OFF"))
 
@@ -129,7 +130,7 @@ class TVServices(unittest.TestCase):
         r = self.say("取消定时关机", "直播", "打开直播")
         self.assertEqual(r["state"]["playing"]["mode"], "live")
         self.assertEqual(r["state"]["sleep_at"], self.now + 3600)
-        self.assertEqual(self.model.propose.call_count, 2)
+        self.assertEqual(self.model.control.call_count, 2)
 
     def test_schedule_and_cancel_use_typed_durations(self):
         self.assertTrue(self.say("半小时后关机", "电源", "定时关机", "半小时")["ok"])
@@ -155,11 +156,11 @@ class TVServices(unittest.TestCase):
         rng = self.tv.tuner.getstate()
         self.now += 5
         self.remote("cancel_sleep_timer")
-        copy = Session.replay(snapshot, [first["trace"]])
+        copy = TVEnvironment.replay(snapshot, [first["trace"]])
         self.assertEqual(copy.events[0]["reply"], first["reply"])
         self.assertEqual(copy.state()["sleep_at"], first["state"]["sleep_at"])
         self.assertEqual(copy.state()["time"], self.now - 5)
-        self.model.propose.assert_called_once()
+        self.model.control.assert_called_once()
         self.assertIsNone(self.tv.sleep_at)
         self.assertEqual(self.tv.tuner.getstate(), rng)
 

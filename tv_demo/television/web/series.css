@@ -1,30 +1,117 @@
-.heroText .meta+.actions,.collectionInfo .meta+.actions{margin-top:1.1rem}
-.seriesDetail .detailArt{min-height:clamp(13rem,36vh,24rem);padding-bottom:1.2rem}
-.seriesMeta,.seriesDetail .actions span,.seasonBar>span{font-size:.95rem;color:#ddd}
-.seriesSynopsis{margin:.65rem var(--inset) 1.1rem;color:#dedede;line-height:1.55}
-.seriesMeta{margin-bottom:.38rem;letter-spacing:.05em}
-.seriesDetail .actions{align-items:center;flex-wrap:wrap}
-.seasonBar{display:flex;align-items:center;gap:1.3rem;margin:.45rem var(--inset) 1.1rem}
-.seasonBar h3{font-size:1.35rem}
-.seasonTabs{display:flex;align-items:center;gap:.5rem;overflow:auto;flex:1;min-width:0;padding:.32rem;scrollbar-width:thin}
-.seasonTabs button{flex:none;background:#303030;border-radius:2rem;font-size:1rem;padding:.54em 1em}
-.seasonTabs button[aria-pressed=true]{background:#eee;color:#111;font-weight:650}
-.episodeGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.7rem,1fr));gap:.75rem;margin:0 var(--inset) 1.8rem}
-.episodeGrid button{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:.38rem;padding:1.05rem;border-radius:.42rem;background:#2b2b2b;font-size:1.12rem;font-weight:650;overflow:hidden}
-.episodeGrid small{font-weight:400;color:#c2c2c2;font-variant-numeric:tabular-nums;font-size:.8rem}
-.episodeGrid button[aria-current=true]{background:#402024;box-shadow:inset 0 0 0 1px #e2434c}
-.episodeGrid [aria-current=true] small{color:#ffabb0}
-.episodeGrid .bar{position:absolute;inset:auto 0 0;height:3px}
-.episodeGrid button:is(:focus-visible,:hover),.seasonTabs button:is(:focus-visible,:hover){color:#131313;background:white}
-.episodeGrid button:is(:focus-visible,:hover) small{color:#555}
-#cinema.episodic .transportCenter{gap:clamp(.45rem,1.4vw,1.6rem)}
-#cinema.episodic .channelStep{display:flex;min-width:3.75em;padding:.55em .5em;font-size:.93rem;font-weight:600;border-radius:.35rem}
-#cinema.episodic .channelStep:disabled{opacity:.37}
-#cinema.episodic [data-ui=channelList]{font-size:1rem;min-width:3em}
-#cinema.episodic #nowName{max-width:42vw;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-@media(max-width:760px){
-  .seasonBar{gap:.6rem}
-  .seriesDetail .actions{gap:.65rem}
-  #cinema.episodic .transport :is([data-ui=rewind],[data-ui=forward],.soundRange){display:none}
-  #cinema.episodic .transportCenter{gap:.2rem}
+/* Details and assistant results share one centred, focus-contained surface. */
+#shade:is([data-panel=detail],[data-panel=picker]){
+  --out:var(--exit);align-items:center;justify-content:center;
+  background:rgba(0,0,0,.66);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)
+}
+#shade:is([data-panel=detail],[data-panel=picker]) #drawer{
+  --inset:clamp(1.7rem,3vw,3.2rem);
+  position:relative;width:min(64rem,84vw);max-height:92vh;min-height:0;
+  border-radius:10px;background:var(--surface);box-shadow:0 24px 90px #000b,0 4px 16px #0007;
+  transform:scale(.95) translateY(16px)
+}
+#shade:is([data-panel=detail],[data-panel=picker]).open #drawer{transform:none}
+#shade:is([data-panel=detail],[data-panel=picker]) #drawerContent{
+  flex:1 1 auto;padding:0 0 var(--inset);scrollbar-width:none;scroll-padding-block:.66rem
+}
+#shade:is([data-panel=detail],[data-panel=picker]) #drawerContent::-webkit-scrollbar{display:none}
+#shade:is([data-panel=detail],[data-panel=picker]) .drawerTop .circle{
+  width:2.55rem;height:2.55rem;background:#111c;backdrop-filter:blur(22px);margin:0;
+  box-shadow:0 2px 12px #0002;pointer-events:auto
+}
+#shade:is([data-panel=detail],[data-panel=picker]) .drawerTop .circle:is(:hover,:focus-visible){background:#333e}
+#shade[data-panel=detail] .drawerTop{position:absolute;inset:0 0 auto 0;justify-content:space-between;
+  pointer-events:none;z-index:3;padding:1.12rem 1.22rem}
+#shade[data-panel=detail] .drawerTop h2{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#shade[data-panel=detail] .drawerTop [data-ui=close]{margin-left:auto}
+#shade[data-panel=picker] .drawerTop{padding:1.75rem var(--inset) 1.5rem}
+#shade[data-panel=picker] #drawerContent{padding:.95rem var(--inset) 2.75rem;scroll-padding:1.2rem}
+.libraryChoices{grid-template-columns:repeat(3,minmax(0,1fr));gap:1.35rem .95rem}
+.libraryChoices .tileTitle{font-size:1.33rem}
+.libraryChoices .tileSub{font-size:.91rem}
+
+.detailArt{
+  position:relative;isolation:isolate;display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-end;
+  min-height:clamp(18rem,45vh,32rem);overflow:hidden;gap:1.8rem;padding:3.55rem var(--inset) 1.32rem;
+  background:linear-gradient(135deg,var(--raised),var(--surface))
+}
+.seriesDetail .detailArt{min-height:clamp(14.5rem,35.6vh,28rem);gap:1.3rem;padding-bottom:1.04rem}
+.detailArt>img{position:absolute;z-index:-2;right:0;width:100%;aspect-ratio:16/9;top:42%;
+  transform:translateY(-42%);object-fit:cover;object-position:65% 34%;min-height:100%}
+.detailArt::after{content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(0deg,var(--surface),#18181894 24%,transparent 68%),
+    linear-gradient(90deg,#181818c9,#18181861 38%,transparent 74%)}
+.detailArt h2{font-size:min(3.55rem,7.7vh);max-width:75%;text-shadow:0 3px 15px #0008}
+.detailArt .titleArt>img{height:clamp(4rem,11.35vh,8rem)}
+.detailArt .actions{--height:2.84rem}
+.detailArt .basic{font-size:1.04rem}
+.detailArt .restart{font-size:.94rem;background:#ffffff17}
+.detailBody,.seasonBar,.episodeGrid{margin-inline:var(--inset)}
+.detailBody{
+  display:grid;grid-template-columns:minmax(0,1.86fr) minmax(0,1fr);gap:3.5%;
+  color:var(--copy);padding-top:.58rem;line-height:1.68;overflow-wrap:anywhere
+}
+.detailBody .meta{color:white;font-size:1.06rem;margin-bottom:.44rem}
+.detailBody small{font-size:.92rem;color:var(--sub);display:block;margin-top:.6rem}
+.detailBody dl,.detailBody dd{margin:0}
+.detailBody dl{font-size:.95rem}
+.detailBody dl>div{display:flex;gap:.76em}
+.detailBody dt{color:var(--sub);flex:none}
+.seasonBar{display:flex;align-items:center;justify-content:space-between;gap:1.2rem;margin-top:.89rem;margin-bottom:.62rem}
+.seasonBar h3{font-size:1.48rem;font-weight:660;white-space:nowrap}
+.seasonTabs{display:flex;gap:.52rem;overflow:auto;padding:.44rem;scroll-padding-inline:.48rem;margin:-.44rem;scrollbar-width:none}
+.seasonTabs button{font-size:1rem;border-radius:.32rem;padding:.55em 1.22em;font-weight:570;
+  white-space:nowrap;max-width:100%;background:var(--card);color:var(--copy)}
+.seasonTabs button[aria-pressed=true]{background:var(--raised);color:white}
+.seasonTabs button:is(:hover,:focus-visible){color:var(--bg);background:white}
+.episodeGrid{border-top:1px solid #ffffff20}
+.episodeGrid button{
+  display:grid;width:100%;align-items:center;text-align:left;gap:1.45rem;border-radius:.28rem;
+  grid-template-columns:2.4rem min(9.2rem,15.85vh) minmax(0,1fr) auto;padding:.69rem 1.1rem;
+  position:relative;isolation:isolate;scroll-margin-block:.48rem
+}
+.episodeGrid button+button{box-shadow:0 -1px #ffffff1a}
+.episodeGrid button::before{content:"";position:absolute;inset:0;z-index:-1;background:#262626;
+  border-radius:inherit;opacity:0;transition:opacity var(--quick) var(--ease-cinema)}
+.episodeGrid button:is(:hover,:focus-visible){outline:2px solid white;outline-offset:-2px}
+.episodeGrid button:is(:hover,:focus-visible)::before{opacity:1}
+.episodeGrid button[aria-current=true]:not(:hover,:focus-visible)::before{opacity:.64}
+.episodeIndex{font:550 1.54rem/1 system-ui;text-align:center;color:var(--copy);font-variant-numeric:tabular-nums}
+.episodeStill,#nextStill{position:relative;isolation:isolate;display:block;aspect-ratio:16/9;overflow:hidden;
+  border-radius:.23rem;background:var(--raised)}
+:is(.episodeStill,#nextStill)>:is(img,canvas){position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+:is(.episodeStill,#nextStill) canvas+img{display:none}
+.episodeStill>i{
+  position:absolute;inset:0;display:grid;place-items:center;width:2.55rem;height:2.55rem;margin:auto;
+  color:var(--bg);background:white;border-radius:50%;opacity:0;transform:scale(.8);box-shadow:0 4px 16px #0006;
+  transition:opacity var(--quick) var(--ease-cinema),transform var(--zoom) var(--ease-cinema)
+}
+.episodeGrid button:is(:hover,:focus-visible) i{opacity:1;transform:none}
+.episodeStill>i .icon{width:1.32rem;height:1.32rem}
+.episodeLabel{font-size:1.09rem;font-weight:600;overflow-wrap:anywhere}
+.episodeLabel small{display:block;margin-top:.32rem;font-size:.83rem;color:var(--copy);font-weight:450}
+.episodeGrid time{font-size:.98rem;color:var(--sub)}
+@media(max-width:920px){
+  #shade:is([data-panel=detail],[data-panel=picker]) #drawer{width:90vw;--inset:1.65rem}
+  .episodeGrid button{gap:1rem;padding:.75rem .58rem}
+  .libraryChoices .tileTitle{font-size:1.12rem}
+}
+@media(max-width:680px){
+  #shade:is([data-panel=detail],[data-panel=picker]) #drawer{width:94vw;--inset:1.28rem}
+  .detailArt{gap:1rem;padding-bottom:1.25rem}
+  .detailBody{display:block}
+  .detailBody dl{margin-top:.58rem;display:flex;gap:1em;flex-wrap:wrap}
+  .episodeGrid button{gap:.6rem;grid-template-columns:1.7rem 25% minmax(0,1fr) auto}
+  .episodeIndex{font-size:1.02rem}
+  .episodeGrid time,.episodeLabel{font-size:.9rem}
+  .episodeStill>i{width:2.05rem;height:2.05rem}
+  .seasonBar h3{font-size:1.25rem}
+  .detailArt .actions{gap:.55rem;flex-wrap:wrap;--height:2.6rem}
+  .detailArt .basic{font-size:.91rem;padding:0 .82em}
+  .detailArt .restart .icon{display:none}
+  .libraryChoices{grid-template-columns:repeat(2,minmax(0,1fr));gap:.98rem .65rem}
+  #shade[data-panel=picker] .drawerTop{padding:1.25rem var(--inset) .56rem}
+  #shade[data-panel=picker] .drawerTop h2{font-size:1.32rem}
+}
+@media(prefers-reduced-transparency:reduce){
+  #shade:is([data-panel=detail],[data-panel=picker]){background:#000d;backdrop-filter:none;-webkit-backdrop-filter:none}
 }

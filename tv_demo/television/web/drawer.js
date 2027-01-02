@@ -1,5 +1,5 @@
 // One overlay stack. Each panel owns its content and its input handlers.
-import {$, focusTile} from './ui.js';
+import {$, fadeIn, focusTile, surface, visible} from './ui.js';
 
 export let drawer = '', lastFocus;
 const trail = [];
@@ -21,7 +21,7 @@ export function openPanel(key, trigger) {
   if (trail.at(-1)?.panel===key) return backDrawer();
   if ((['settings','developer','remote'].includes(drawer) && key!==drawer) ||
       (drawer==='picker' && key==='detail')) {
-    trail.push({panel:drawer, data:panelData, item:key, film:trigger?.dataset.film,
+    trail.push({panel:drawer, data:panelData, item:trigger?.dataset.hand || key, film:trigger?.dataset.film,
       scroll:$('drawerContent').scrollTop});
   }
   return showDrawer(key);
@@ -39,10 +39,14 @@ export function closeDrawer() {
   drawer = '';
   panelData = undefined;
   trail.length = 0;
-  $('shade').hidden = true;
-  $('shade').removeAttribute('data-panel');
-  $('display').inert = $('dock').inert = false;
-  if (lastFocus?.isConnected) lastFocus.focus({preventScroll:true});
+  const shade = $('shade');
+  surface(shade,false,()=>{
+    shade.removeAttribute('data-panel');
+    $('drawerContent').replaceChildren();
+  });
+  $('display').inert = false;
+  $('dock').inert = !visible($('dock'));
+  if (lastFocus?.isConnected && !lastFocus.closest('[hidden],[inert]')) lastFocus.focus({preventScroll:true});
   changed(previous);
 }
 
@@ -56,7 +60,6 @@ export function showDrawer(key, {restore, data=restore?.data} = {}) {
   panelData = data;
   changed(previous);
   $('display').inert = $('dock').inert = true;
-  $('shade').hidden = false;
   $('shade').dataset.panel = key;
   const {title, mount} = panels[key];
   $('drawerName').textContent = typeof title==='function' ? title(data) : title;
@@ -66,11 +69,13 @@ export function showDrawer(key, {restore, data=restore?.data} = {}) {
     const parent = panels[trail.at(-1).panel];
     up.setAttribute('aria-label','返回' + (parent.backTitle || parent.title));
   }
+  surface($('shade'),true);
   if (!same) {
     content.scrollTop = 0;
     (up.hidden ? $('drawer').querySelector('[data-ui=close]') : up).focus({preventScroll:true});
   }
   const result = mount(content,{same,data});
+  if (previous && !same) fadeIn(content);
   if (restore) {
     content.scrollTop = restore.scroll;
     const trigger = restore.film ? content.querySelector(`[data-film="${CSS.escape(restore.film)}"]`)

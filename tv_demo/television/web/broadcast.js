@@ -1,5 +1,6 @@
 import {icon} from './icons.js';
 import {esc, pad} from './programmes.js';
+import {dismissNotice, surface} from './ui.js';
 
 const mp4Type = 'video/mp4; codecs="avc1.4d401f, mp4a.40.2"';
 // Default fallback and explicit format overrides. The local endpoint only
@@ -304,13 +305,10 @@ export function drawBroadcast(channel, signal, quality='') {
     paused:['toggle','回到直播','继续时将收看当前正在播出的节目。'],
     unlock:['unlock','继续播放','']
   };
-  notice.hidden = signal==='playing';
+  if (signal==='playing') return dismissNotice(notice);
+  surface(notice,true);
   notice.classList.toggle('pending',pending);
   notice.classList.toggle('buffering',signal==='waiting');
-  if (notice.hidden) {
-    notice.replaceChildren();
-    return;
-  }
   if (pending) {
     notice.innerHTML = `<i class="spin"></i><span>${esc(channel.name)}　${reception[signal]}</span>`;
     return;

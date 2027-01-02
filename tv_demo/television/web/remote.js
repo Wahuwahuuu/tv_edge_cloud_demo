@@ -1,8 +1,10 @@
 // The on-screen handset and keyboard dispatch the same TV actions.
 import {state, films, series, onPlayer, broadcast, channelByNumber, remote} from './api.js';
-import {$, $$, screen, paint, message, focusables, focusTile} from './ui.js';
+import {$, $$, screen, paint, message, focusables, focusTile, scrollBehavior, visible} from './ui.js';
 import {drawer, closeDrawer, showDrawer} from './drawer.js';
-import {activeFilm, isCurrentFeature, navigate, openDetails, moveSelection, returnToBrowse, tune} from './browse.js';
+import {activeFilm, navigate, openDetails, moveSelection, returnToBrowse, tune} from './browse.js';
+import {gridTarget} from './navigation.js';
+import {nextKey} from './up_next.js';
 import {wakeControls} from './player.js';
 import {icon} from './icons.js';
 import {episodeControls} from './series.js';
@@ -96,6 +98,14 @@ export function handKey(key) {
   const arrow = {up:'ArrowUp',left:'ArrowLeft',right:'ArrowRight',down:'ArrowDown'}[key];
   if (key!=='ok' && !arrow) return choose(key);
   if (onPlayer()) {
+    const next = $('upNext');
+    if (visible(next) && (key==='up' || next.querySelector('.handTarget'))) {
+      const current = next.querySelector('.handTarget');
+      clearHandTarget();
+      if (key==='ok') return choose(current.dataset.ui);
+      if (key!=='down') next.querySelector(key==='right'?'[data-ui=stay]':'.primary').classList.add('handTarget');
+      return;
+    }
     if (key==='ok') return choose(broadcast()?'channels':'toggle');
     if (key==='up' || key==='down') return handKey(key==='up'?'next':'prev');
     if (broadcast()) return key==='left' ? choose('channels') : remote('return_channel',{},true);
@@ -105,6 +115,7 @@ export function handKey(key) {
   if (!here) return;
   if (key==='ok') {
     closeDrawer();
+    here.focus({preventScroll:true});
     return here.click();
   }
   const control = document.activeElement;
@@ -130,32 +141,34 @@ export function handKey(key) {
 function move(key, fromHand=false) {
   const panel = drawer && !fromHand;
   const root = fromHand ? $('display') : panel ? $('drawer') : screen;
-  const items = focusables(root).filter(el=>!el.matches('.cardInfo'));
+  const items = focusables(root).filter(el=>el.tabIndex>=0);
   const here = document.activeElement;
   if (drawer==='picker') {
-    const grid = root.querySelector('.libraryChoices');
-    const cards = [...grid.children], index = cards.indexOf(here);
-    if (index<0) {
-      if (key==='ArrowDown' && cards.length) focusTile(cards[0]);
-      return;
-    }
-    const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-    const col = index%columns, row = index-col;
-    const target = {
-      ArrowLeft:col ? cards[index-1] : null,
-      ArrowRight:col+1<columns ? cards[index+1] : null,
-      ArrowUp:row ? cards[index-columns] : root.querySelector('[data-ui=close]'),
-      ArrowDown:row+columns<cards.length ? cards[Math.min(index+columns,cards.length-1)] : null
-    }[key];
-    if (target) focusTile(target);
+    const close = root.querySelector('[data-ui=close]');
+    if (here.matches('.tile')) focusTile(gridTarget(key,here,close));
+    else if (key==='ArrowDown') focusTile(root.querySelector('.tile'));
     return;
   }
   if (panel && key==='ArrowRight' && here.matches('.menuLink')) return here.click();
-  if (drawer==='detail' && !root.querySelector('.seriesDetail')) {
+  if (drawer==='detail') {
     const play = root.querySelector('.primary');
-    if (key==='ArrowUp') return focusTile(here.matches('[data-restart]') ? play : root.querySelector('[data-ui=close]'));
-    if (key==='ArrowDown') return focusTile(here.closest('.drawerTop') ? play : root.querySelector('[data-restart]') || here);
-    if (here.closest('.actions')) focusTile(key==='ArrowRight' ? root.querySelector('[data-favorite]') : play);
+    const tab = root.querySelector('[data-season][aria-pressed=true]');
+    const first = root.querySelector('.episodeGrid button[aria-current=true]') || root.querySelector('.episodeGrid button');
+    const close = root.querySelector('[data-ui=close]');
+    const parent = !$('drawerBack').hidden && $('drawerBack');
+    if (here.closest('.drawerTop')) {
+      if (key==='ArrowDown') focusTile(play);
+      else if (key==='ArrowLeft' && parent) focusTile(parent);
+      else if (key==='ArrowRight') focusTile(close);
+    } else if (here.closest('.episodeGrid')) {
+      if (key==='ArrowUp') focusTile(here.previousElementSibling || tab);
+      else if (key==='ArrowDown') focusTile(here.nextElementSibling);
+    } else if (key==='ArrowLeft' || key==='ArrowRight') {
+      focusTile(key==='ArrowLeft' ? here.previousElementSibling : here.nextElementSibling);
+    } else if (here.closest('.seasonTabs')) {
+      focusTile(key==='ArrowUp'?play:first);
+    } else if (key==='ArrowUp') focusTile(close);
+    else if (tab) focusTile(tab);
     return;
   }
   if (drawer==='settings' || drawer==='picture') {
@@ -245,6 +258,10 @@ function keydown(e) {
       else if (drawer) back();
       else active.blur();
     }
+    if (active.id==='searchField' && (k==='ArrowDown' || (k==='ArrowLeft' && !active.selectionStart && !active.selectionEnd))) {
+      e.preventDefault();
+      return move(k);
+    }
     if (k==='Enter' && active.id==='searchField') {
       e.preventDefault();
       $('matches').querySelector('button')?.focus();
@@ -258,9 +275,8 @@ function keydown(e) {
     }
     return;
   }
-  if (k==='Enter' && active.dataset.hero!==undefined && isCurrentFeature(+active.dataset.hero)) {
+  if (!drawer && onPlayer() && nextKey(k)) {
     e.preventDefault();
-    document.querySelector('.hero .primary')?.click();
     return;
   }
   if (k==='Enter' && e.repeat && active.hasAttribute('data-station')) return e.preventDefault();
@@ -274,7 +290,7 @@ function keydown(e) {
     return;
   }
   if (k==='Home') return run(()=>{
-    if (!drawer && state.page==='home') $('browse').scrollTo({top:0,behavior:'smooth'});
+    if (!drawer && state.page==='home') $('browse').scrollTo({top:0,behavior:scrollBehavior()});
     else navigate('home');
   });
   if (k.toLowerCase()==='i' && !drawer && !onPlayer() && activeFilm()) {
@@ -282,7 +298,7 @@ function keydown(e) {
   }
   if (broadcast() && !drawer) {
     if (k==='Enter') return run(()=>{
-      const confirm = $('tunerNotice').querySelector('.primary');
+      const confirm = document.querySelector('#tunerNotice.open .primary');
       if (confirm) confirm.click();
       else showDrawer('channels');
     });

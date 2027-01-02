@@ -1,8 +1,7 @@
 // The device supplies the matched works. The TV supplies the artwork and controls.
 import {library, state, subscribe} from './api.js';
 import {drawer} from './drawer.js';
-import {art, bar, esc, genreLabel, timecode} from './programmes.js';
-import {icon} from './icons.js';
+import {filmCard, genreLabel} from './programmes.js';
 
 export function libraryChoices(trace) {
   const known = new Set(library.map(item=>item.id));
@@ -11,26 +10,10 @@ export function libraryChoices(trace) {
   return {ids, label:category ? genreLabel(category) : '影片'};
 }
 
-function cover(item) {
-  // Prefer wide cover art. Do not start a video decoder for every missing image.
-  return item.cover || item.backdrop || item.poster ? art(item) : icon('reel');
-}
-
-function choice(item) {
-  const previous = item.previous || item;
-  const progress = state.resume[previous.id];
-  const length = item.show ? item.summary : item.seconds ? timecode(item.seconds) : '';
-  const action = item.show ? '选集' : progress ? '继续播放' : '播放';
-  return `<button data-film="${esc(item.id)}" aria-label="${action}${esc(item.title)}">
-    <span class="choiceCover">${cover(item)}
-      ${progress && previous.seconds ? bar(100 * progress / previous.seconds) : ''}
-    </span>
-    <span class="choiceCaption"><strong>${esc(item.title)}</strong><small>${esc(length)}</small></span>
-  </button>`;
-}
+const choice = item=>filmCard(item,state.resume,{picker:true});
 
 export const pickerPanel = {
-  title:({label,ids})=>ids.length===1 ? '找到这部'+label+'，您想看吗？' : '找到以下'+label+'，您想看哪个？',
+  title:({label,ids})=>'选择'+label+' · '+ids.length+' 部',
   backTitle:'选片',
   mount(content,{data}) {
     const byId = new Map(library.map(item=>[item.id,item]));
@@ -48,7 +31,9 @@ subscribe('rediscovered',()=>{
   const byId = new Map(library.map(item=>[item.id,item]));
   for (const button of document.querySelectorAll('.libraryChoices button')) {
     const item = byId.get(button.dataset.film);
-    const frame = button.querySelector('.choiceCover');
-    if (item && frame.firstElementChild) frame.firstElementChild.outerHTML = cover(item);
+    if (!item) continue;
+    const copy = document.createElement('template');
+    copy.innerHTML = choice(item);
+    button.replaceChildren(...copy.content.firstElementChild.childNodes);
   }
 });

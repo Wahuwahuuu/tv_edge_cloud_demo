@@ -239,8 +239,16 @@ try {
   await verify('快速掠过海报',async()=>select('.heroScene').dataset.art===second &&
     (await json('observation')).focus?.id===second);
   firstCover.dispatchEvent(new PointerEvent('pointerover',{pointerType:'mouse',bubbles:true}));
-  await verify('停留只换大图与焦点',async()=>select('.heroScene').dataset.art===firstCover.dataset.film &&
+  await delay(380);
+  await verify('停留不换巨幕或抢焦点',async()=>select('.heroScene').dataset.art===second &&
+    (await json('observation')).focus?.id===second && !select('.hero video,.steps') && !(await json('state')).playing.id);
+  firstCover.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',bubbles:true}));
+  firstCover.focus();
+  firstCover.dispatchEvent(new MouseEvent('click',{detail:1,bubbles:true}));
+  await verify('首次点击换巨幕与焦点',async()=>select('.heroScene').dataset.art===firstCover.dataset.film &&
     (await json('observation')).focus?.id===firstCover.dataset.film && !(await json('state')).playing.id);
+  await verify('巨幕复用容器和按钮',()=>select('.hero .primary')===start &&
+    screen.contentDocument.querySelectorAll('.heroScene .sceneLayer').length===2);
   const secondCover=select('#collection0 .cardFrame:nth-child(2) .tile');
   secondCover.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'touch',bubbles:true}));
   secondCover.focus();
@@ -263,6 +271,9 @@ try {
   cards[0].focus();
   await verify('焦点',async()=> (await json('observation')).focus?.id===cards[0].dataset.film);
   cards[1].dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}));
+  await delay(300);
+  await verify('网格悬停不改助手焦点',async()=>(await json('observation')).focus?.id===cards[0].dataset.film);
+  press('ArrowRight');
   await verify('焦点切换',async()=> (await json('observation?view=compact')).focus?.id===cards[1].dataset.film);
   cards[1].click();
   await verify('连续解码',()=>{
@@ -329,8 +340,23 @@ try {
     const p=(await json('state')).playing;
     return p.id===id && p.signal==='playing' && select('#video').videoWidth===320;
   };
+  press('ArrowDown');
+  press('ArrowDown');
+  await verify('剧集行上下移动',()=>episode(2).matches(':focus') &&
+    episode(2).querySelector('.episodeIndex').textContent==='02' && episode(2).querySelector('.episodeStill'));
+  press('ArrowUp');
   episode(1).click();
   await verify('按集播放',()=>watching(first));
+  await verify('按片尾显示下一集',()=>select('#upNext.open')?.dataset.next===following &&
+    select('#nextCountdown').textContent.includes('下一集'));
+  press('ArrowUp');
+  press('ArrowRight');
+  await verify('遥控器选中留在本页',()=>select('#upNext [data-ui=stay]:focus'));
+  select('#upNext [data-ui=stay]').click();
+  await verify('片尾留在本集',async()=>{
+    const p=(await json('state')).playing;
+    return select('#upNext').hidden && p.paused && p.id===first && select('#video').ended;
+  });
   select('#cinema [aria-label="下一集"]').click();
   await verify('播放栏下一集',()=>watching(following));
   select('#cinema [data-ui="remote"]').click();
@@ -339,7 +365,7 @@ try {
   select('#drawer [data-ui="close"]').click();
   await verify('真实片尾自动连播',()=>watching(following));
   select('#playToggle').click();
-  await verify('连播可暂停',async()=> (await json('state')).playing.paused);
+  await verify('连播可暂停',async()=> (await json('state')).playing.paused && select('#upNext').hidden);
   select('#cinema [data-ui="back"]').click();
   await verify('剧集记忆',()=>select(seriesCard)?.textContent.includes('第1季 · 第2集'));
   select(seriesCard+' + [data-detail]').click();
@@ -398,7 +424,8 @@ try {
   const showCard=select('#collection0 [data-film][aria-label*="自用动画"]');
   showCard.focus();
   await verify('剧集先预览且可单独选集',async()=>select('.hero .primary').textContent.trim()==='播放' &&
-    select('.hero [data-detail]').textContent.includes('选集') && !(await json('state')).playing.id);
+    select('.hero [data-detail]').textContent.includes('更多信息') &&
+    select('.hero [data-detail]').getAttribute('aria-label').includes('选集') && !(await json('state')).playing.id);
   showCard.click();
   await verify('剧集确认直接播放',()=>watching(showCard.dataset.film));
   select('#cinema [data-ui="back"]').click();
@@ -414,7 +441,13 @@ try {
   select('nav [data-page="documentaries"]').click();
   await verify('合并片库使用影院式纪录片页',()=>personalIds.has(select('#movieRail [data-pick]')?.dataset.film) &&
     personalIds.has(select('.movieTheatre .primary')?.dataset.film) && select('#movieRail [data-pick="wild"]') &&
-    !select('.docFilters'));
+    select('.subjects [aria-pressed=true]'));
+  select('#movieRail [data-pick]').focus();
+  press('ArrowRight');
+  await verify('纪录片焦点联动',()=>select('#movieRail [data-pick="wild"]:focus') &&
+    select('.hero .primary').dataset.film==='wild' && !select('#browse [title]'));
+  press('ArrowUp');
+  await verify('进入分类胶囊',()=>select('.subjects [aria-pressed=true]:focus'));
   select('nav [data-page="search"]').click();
   await verify('进入合并片库搜索',()=>select('#searchField'));
   setValue('#searchField','电影','input');
@@ -426,13 +459,14 @@ try {
   select('#browse [data-ui="import"]').click();
   await verify('重新打开配图设置',()=>select('#artworkToggle:enabled[aria-checked="false"]'));
   select('#drawer [data-ui="discover"]').click();
-  await verify('片库中所有卡片展示文字片名',()=>select('#shade').hidden && !select('#browse .grid .titleArt') &&
+  await verify('网格优先片名字图并保留无图标题',()=>select('#shade').hidden && select('#browse .grid .titleArt img.ready') &&
     idsOn(grid).length===11 && [...screen.contentDocument.querySelectorAll(grid)].every(button=>
-      button.querySelector('.tileTitle')?.innerText.trim()));
+      button.querySelector('.tileTitle')?.textContent.trim() && button.getAttribute('aria-label')));
   for (const title of ['自用自然','自用动画']) {
     const entry = (await json('library')).programmes.find(p=>p.title===title || p.series===title);
     select('#browse [data-detail="'+entry.id+'"]').click();
-    await verify(title+'详情海报与剧照分开显示',()=>select('.detailPoster img')?.naturalWidth>0 &&
+    await verify(title+'详情使用横版剧照与片名字图',()=>!select('.detailPoster') &&
+      select('.detailArt>img')?.naturalWidth>0 &&
       select('.detailArt>img')?.getAttribute('src')===entry.backdrop &&
       select('.detailArt .titleArt img.ready')?.getAttribute('src')===entry.title_art);
     const lettering=select('.detailArt .titleArt');

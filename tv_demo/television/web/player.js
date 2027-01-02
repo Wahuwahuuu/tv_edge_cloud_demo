@@ -1,9 +1,10 @@
 // Keep media elements and decoder lifetime independent of page re-renders.
 import {state, films, series, remote, onPlayer, station, broadcast, refresh, subscribe,
   savePosition, reportSignal, reloadState} from './api.js';
-import {$, $$, screen, now, paint, bridge, message, problem} from './ui.js';
+import {$, $$, screen, now, paint, bridge, message, problem, animate, dismissNotice, favoriteButton, surface, visible} from './ui.js';
 import {drawer, closeDrawer, showDrawer} from './drawer.js';
 import {activeFilm, tune, openDetails} from './browse.js';
+import {finishEpisode, hideNext, nextAction, resetNext, syncNext} from './up_next.js';
 import {episodeControls} from './series.js';
 import {bar, clock, esc, genreLabel, timecode} from './programmes.js';
 import {icon} from './icons.js';
@@ -67,6 +68,14 @@ function updateEpisodeKeys() {
 export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},preview) {
   syncSound();
   updateEpisodeKeys();
+  if (pageChanged || prev?.playing.id!==next.playing.id || prev?.playing.mode!==next.playing.mode) {
+    dragging = false;
+    $('seek').parentElement.classList.remove('dragging');
+    resetNext();
+  } else if (onPlayer() && next.playing.paused!==prev?.playing.paused) {
+    if (next.playing.paused) hideNext();
+    if (!video.ended) cue(next.playing.paused?'pause':'play');
+  }
   if (onPlayer()) {
     const net = broadcast();
     if (net && (sourceChanged || refresh || player.key!==state.playing.serial && state.playing.signal==='tuning')) {
@@ -81,9 +90,9 @@ export function renderPlayer({prev,next,pageChanged,sourceChanged,refresh},previ
     const saved = net ? state.saved_stations.includes(state.playing.station) :
       state.favorites.includes(favoriteKey(state.playing.id));
     $('playerHeart').classList.toggle('saved',saved);
-    $('playerHeart').setAttribute('aria-pressed',String(saved));
+    if (!$('playerHeart').firstElementChild) paint($('playerHeart'),'heart');
+    favoriteButton($('playerHeart'),saved);
     $('playerHeart').setAttribute('aria-label',saved ? '取消收藏' : '收藏');
-    paint($('playerHeart'),'heart');
   } else {
     clearLocal();
     clearNetwork();
@@ -148,12 +157,13 @@ function clearLocal() {
     video.removeAttribute('poster');
     video.load();
   }
-  $('videoNotice').hidden = true;
+  dismissNotice($('videoNotice'));
 }
 function clearNetwork() {
   if (player.video) player.close();
   screen.classList.remove('broadcasting');
-  $('signalHost').hidden = $('tunerNotice').hidden = true;
+  $('signalHost').hidden = true;
+  dismissNotice($('tunerNotice'));
   video.hidden = false;
   $('playToggle').disabled = false;
   receptionStatus='';
@@ -175,7 +185,7 @@ function tuneNetwork(preview) {
   }
   receptionStatus='tuning';
   drawBroadcast(ch,'tuning');
-  if (preview?.readyState>=2 && !preview.paused) $('tunerNotice').hidden = true;
+  if (preview?.readyState>=2 && !preview.paused) dismissNotice($('tunerNotice'));
   player.watch(ch,p.serial,{preview});
 }
 
@@ -190,7 +200,8 @@ function syncSound() {
   });
 }
 function videoNote(text, action) {
-  $('videoNotice').hidden = !text;
+  if (!text) return dismissNotice($('videoNotice'));
+  surface($('videoNotice'),true);
   $('videoNotice').innerHTML = action ? `<button data-ui="${action}">${icon('play')}${esc(text)}</button>` : esc(text);
 }
 
@@ -269,7 +280,9 @@ function suspended() {
   return onPlayer() && !broadcast() && !state.playing.paused && video.paused && !video.ended &&
     !video.error && video.readyState>=1;
 }
+video.onseeking = hideNext;
 video.onpause = () => {
+  hideNext();
   if (suspended()) {
     localSignal('unlock');
     paint($('playToggle'),'play');
@@ -277,6 +290,7 @@ video.onpause = () => {
   }
 };
 video.onplaying = () => {
+  syncNext();
   if (onPlayer() && !broadcast() && !state.playing.paused) {
     confirmFrame();
     paint($('playToggle'),'pause');
@@ -302,19 +316,19 @@ video.onended = async () => {
         try { await reloadState(); } catch (e) { problem(e); }
       }
     }, 250);
-  } else if (state.playing.mode === 'vod') remote('ended', {serial:state.playing.serial,id:state.playing.id});
+  } else if (state.playing.mode === 'vod') finishEpisode();
 };
 
 function positionSlider(position, duration) {
   const seek = $('seek');
   seek.max = duration;
   seek.value = position;
-  seek.style.setProperty('--level',100*seek.value/seek.max+'%');
+  seek.parentElement.style.setProperty('--played',seek.value/seek.max);
 }
 function renderPosition() {
   if (!onPlayer() || broadcast() || dragging) return;
-  const len = video.duration || films.get(state.playing.id)?.seconds;
-  if (!Number.isFinite(len)) return;
+  const len = Number.isFinite(video.duration) ? video.duration : films.get(state.playing.id)?.seconds;
+  if (!len || !Number.isFinite(len)) return;
   const t = video.currentTime;
   positionSlider(t,len);
   $('elapsed').textContent = timecode(t);
@@ -322,29 +336,62 @@ function renderPosition() {
 }
 video.ontimeupdate = () => {
   renderPosition();
+  if (!dragging) syncNext();
   if (video.readyState>=2 && !video.paused && localReception!=='playing') {
     if (video.requestVideoFrameCallback) confirmFrame();
     else if (video.currentTime>0) localSignal('playing');
   }
 };
-$('seek').oninput = e => {
+const seek = $('seek');
+function showTime(position) {
+  const bubble = $('seekTime');
+  bubble.textContent = timecode(position);
+  bubble.style.left = 100*position/seek.max+'%';
+}
+seek.onpointermove = event=>{
+  if (dragging) return;
+  const rect = seek.getBoundingClientRect();
+  showTime(Math.min(1,Math.max(0,(event.clientX-rect.left)/rect.width))*seek.max);
+};
+seek.oninput = ()=>{
   dragging = true;
-  e.target.style.setProperty('--level',100*e.target.value/e.target.max+'%');
-  $('elapsed').textContent = timecode(+e.target.value);
+  hideNext();
+  seek.parentElement.classList.add('dragging');
+  seek.parentElement.style.setProperty('--played',seek.value/seek.max);
+  showTime(+seek.value);
+  $('elapsed').textContent = timecode(+seek.value);
   wakeControls();
 };
-$('seek').onchange = e => {
+seek.onchange = ()=>{
   dragging = false;
-  remote('seek', {position:Math.floor(+e.target.value)});
+  seek.parentElement.classList.remove('dragging');
+  remote('seek', {position:Math.floor(+seek.value)});
 };
+seek.onpointercancel = ()=>{
+  dragging = false;
+  seek.parentElement.classList.remove('dragging');
+  renderPosition();
+};
+
+function cue(name) {
+  const node = $('transportCue');
+  paint(node,name);
+  node.getAnimations().forEach(animation=>animation.cancel());
+  animate(node,[{opacity:0,transform:'scale(.85)'},{opacity:1,transform:'scale(1)',offset:.26},
+    {opacity:0,transform:'scale(1.08)'}],380);
+  if (name==='forward' || name==='rewind') {
+    animate(document.querySelector(`.transport [data-ui="${name}"] .icon`),
+      [{transform:'scale(.78)'},{transform:'scale(1.12)',offset:.6},{transform:'none'}],150);
+  }
+}
 
 export function wakeControls() {
   screen.classList.remove('idle');
   clearTimeout(idleTimer);
-  if (!onPlayer() || state.playing.paused || !$('dock').hidden || drawer || $('talk').matches('.busy,.recording') || document.activeElement===input) return;
+  if (!onPlayer() || state.playing.paused || visible($('dock')) || drawer || $('talk').matches('.busy,.recording') || document.activeElement===input) return;
   idleTimer = setTimeout(() => {
     if (!dragging && !drawer && onPlayer() && !state.playing.paused && document.activeElement !== input) {
-      if (document.activeElement?.tagName === 'BUTTON') document.activeElement.blur();
+      if ($('playerUI').contains(document.activeElement)) document.activeElement.blur();
       screen.classList.add('idle');
     }
   }, 4200);
@@ -355,8 +402,8 @@ export function meter(name) {
   const key = light ? 'sun' : (state.muted || !value ? 'mute' : 'sound');
   const label = key==='mute' && state.muted ? '静音' : String(value);
   $('meter').innerHTML = icon(key) + bar(value) + label;
-  $('meter').hidden = false;
-  meterTimer = setTimeout(() => { $('meter').hidden = true; }, 1650);
+  surface($('meter'),true);
+  meterTimer = setTimeout(()=>surface($('meter'),false),1650);
 }
 
 async function fullscreen() {
@@ -393,11 +440,21 @@ export function transport(key) {
       closeDrawer();
       return remote('step_channel',{step:key==='next'?1:-1}, true);
     case 'goLive': return tune(state.channel);
-    case 'forward': case 'rewind': return remote('skip',{seconds:key==='forward'?10:-10});
+    case 'playNext': case 'stay': return nextAction(key);
+    case 'forward': case 'rewind':
+      if (onPlayer() && !broadcast()) {
+        hideNext();
+        cue(key);
+      }
+      return remote('skip',{seconds:key==='forward'?10:-10});
     case 'toggle':
       if (broadcast() && receptionStatus==='unlock') return unlock();
       if (broadcast() && ['failed','unsupported'].includes(receptionStatus)) return tune(state.channel);
       if (suspended()) return unlock();
+      if (onPlayer() && video.ended && !broadcast()) {
+        resetNext();
+        return remote('restart');
+      }
       if (onPlayer()) return remote(state.playing.paused?'resume':'pause');
       if (item) { closeDrawer(); return remote('watch',{id:item.id}); }
       break;

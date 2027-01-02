@@ -37,6 +37,7 @@ WEB_ASSETS = (
     "tv.js", "api.js", "ui.js", "artwork.js", "drawer.js", "navigation.js", "browse.js", "player.js", "assistant.js",
     "remote.js", "settings.js", "broadcast.js", "channel_picker.js", "library_picker.js", "collections.js",
     "guide.js", "icons.js", "programmes.js", "timer.js", "weather.js",
+    "billboard.js", "up_next.js", "frames.js", "player.css",
 )
 WEB_PATHS = {"/" + name for name in WEB_ASSETS}
 MODEL = "Qwen3-0.6B-Q8_0"

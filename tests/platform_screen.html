@@ -386,7 +386,10 @@ try {
   await verify('自用片在前、内置片在后',()=>personalFirst(idsOn(grid)));
   select('nav [data-page="home"]').click();
   await verify('首页推荐与首排自用优先',()=>personalIds.has(select('.hero .primary')?.dataset.film) &&
-    select('.hero h1').textContent.trim() && personalFirst(idsOn('#collection0 [data-film]')));
+    select('.hero h1').textContent.trim() && personalFirst(idsOn('#collection0 [data-film]')) &&
+    [...screen.contentDocument.querySelectorAll('#collection0 .tileTitle,#resumeRail .tileTitle')].every(title=>
+      title.clientHeight>0 && title.scrollHeight<=title.clientHeight+1 &&
+      title.getBoundingClientRect().bottom<=title.closest('button').getBoundingClientRect().bottom+1));
   const stockCard=select('#collection0 [data-film="spring"]');
   stockCard.focus();
   await verify('内置节目展示普通片名',()=>stockCard.querySelector('.tileTitle').textContent==='春之谷' &&

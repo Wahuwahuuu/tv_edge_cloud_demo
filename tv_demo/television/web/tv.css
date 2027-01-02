@@ -116,6 +116,7 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
 .heroScene{position:absolute;z-index:-1;inset:0 0 -18% 13%;overflow:hidden;background:var(--night);animation:appear .4s ease-out}
 .heroScene>img,.heroScene>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:46% 36%}
 .heroScene[data-still]>img{object-position:center 12%}
+.heroScene[data-still=series]>img{object-position:center 60%}
 .heroScene[data-art=charge]>*{object-position:15% 30%;transform:scale(1.19);transform-origin:20% 27%}
 .heroScene[data-art=spring]>*{object-position:60% 38%}
 .heroScene:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--night),#0b0b0bf5 5%,#0b0b0bb8 26%,#0b0b0b23 52%,transparent 70%),linear-gradient(0deg,var(--night),#0b0b0b9f 13%,transparent 39%)}
@@ -211,17 +212,18 @@ time{font:520 1.08rem/1 system-ui;font-variant-numeric:tabular-nums;letter-spaci
   #screen[data-view=home] .shelf:not(:hover,:focus-within) .rowTitle button{opacity:0}
 }
 @media(min-width:1024px) and (min-height:560px){
-  /* With two rows, leave the bottom channel names inside the TV safe area. */
+  /* The still keeps its aspect ratio. Let the shelf grow to fit captions. */
   #screen[data-view=home]{--poster:min(16.55vw,32.5vh);--station:calc((100vw - var(--start) - var(--edge) - 5 * var(--gap)) / 6)}
-  .hero{height:clamp(22rem,100vh - var(--poster) * 9 / 16 - var(--station) / 2.25 - 8.22rem,44vw);padding-bottom:.65rem}
-  #screen[data-view=home] .rail .tile:not(.stationCard){width:var(--poster);aspect-ratio:16/9}
+  .hero{height:clamp(22rem,100vh - var(--poster) * 9 / 16 - var(--station) / 2.25 - 10.4rem,44vw);padding-bottom:.65rem}
+  #screen[data-view=home] .rail .tile:not(.stationCard){width:var(--poster)}
   #liveRail .stationCard{aspect-ratio:2.25;width:var(--station);gap:.24rem;padding:.65rem .83rem}
   #liveRail .stationCard .stationWord{font-size:1.13rem}
   #liveRail .stationCard .dial{font-size:.74rem}
   #liveRail .stationCard .liveMark{font-size:.66rem;right:.65rem;top:.58rem}
   #screen[data-view=home] .shelf{margin-bottom:.66rem}
 }
-.cardFrame .tile[data-film]{aspect-ratio:auto;background:transparent;align-items:stretch;justify-content:flex-start}
+.cardFrame .tile[data-film]{aspect-ratio:auto;background:transparent;align-items:stretch;justify-content:flex-start;gap:0}
+.cardFrame .tile>*{flex:none}
 .cardFrame .tile:after{content:none}
 .filmStill{display:block;position:relative;width:100%;aspect-ratio:16/9;border-radius:var(--radius);overflow:hidden;background:#202020}
 .filmStill>img,.filmStill>video{display:block;width:100%;height:100%;object-fit:cover}

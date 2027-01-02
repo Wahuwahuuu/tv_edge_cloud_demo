@@ -139,7 +139,7 @@ export function hero(featured, item, state) {
   const choices = featured.map((p,i)=>`<button data-hero="${i}" aria-label="推荐 ${esc(p.title)}"
       aria-pressed="${p===item}"></button>`).join('');
   return `<section class="hero" aria-label="精选影片">
-    <div class="heroScene" data-art="${esc(item.id)}"${item.backdrop?' data-still':''}>${art(item,'hero')}</div>
+    <div class="heroScene" data-art="${esc(item.id)}"${item.backdrop?` data-still="${item.show?'series':'movie'}"`:''}>${art(item,'hero')}</div>
     <div class="heroText">
       <h1 class="${!item.title_art && item.title.length>7?'long':''}">${filmTitle(item)}</h1>
       <div class="meta">${metadata(item)}</div>

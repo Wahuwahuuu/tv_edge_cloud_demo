@@ -1,7 +1,7 @@
 // Dialogue, voice and the operator’s trace share the server-selected strategy.
 import {state, library, firstScreen, onPlayer, broadcast, subscribe, askAgent, readModel,
   findCities, selectCity, readEvents} from './api.js';
-import {$, $$, screen, btn, bridge, keepMessage, message, problem} from './ui.js';
+import {$, $$, screen, btn, bridge, keepMessage, message, problem, surface, visible} from './ui.js';
 import {drawer, closeDrawer, showDrawer, backDrawer} from './drawer.js';
 import {activeFilm} from './browse.js';
 import {meter, wakeControls} from './player.js';
@@ -15,7 +15,7 @@ const input = $('command');
 export let modelName = '', processing = false;
 let listening = false;
 let connected = false, loadingModel = false;
-let followWeather = '';
+let followWeather = '', beforeDock;
 
 // Offer manual controls based on the failed tool and current device only.
 // The viewer must choose. Clicks are separate remote events, not model successes.
@@ -80,10 +80,18 @@ export function assistant(show, city='') {
   followWeather = show && state?.profile?.history!=='none' ? city : '';
   refreshAssistant();
   if (show) { cancelDigits(); closeDrawer(); }
-  $('dock').hidden = !show;
+  if (show && !visible($('dock'))) beforeDock = document.activeElement;
+  surface($('dock'),show);
   screen.classList.toggle('asking',show);
   if (show) input.focus({preventScroll:true});
-  else { dismissChoices(); input.blur(); }
+  else {
+    dismissChoices();
+    if (beforeDock?.isConnected && !drawer && !beforeDock.closest('[hidden],[inert]') &&
+        (document.activeElement===document.body || $('dock').contains(document.activeElement))) {
+      beforeDock.focus({preventScroll:true});
+    }
+    beforeDock = null;
+  }
   wakeControls();
 }
 refreshAssistant();

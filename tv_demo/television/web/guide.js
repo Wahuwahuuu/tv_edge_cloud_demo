@@ -83,7 +83,7 @@ function previewStation(ch, key, box, video) {
   const show = (signal,w,h)=>{
     const playing = signal==='playing';
     box.dataset.signal = signal;
-    tag.textContent = playing ? (ch.limited?'分时播出':'直播') : ch.portal?'央视频':'电视直播';
+    tag.textContent = playing ? (ch.limited?'分时播出':'LIVE') : ch.portal?'央视频':'电视直播';
     tag.classList.toggle('onAir',playing);
     caption.textContent = ch.portal ? '官方节目单' : ch.provider+(playing?`　·　${h}p`:'');
     note.textContent = playing ? '' : signal==='portal' ? ch.name :
@@ -94,7 +94,7 @@ function previewStation(ch, key, box, video) {
   root.querySelector('.upcoming').innerHTML = `<div class="previewInfo">
     <strong>${ch.portal?'央视频官网':esc(ch.group)}</strong>
     <span>${ch.portal?'选中频道后，点左侧查看官网入口。可用节目和地区以央视频为准。':
-      '单击频道预览，双击或点小窗全屏。遥控器按确认键预览，再按一次全屏。'}</span>
+      '选择频道预览，再按确认键全屏收看。'}</span>
     ${ch.limited?'<span>部分节目不提供网络直播。</span>':''}</div>`;
   if (!state.wifi_enabled) return show('offline');
   if (ch.portal) return show('portal');

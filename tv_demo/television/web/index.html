@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="/television.css">
   <link rel="stylesheet" href="/collections.css">
   <link rel="stylesheet" href="/series.css">
+  <link rel="stylesheet" href="/player.css">
   <title>SparkLabTV</title>
 </head>
 <body>
@@ -59,6 +60,7 @@
       <div id="tunerNotice" role="status" hidden></div>
       <div id="videoNotice" hidden></div>
       <div id="station" hidden></div>
+      <div id="transportCue" aria-hidden="true"></div>
       <div id="playerUI">
         <div class="movieTop">
           <button data-ui="back" class="circle" data-icon="back" aria-label="返回"></button>
@@ -73,7 +75,11 @@
           <div class="signalLine"><span id="signalBadge"></span><span id="signalDetail"></span>
           </div>
           <div class="progressTime"><span id="elapsed"></span>
-            <input id="seek" type="range" min="0" max="100" step="0.25" aria-label="进度">
+            <div class="seekTrack">
+              <span class="seekLine"><i></i></span><span class="seekThumb"></span>
+              <input id="seek" type="range" min="0" max="100" step="0.25" aria-label="进度">
+              <span id="seekTime" aria-hidden="true"></span>
+            </div>
             <span id="total"></span></div>
           <div class="transport">
             <button data-ui="mute" id="soundToggle" aria-label="切换静音"></button>
@@ -91,6 +97,16 @@
           </div>
         </div>
       </div>
+      <aside id="upNext" role="group" aria-label="即将播放" hidden>
+        <div class="nextProgramme">
+          <div id="nextStill"></div>
+          <div><small id="nextShow"></small><strong id="nextEpisode"></strong></div>
+        </div>
+        <div class="nextActions">
+          <button data-ui="playNext" class="primary"><i></i><span data-icon="play"></span><b id="nextCountdown"></b></button>
+          <button data-ui="stay">留在本页</button>
+        </div>
+      </aside>
     </section>
   </div>
   <footer id="dock" hidden>

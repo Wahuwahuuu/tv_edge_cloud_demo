@@ -1,10 +1,12 @@
 // Catalogue pages, channel list, and focus restoration across player transitions.
 import {state, stations, library, films, series, genreAliases, onPlayer, requestFocus, remote, scanLibrary, subscribe} from './api.js';
-import {$, $$, now, focusTile, message, problem} from './ui.js';
+import {$, $$, now, screen, fadeIn, favoriteButton, focusTile, message, problem, scrollBehavior} from './ui.js';
 import {drawer, lastFocus, setReturnFocus, closeDrawer, showDrawer, openPanel} from './drawer.js';
 import {icon} from './icons.js';
-import {seriesDetails} from './series.js';
-import {details, esc, filmCard, genreLabel, hero, highlights, liveCard,
+import {details, selectSeason} from './series.js';
+import {watchFrames} from './frames.js';
+import {billboard, updateBillboard} from './billboard.js';
+import {esc, filmCard, genreLabel, highlights, liveCard,
   shelves, stationTile} from './programmes.js';
 import {collection, resetCollections, selectedProgramme, selectSubject} from './collections.js';
 import {alignHeader, enterContent, findTile, inSidebar, markNavigation, moveContent, rememberTile,
@@ -15,12 +17,16 @@ import {matchesChannel, mountChannelPicker} from './channel_picker.js';
 
 let featured = [], featureId = '';
 let lastBrowse = 'home', genre = '', myTab = 'favorites', search = '';
-let updateDial;
+let updateDial, stopFrames;
+const episodes = item=>item.show ? series[item.show].map(id=>films.get(id)) : null;
+function refreshFrames(content) {
+  stopFrames?.();
+  stopFrames = content.querySelector('[data-frame]') ? watchFrames(content,films) : null;
+}
 let browseOffset = 0, railOffsets = {}, selectedFilm = '', detailId = '';
 let nextGenre = '', nextTab = '', previousTile = null;
 const browseItem = id => library.find(item=>item.id===id) || films.get(id);
 const currentFeature = () => browseItem(featureId) || featured[0];
-export const isCurrentFeature = index => featured[index]===currentFeature();
 
 subscribe('library',()=>{
   featured = highlights(library,films);
@@ -34,17 +40,19 @@ subscribe('rediscovered',()=>{
     const season = +pane.querySelector('[data-season][aria-pressed=true]')?.dataset.season;
     const selected = $$('button',pane).indexOf(document.activeElement);
     const top = pane.scrollTop;
-    pane.innerHTML = row.show ? seriesDetails(row,films,series[row.show],state,season) : details(row,state);
+    pane.innerHTML = details(row,state,episodes(row),season);
+    refreshFrames(pane);
     if (selected>=0) $$('button',pane)[selected]?.focus({preventScroll:true});
     pane.scrollTop = top;
   }
   // Importing poster metadata must not rebuild the guide under the pointer.
   if (state?.page==='guide') return updateGuide(state,films,stations);
-  const here = document.activeElement;
+  const here = drawer ? lastFocus : document.activeElement;
   const keep = rememberTile(here);
   if (here?.id==='searchField') return renderSearch();
   renderBrowse();
-  if (keep?.keyboard) findTile(keep)?.focus({preventScroll:true});
+  if (keep && drawer) setReturnFocus(findTile(keep));
+  else if (keep) findTile(keep)?.focus({preventScroll:true});
 });
 
 export const activeFilm = () => {
@@ -64,6 +72,8 @@ const syncFocus = () => requestFocus(()=>activeFilm()?.id || '');
 
 export function changePanel() {
   updateDial = null;
+  stopFrames?.();
+  stopFrames = null;
   syncFocus();
 }
 export function mountChannels(content) {
@@ -72,11 +82,12 @@ export function mountChannels(content) {
 }
 export function openDetails() {
   detailId = activeFilm().id;
-  showDrawer('detail');
+  openPanel('detail',document.activeElement);
 }
 export function mountDetails(content,{same}) {
   const item = films.get(detailId);
-  content.innerHTML = item.show ? seriesDetails(item,films,series[item.show],state) : details(item,state);
+  content.innerHTML = details(item,state,episodes(item));
+  refreshFrames(content);
   if (!same) content.querySelector('.primary').focus({preventScroll:true});
 }
 
@@ -88,7 +99,7 @@ function home() {
     <button class="basic primary" data-page="guide">${icon('tv')}查看频道</button>
     <button class="basic" data-ui="import">${icon('plus')}添加本地影片</button></section>` +
     shelves(state,library,films,stations);
-  return hero(featured,currentFeature(),state) + shelves(state,library,films,stations);
+  return billboard(currentFeature(),state) + shelves(state,library,films,stations);
 }
 
 function empty(title, detail) {
@@ -124,6 +135,10 @@ function renderBrowse(focusSearch = false) {
   stopPreview(!onPlayer() && state.power==='ON' && state.wifi_enabled);
   markNavigation();
   if (page === 'player') return;
+  if (root.dataset.page!==page) {
+    root.dataset.page = page;
+    fadeIn(root);
+  }
   if (page === 'movies' || page === 'documentaries') {
     collection(root,state,library);
     updateRails();
@@ -194,6 +209,8 @@ export function updateBrowse({prev,next,pageChanged,favoritesChanged,guideChange
     browseOffset = $('browse').scrollTop;
     railOffsets = Object.fromEntries($$('#browse .rail').map(r=>[r.id,r.scrollLeft]));
   }
+  // Read scroll positions while the old browse page is still laid out.
+  screen.dataset.view = next.page;
   const returning = pageChanged && prev?.page==='player' && next.page===lastBrowse;
   if (pageChanged) {
     $('browse').scrollTop = 0;
@@ -212,20 +229,31 @@ export function updateBrowse({prev,next,pageChanged,favoritesChanged,guideChange
   // may have narrowed those results locally before starting playback.
   if (next.page==='search' && ((!returning && pageChanged) || prev?.keyword !== next.keyword)) search = next.keyword;
   markNavigation();
+  if (favoritesChanged && !pageChanged) {
+    for (const button of $$('button[data-favorite]')) {
+      const item = films.get(button.dataset.favorite);
+      if (!item) continue;
+      const saved = next.favorites.includes(item.id);
+      favoriteButton(button,saved);
+      button.setAttribute('aria-label',(saved?'取消收藏':'收藏')+(item.series || item.title));
+    }
+  }
+  const savedChanged = favoritesChanged && (next.page==='saved' ||
+    JSON.stringify(prev?.saved_stations)!==JSON.stringify(next.saved_stations));
   const rebuild = prev?.power!==next.power || (next.page==='guide' && prev?.wifi_enabled!==next.wifi_enabled) ||
-    pageChanged || subsetChanged || favoritesChanged || prev?.keyword !== next.keyword || refresh;
+    pageChanged || subsetChanged || savedChanged || prev?.keyword !== next.keyword || refresh;
   if (rebuild) {
     const keep = favoritesChanged && !pageChanged && rememberTile(drawer==='detail'?lastFocus:document.activeElement);
     if (next.power==='ON') renderBrowse(pageChanged);
     if (keep) {
-      const el = findTile(keep);
+      const el = findTile(keep) || $('browse').querySelector('.grid .tile,.filters .current');
       if (drawer==='detail') setReturnFocus(el);
       else if (keep.keyboard) el?.focus({preventScroll:true});
     }
     if (returning) {
       $('browse').scrollTop = browseOffset;
       $$('#browse .rail').forEach(r=>{ r.scrollLeft = railOffsets[r.id] || 0; });
-      if (previousTile?.keyboard) {
+      if (previousTile) {
         const el = findTile(previousTile);
         if (el) focusTile(el);
       }
@@ -270,61 +298,28 @@ export function tune(channel) {
   remote('switch_channel', {channel}, true);
 }
 
-function showFeature(item) {
-  const block = document.querySelector('.hero');
-  if (!block || !item) return;
-  featureId = item.id;
-  if (block.querySelector('.heroScene').dataset.art!==item.id) block.outerHTML = hero(featured,item,state);
-}
-function pickFeature(i, focus) {
-  const index = (i + featured.length)%featured.length;
-  selectedFilm = '';
-  showFeature(featured[index]);
-  syncFocus();
-  if (focus) document.querySelector('.steps [aria-pressed=true]').focus({preventScroll:true});
-}
 export function moveSelection(key,here) {
-  return moveContent(key,here,featureId,pickFeature);
+  return moveContent(key,here);
 }
 
-const previewCards = '.hero + .shelf .cardFrame, #collection0 .cardFrame, [data-pick]';
-let previewTimer, firstTap;
-
+const previewCards = '.hero + .shelf .cardFrame';
+let firstTap;
 function trackSelection(el) {
   const d = el.dataset;
-  if (el.closest('.cardFrame') && el.closest(previewCards) && !$('display').inert) {
-    showFeature(browseItem(d.film || d.detail));
+  if (state.page==='home' && el.closest(previewCards) && !$('display').inert) {
+    const item = browseItem(d.film || d.detail);
+    if (item) {
+      featureId = item.id;
+      updateBillboard($('browse').querySelector('.hero'),item,state);
+    }
   }
-  selectedFilm = d.channel ? null : d.film || d.detail || d.favorite || featured[d.hero]?.id || '';
+  selectedFilm = d.channel ? null : d.film || d.detail || d.favorite || '';
   syncFocus();
 }
-$('browse').addEventListener('focusin',e=>{
-  clearTimeout(previewTimer);
-  trackSelection(e.target);
-});
-$('browse').addEventListener('pointerover',e=>{
-  if (e.pointerType!=='mouse') return;
-  const card = e.target.closest(previewCards);
-  if (card && !card.contains(e.relatedTarget)) {
-    // A deliberate pause previews a still using the same focus path as the remote.
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(()=>{
-      if (!card.isConnected || drawer || $('display').inert || !$('dock').hidden) return;
-      const button = card.matches('[data-pick]') ? card : card.querySelector('[data-film]');
-      button.focus({preventScroll:true});
-    },220);
-    return;
-  }
-  const el = e.target.closest('.grid [data-film],.grid [data-detail],.grid [data-channel]');
-  if (el && !el.contains(e.relatedTarget)) trackSelection(el);
-});
-$('browse').addEventListener('pointerout',e=>{
-  const card = e.target.closest(previewCards);
-  if (card && !card.contains(e.relatedTarget)) clearTimeout(previewTimer);
-});
+// Hover is visual only. A remote focus or an intentional click selects a
+// still. Pointerdown captures the selection before the browser moves focus.
+$('browse').addEventListener('focusin',e=>trackSelection(e.target));
 $('browse').addEventListener('pointerdown',e=>{
-  clearTimeout(previewTimer);
-  // Remember the visible feature before the browser focuses a tapped card.
   const button = e.target.closest('[data-film]');
   const current = selectedProgramme(state.page) || currentFeature()?.id;
   firstTap = button?.closest(previewCards) && button.dataset.film!==current ? button : null;
@@ -335,7 +330,7 @@ export function browseButton(el, clicks) {
   if (d.station!==undefined && selectStation(el,clicks)) return;
   if (d.scroll) {
     const rail = el.closest('.shelf').querySelector('.rail');
-    return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:'smooth'});
+    return rail.scrollBy({left:+d.scroll*rail.clientWidth*.78,behavior:scrollBehavior()});
   }
   if (d.film && el.closest(previewCards)) {
     const previewOnly = (clicks && firstTap===el) ||
@@ -346,9 +341,9 @@ export function browseButton(el, clicks) {
   }
   if (d.subject!==undefined) {
     const keyboard = el.matches(':focus-visible');
-    selectSubject(d.subject);
+    selectSubject(state.page,d.subject);
     renderBrowse();
-    if (keyboard) document.querySelector('.docFilters [aria-pressed=true]')?.focus();
+    if (keyboard) document.querySelector('.subjects [aria-pressed=true]')?.focus();
     return;
   }
   if (d.section) {
@@ -368,29 +363,28 @@ export function browseButton(el, clicks) {
   }
   if (d.season) {
     const item = films.get(detailId);
-    $('drawerContent').innerHTML = seriesDetails(item,films,series[item.show],state,+d.season);
-    const tab = $('drawerContent').querySelector('[aria-pressed=true][data-season]');
-    tab.focus({preventScroll:true});
-    tab.scrollIntoView({block:'nearest',inline:'nearest'});
+    const content = $('drawerContent');
+    if (el.getAttribute('aria-pressed')!=='true') {
+      selectSeason(content,episodes(item),state,+d.season);
+      refreshFrames(content);
+      fadeIn(content.querySelector('.episodeGrid'));
+    }
+    focusTile(el);
     return;
   }
   if (d.detail || (drawer==='picker' && d.film && films.get(d.film)?.show)) {
     detailId = d.detail || d.film;
     if (drawer==='picker') return openPanel('detail',el);
     selectedFilm = detailId;
-    return showDrawer('detail');
+    showDrawer('detail');
+    setReturnFocus(el.closest('.cardFrame')?.querySelector('.tile') || el);
+    return;
   }
   if (d.favorite) {
-    const origin = drawer, keyboard = el.matches(':focus-visible');
-    return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true).then(()=>{
-      if (origin==='detail' && drawer==='detail') {
-        showDrawer('detail');
-        if (keyboard) $('drawerContent').querySelector('[data-favorite]')?.focus({preventScroll:true});
-      }
-    });
+    return remote('favorite',{id:d.favorite,enabled:!state.favorites.includes(d.favorite)},true);
   }
   if (d.film || d.channel || d.restart || d.episode) {
-    if (!onPlayer()) previousTile = rememberTile(drawer==='detail'?lastFocus:el);
+    if (!onPlayer()) previousTile = rememberTile(drawer ? lastFocus : el);
     closeDrawer();
   }
   if (d.episode) return remote('watch',{id:d.episode});
@@ -399,7 +393,7 @@ export function browseButton(el, clicks) {
     const enter = inSidebar(el) && el.matches(':focus-visible');
     if (d.page==='guide' && state.page!=='guide') guideSection();
     if (d.page===state.page) {
-      $('browse').scrollTo({top:0,behavior:'smooth'});
+      $('browse').scrollTo({top:0,behavior:scrollBehavior()});
       if (d.page==='library' && genre) { genre=''; renderBrowse(); }
       if (enter) enterContent(false);
       return;
@@ -410,7 +404,6 @@ export function browseButton(el, clicks) {
   }
   if (d.film) return remote('watch',{id:el.dataset.resumeId || d.film});
   if (d.channel) return tune(d.channel);
-  if (d.hero!==undefined) return pickFeature(+d.hero, el.matches(':focus-visible'));
   if (d.genre!==undefined || d.tab) {
     const keyboard = el.matches(':focus-visible');
     if (d.tab) myTab = d.tab;

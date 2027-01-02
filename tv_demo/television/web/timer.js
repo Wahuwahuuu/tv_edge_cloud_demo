@@ -1,5 +1,6 @@
 import {clock, timecode} from './programmes.js';
 import {icon} from './icons.js';
+import {surface} from './ui.js';
 
 export function timerPanel() {
   return `<div class="timerBody">
@@ -31,8 +32,9 @@ export function updateTimer(state) {
   document.querySelectorAll('[data-endtime]').forEach(v=>{ v.textContent = end || '选择关机前的等待时间'; });
   document.querySelectorAll('.cancelTimer').forEach(b=>{ b.hidden=!active; });
   const warning = document.getElementById('countdown');
-  warning.hidden = !active || remaining>60;
-  if (!warning.hidden) {
+  const warn = active && remaining<=60;
+  surface(warning,warn);
+  if (warn) {
     const value = document.getElementById('timerWarning');
     const text = remaining ? remaining+' 秒后关机' : '正在关机';
     if (value.textContent!==text) value.textContent = text;

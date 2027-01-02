@@ -1,6 +1,6 @@
 // SparkLabTV entry point. Route page transitions and shared controls here.
 import {state, connect, refresh, subscribe, broadcast, onPlayer} from './api.js';
-import {$, $$, now, screen, paint, message, problem} from './ui.js';
+import {$, $$, now, screen, paint, message, problem, surface, visible} from './ui.js';
 import {drawer, installDrawers, hasPanel, openPanel, backDrawer, showDrawer, closeDrawer} from './drawer.js';
 import {leaveSidebar} from './navigation.js';
 import {navigate, returnToBrowse, mountChannels, mountDetails, changePanel,
@@ -47,17 +47,16 @@ subscribe('state',change=>{
   const {pageChanged,next} = change;
   if (pageChanged || next.power!=='ON') { dismissChoices(); clearHandTarget(); }
   const preview = preparePlayer(change);
-  screen.dataset.view = next.page;
   screen.classList.toggle('offline', !next.wifi_enabled);
   screen.classList.toggle('asleep', next.power !== 'ON');
-  $('sleep').hidden = next.power === 'ON';
+  surface($('sleep'),next.power!=='ON');
   if (next.power !== 'ON') {
     closeDrawer();
     stopPreview();
   }
   updateTimer(state);
   paint($('net'), next.wifi_enabled ? 'wifi' : 'disconnected');
-  $('cinema').hidden = !onPlayer();
+  surface($('cinema'),onPlayer());
   updateBrowse(change);
   renderPlayer(change,preview);
   if (drawer==='remote') updateHand();
@@ -67,7 +66,7 @@ subscribe('state',change=>{
 function back() {
   if (cancelDigits()) return;
   if (drawer) return backDrawer();
-  if (!$('dock').hidden) return assistant(false);
+  if (visible($('dock'))) return assistant(false);
   if (leaveSidebar()) return;
   if (onPlayer()) return returnToBrowse();
   if (state.page!=='home') navigate('home');
@@ -97,14 +96,19 @@ function choose(key) {
 }
 
 document.addEventListener('click', e=>{
-  if (!state) return;
+  if (!state || e.target.closest('[inert],.closing')) return;
   wakeControls();
-  if (!$('dock').hidden && !e.target.closest('#dock,#shade') && !processing) assistant(false);
+  if (visible($('dock')) && !e.target.closest('#dock,#shade') && !processing) assistant(false);
   if (e.target === $('shade')) return closeDrawer();
   const action = videoAction(e.target);
   if (action) return choose(action);
   const el = e.target.closest('button');
   if (!el || el.disabled) return;
+  // WebKit does not focus buttons on mouse clicks. Preserve the originating
+  // card for Back even when the viewer switches to a remote mid-session.
+  if (e.detail && el.closest('#browse') && el!==document.activeElement && !el.hasAttribute('data-scroll')) {
+    el.focus({preventScroll:true});
+  }
   const d = el.dataset;
   if (d.followWeather) return assistantButton(el);
   if (d.hand) return handKey(d.hand);

@@ -12,10 +12,8 @@ export function timecode(t) {
   return (s >= 3600 ? Math.floor(s/3600) + ':' : '') + pad(Math.floor(s/60)%60) + ':' + pad(s%60);
 }
 function duration(seconds) {
-  const s = Math.floor(seconds);
-  if (!s) return '';
-  if (s < 60) return s + ' 秒';
-  return Math.floor(s/60) + ' 分钟' + (s%60 ? ' ' + s%60 + ' 秒' : '');
+  if (!(seconds>0)) return '';
+  return seconds<60 ? Math.round(seconds)+' 秒' : Math.round(seconds/60)+' 分钟';
 }
 
 export function art(item, mode='cover') {
@@ -40,27 +38,28 @@ export function filmTarget(item) {
   return `data-film="${esc(item.id)}"` + (item.previous ? ` data-resume-id="${esc(item.previous.id)}"` : '');
 }
 
-export function filmCard(item, resume, visible=false) {
+export function filmCard(item, resume, {visible=false, picker=false, selected}={}) {
   const previous = item.previous || item;
   const progress = resume[previous.id];
   const episode = item.show && (!item.count || item.previous);
-  const caption = episode ? `${seasonTitle(previous)} · 第${previous.episode}集` :
-    progress ? '已看 '+timecode(progress) : '';
-  const length = item.count ? `共 ${item.count} 集` : item.seconds > 0 ? timecode(item.seconds) : '';
+  const caption = episode ? `上次看到 第${previous.season}季 · 第${previous.episode}集` :
+    progress ? '已看 '+timecode(progress) : [item.genre, item.count ? '共 '+item.count+' 集' :
+      duration(item.seconds)].filter(Boolean).join(' · ');
   const title = item.series || screenTitle(item);
-  return `<div class="cardFrame">
-    <button class="tile" ${filmTarget(item)} aria-label="${progress || item.previous?'继续播放':'播放'}${esc(title)}${episode?' '+esc(caption):''}">
-      <span class="filmStill">
-        ${art(item,visible?'visible':'still')}
-        ${length ? `<span class="timeTag">${length}</span>` : ''}
-        ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
-      </span>
-      <span class="tileTitle">${esc(title)}</span>
-      ${caption?`<span class="tileSub">${esc(caption)}</span>`:''}
-    </button>
-    <button class="cardInfo${item.show?' chooseEpisode':''}" data-detail="${esc(item.id)}"
-      aria-label="${esc(title)}${item.show?'选集':'详情'}">${item.show?'选集':icon('info')}</button>
-    </div>`;
+  const play = picker && item.show ? '选集' : progress || item.previous ? '继续播放' : '播放';
+  const pick = selected===undefined ? '' : `data-pick="${esc(item.id)}" aria-pressed="${selected}"`;
+  const still = item.cover || item.backdrop || item.poster ? art(item,visible?'visible':'still') : icon('reel');
+  const tile = `<button class="tile" ${filmTarget(item)} ${pick}
+      aria-label="${play}${esc(title)}${episode?' '+esc(caption):''}">
+      <span class="filmStill">${still}</span>
+      <span class="tileTitle">${filmTitle(item.show ? {...item,title} : item)}</span>
+      <span class="tileSub">${esc(caption)}</span>
+      ${progress && previous.seconds ? bar(100*progress/previous.seconds) : ''}
+    </button>`;
+  return picker ? tile : `<div class="cardFrame">${tile}
+    <button class="tileDetail" data-detail="${esc(item.id)}" tabindex="-1"
+      aria-label="${esc(title)}${item.show?'选集':'详情'}">${item.show?'选集':'详情'}${icon('right')}</button>
+  </div>`;
 }
 export function stationTile(station, saved=false) {
   const {name,channel_id:id,number,portal} = station;
@@ -84,8 +83,7 @@ export function liveCard(ch, films) {
   return `<button class="tile broadcast" data-channel="${esc(ch.name)}" aria-label="收看${esc(ch.name)}，正在播出《${esc(item.title)}》　下档《${esc(films.get(ch.next).title)}》">
     ${art(item)}<span class="tileInner">
       <span class="channelTag">${esc(ch.name)}</span><span class="tileTitle">${esc(item.title)}</span>
-      ${airBar(ch,item)}
-    </span></button>`;
+    </span>${airBar(ch,item)}</button>`;
 }
 
 // Editorial groupings use catalogue IDs only. Without optional media they shrink or disappear.
@@ -102,8 +100,8 @@ export function highlights(library, films) {
 }
 
 export function metadata(item) {
-  const year = item.art_year || item.tags.match(/\b(19|20)\d\d\b/)?.[0];
-  return [year,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join('<i></i>');
+  const year = item.art_year || item.tags?.match(/\b(19|20)\d\d\b/)?.[0];
+  return [year,item.genre,item.summary || duration(item.seconds)].filter(Boolean).map(esc).join(' · ');
 }
 
 export function screenTitle(item) {
@@ -120,45 +118,23 @@ export function filmTitle(item) {
   return esc(label);
 }
 
-export function detailPoster(item) {
-  return item.poster ? `<span class="detailPoster"><img src="${esc(item.poster)}" alt="${esc(item.art_label || item.series || item.title)}海报" draggable="false"></span>` : '';
+export function heart(item,state) {
+  const saved = state.favorites.includes(item.id);
+  return `<button class="circle" aria-label="${saved?'取消收藏':'收藏'}${esc(item.series || item.title)}"
+    aria-pressed="${saved}" data-favorite="${esc(item.id)}">${icon('heart')}</button>`;
 }
 
-export function featureActions(item,state,detail=false) {
-  const id = esc(item.id), saved = state.favorites.includes(item.id);
-  const play = item.previous || state.resume[item.id] ? '继续播放' : '播放';
-  const more = item.show ? '选集' : '更多信息';
-  return `<div class="actions">
-    <button class="basic primary" ${filmTarget(item)} aria-label="${play}${esc(item.title)}">${icon('play')}${play}</button>
-    ${detail?'':`<button class="basic info" data-detail="${id}" aria-label="${esc(item.title)}${item.show?'选集':'详情'}">${icon(item.show?'list':'info')}${more}</button>`}
-    <button class="circle" aria-label="${saved?'取消收藏':'收藏'}${esc(item.title)}" aria-pressed="${saved}" data-favorite="${id}">${icon('heart')}</button>
-  </div>`;
-}
-
-export function hero(featured, item, state) {
-  const choices = featured.map((p,i)=>`<button data-hero="${i}" aria-label="推荐 ${esc(p.title)}"
-      aria-pressed="${p===item}"></button>`).join('');
-  return `<section class="hero" aria-label="精选影片">
-    <div class="heroScene" data-art="${esc(item.id)}"${item.backdrop?` data-still="${item.show?'series':'movie'}"`:''}>${art(item,'hero')}</div>
-    <div class="heroText">
-      <h1 class="${!item.title_art && item.title.length>7?'long':''}">${filmTitle(item)}</h1>
-      <div class="meta">${metadata(item)}</div>
-      ${featureActions(item,state)}
-    </div>
-    ${featured.length>1 && featured.includes(item)?`<div class="steps" aria-label="切换推荐">${choices}</div>`:''}
-  </section>`;
-}
-
-function shelf(name, id, content, extra='', glyph='') {
+export function shelf(name, id, content, extra='', glyph='') {
   if (!content) return '';
   return `<section class="shelf" aria-label="${name}">
-    <div class="rowTitle"><h2>${glyph?icon(glyph):''}${name}</h2>${extra}
+    <div class="rowTitle"><h2>${glyph?icon(glyph):''}${name}</h2>${extra}</div>
+    <div class="railBand">
+      <div class="rail" id="${id}">${content}</div>
       <div class="railArrows">
-        <button data-scroll="-1" aria-label="${name}上一组">${icon('left')}</button>
-        <button data-scroll="1" aria-label="${name}下一组">${icon('right')}</button>
+        <button data-scroll="-1" tabindex="-1" aria-label="${name}上一组">${icon('left')}</button>
+        <button data-scroll="1" tabindex="-1" aria-label="${name}下一组">${icon('right')}</button>
       </div>
     </div>
-    <div class="rail" id="${id}">${content}</div>
   </section>`;
 }
 export function shelves(state, library, films, stations) {
@@ -193,32 +169,15 @@ export function shelves(state, library, films, stations) {
     }
     if (shortHistory && i===0) {
       const picks = [...new Set([...ids.map(id=>films.get(id)),...entries])];
-      return shelf('继续观看与精选电影','collection0',picks.map((item,k)=>filmCard(item,state.resume,k<6)).join(''),
+      return shelf('继续观看与精选电影','collection0',picks.map((item,k)=>filmCard(item,state.resume,{visible:k<6})).join(''),
         all('data-history="true"','观看记录')+all('data-page="library"','浏览片库'));
     }
     const destination = {'电影':'library','纪实':'documentaries'}[genres[0]];
     const link = destination ? `data-page="${destination}"` : `data-category="${genres[0]}"`;
-    return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,i===0 && k<6)).join(''),
+    return shelf(title, 'collection'+i, entries.map((item,k)=>filmCard(item,state.resume,{visible:i===0 && k<6})).join(''),
       all(link,'更多'));
   });
   const rest = library.filter(item=>!collections.some(([,genres])=>genres.includes(item.genre)));
-  const opening = imported ? lists[0]+recent : recent+lists[0];
-  return opening+live+lists[1]+rotation+lists.slice(2).join('')+shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
-}
-
-export function details(item, state) {
-  const progress = state.resume[item.id];
-  return `<div class="filmDetail">
-    <div class="detailArt">
-      ${art(item,'hero')}${detailPoster(item)}
-      <h2 class="${!item.title_art && item.title.length>8?'long':''}">${filmTitle(item)}</h2>
-      ${featureActions(item,state,true)}
-    </div>
-    <div class="detailBody">
-      <div class="meta">${metadata(item)}</div>
-      ${item.synopsis?`<p>${esc(item.synopsis)}</p>`:''}
-      ${progress?`<button class="entry" data-restart="${esc(item.id)}">${icon('rewind')}从头播放<small>上次看到 ${timecode(progress)}</small></button>`:''}
-      ${item.credit?`<p class="credit">片源　<span>${esc(item.credit)}</span></p>`:''}
-    </div>
-  </div>`;
+  return lists[0]+live+recent+lists[1]+rotation+lists.slice(2).join('')+
+    shelf('本地影片','localRail',rest.map(item=>filmCard(item,state.resume)).join(''));
 }
